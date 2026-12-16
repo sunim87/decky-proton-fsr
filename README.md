@@ -59,14 +59,6 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 </details>
 <!-- screenshots:end -->
 
-## v0.1.0 수정 내역 · 2026.12.16
-
-- **관리 → 설치 상태**에서 GE-Proton의 설치 여부와 버전을 확인할 수 있습니다. `GE-Proton Latest`를 업데이트한 뒤 **새로고침**을 누르면 새 버전이 표시됩니다.
-- Decky LSFG-VK에 게임의 Steam 앱 ID가 등록되어 있으면 **LSFG-VK 자동 적용**을 표시하고 MAKO와 LSFG 선택을 잠급니다. 중복 실행을 막기 위해 LSFG 직접 설정과 AMD MLFG도 조합에서 제외합니다.
-- 시작 옵션을 복사하거나 게임에 적용하기 직전에 등록 상태를 다시 확인합니다. 상태가 바뀌면 작업을 멈추고 새 조합을 보여 줍니다.
-- Decky LSFG-VK에서 자동 적용을 해제하고 **관리 → 새로고침**을 누르면 이전 선택이 다시 표시됩니다.
-- Decky에 TOML 읽기 기능이 없는 환경에서도 SteamOS의 Python으로 프로필을 확인합니다.
-
 ## 설치와 첫 실행
 
 1. [Decky Loader](https://decky.xyz/)를 설치한 스팀덱에 릴리스의 **`Decky-Proton-FSR-v0.1.0.zip`** 파일을 저장합니다. 압축은 그대로 두세요. GitHub의 `Source code` 파일은 개발용입니다.
