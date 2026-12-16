@@ -4,9 +4,60 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 
 **[v0.1.0 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.0/Decky-Proton-FSR-v0.1.0.zip)** · [릴리스와 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.0)
 
-![조합과 관리 화면 미리보기](docs/preview.png)
+<!-- screenshots:start -->
+## 주요 기능
 
-미리보기는 모의 Steam 환경에서 생성했습니다.
+모의 Steam·Decky 환경에서 촬영한 화면입니다. 이미지를 누르면 원본 크기로 볼 수 있습니다.
+
+<table>
+  <tr>
+    <th width="33%">FSR 4.1.2와 MAKO 조합</th>
+    <th width="33%">게임 검색과 선택</th>
+    <th width="33%">DLL과 Proton 설치 상태</th>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/screenshots/fsr-mako.png?raw=true"><img src="docs/screenshots/fsr-mako.png" alt="스텔라 블레이드에서 INT8 Lite와 MAKO를 선택하고 시작 옵션을 복사하거나 게임에 적용하는 화면"></a></td>
+    <td valign="top"><a href="docs/screenshots/games.png?raw=true"><img src="docs/screenshots/games.png" alt="게임 이름과 앱 ID 검색창, 백업 필터, 실행 중인 게임 표시"></a></td>
+    <td valign="top"><a href="docs/screenshots/install-status.png?raw=true"><img src="docs/screenshots/install-status.png" alt="공용 DLL 검증 결과와 CachyOS Proton, DW-Proton, MAKO, LSFG-VK 설치 상태"></a></td>
+  </tr>
+</table>
+
+<details>
+<summary><strong>업스케일러 모델과 FSR·LSFG-VK 설정 보기</strong></summary>
+
+<table>
+  <tr>
+    <th width="33%">GPU별 모델 선택</th>
+    <th width="33%">FSR 고급 옵션</th>
+    <th width="33%">LSFG-VK 직접 설정</th>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/screenshots/fsr-models.png?raw=true"><img src="docs/screenshots/fsr-models.png" alt="INT8 Lite, INT8 RDNA2, INT8, FP8의 대상 GPU와 자동 선택 안내"></a></td>
+    <td valign="top"><a href="docs/screenshots/fsr-advanced.png?raw=true"><img src="docs/screenshots/fsr-advanced.png" alt="버전 표시, Proton 기본 DLL, FSR4_MODEL 별칭과 AMD MLFG 설정"></a></td>
+    <td valign="top"><a href="docs/screenshots/lsfg-settings.png?raw=true"><img src="docs/screenshots/lsfg-settings.png" alt="LSFG-VK 2.0의 프레임 배율, 플로 스케일, 성능 모드와 Gamescope WSI 설정"></a></td>
+  </tr>
+</table>
+
+</details>
+
+<details>
+<summary><strong>LSFG-VK 자동 적용 감지와 시작 옵션 비교·복원 보기</strong></summary>
+
+<table>
+  <tr>
+    <th width="33%">프레임 생성 중복 방지</th>
+    <th width="33%">적용 전 시작 옵션 비교</th>
+    <th width="33%">원래 시작 옵션 복원</th>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/screenshots/lsfg-auto.png?raw=true"><img src="docs/screenshots/lsfg-auto.png" alt="귀무자의 LSFG-VK 자동 적용을 감지해 MAKO와 LSFG 선택을 잠근 화면"></a></td>
+    <td valign="top"><a href="docs/screenshots/compare-options.png?raw=true"><img src="docs/screenshots/compare-options.png" alt="기존 MangoHud와 게임 인자를 유지한 채 FSR과 MAKO를 추가할 때의 변경 내역"></a></td>
+    <td valign="top"><a href="docs/screenshots/restore-options.png?raw=true"><img src="docs/screenshots/restore-options.png" alt="현재 시작 옵션과 백업한 원본을 비교하는 복원 확인 창"></a></td>
+  </tr>
+</table>
+
+</details>
+<!-- screenshots:end -->
 
 ## v0.1.0 수정 내역 · 2026.12.16
 
@@ -14,8 +65,6 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 - 시작 옵션을 복사하거나 게임에 적용하기 직전에 등록 상태를 다시 확인합니다. 상태가 바뀌면 작업을 멈추고 새 조합을 보여 줍니다.
 - Decky LSFG-VK에서 자동 적용을 해제하고 **관리 → 새로고침**을 누르면 이전 선택이 다시 표시됩니다.
 - Decky에 TOML 읽기 기능이 없는 환경에서도 SteamOS의 Python으로 프로필을 확인합니다.
-
-**기존 v0.1.0 사용자**는 같은 버전으로 교체된 설치 ZIP을 다시 내려받아 Decky에서 설치하세요. 이미 설치한 FSR 4.1.2 공용 DLL은 그대로 사용할 수 있습니다.
 
 ## 설치와 첫 실행
 

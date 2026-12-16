@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -79,9 +80,10 @@ def build(*, live=False):
         "dist/index.js": js,
         "main.py": (PROJECT / "main.py").read_bytes(),
         "fetch_driver.py": (PROJECT / "fetch_driver.py").read_bytes(),
-        "README.md": (PROJECT / "README.md").read_text("utf-8").replace(
-            "![조합과 관리 화면 미리보기](docs/preview.png)\n\n미리보기는 모의 Steam 환경에서 생성했습니다.\n\n",
-            "").encode(),
+        "README.md": re.sub(
+            r"<!-- screenshots:start -->.*?<!-- screenshots:end -->\n*",
+            "", (PROJECT / "README.md").read_text("utf-8"), flags=re.DOTALL,
+        ).encode(),
         "THIRD_PARTY.md": (PROJECT / "THIRD_PARTY.md").read_bytes(),
         "licenses/decky-LGPL-2.1.txt": (PROJECT / "node_modules/@decky/api/LICENSE").read_bytes(),
     }
