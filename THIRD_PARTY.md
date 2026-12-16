@@ -1,0 +1,7 @@
+# Components
+
+Decky Proton FSR is an unofficial Steam Deck plugin. It is independent of AMD, Valve, Decky Loader, CachyOS, DWProton, MAKO and LSFG-VK.
+
+- **AMD** — The release contains no AMD driver binaries. When you select DLL installation, the plugin retrieves a section of [AMD Software Adrenalin Edition 26.10.1](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-10-1.html) from AMD and verifies the unmodified `amdxcffx64.dll` (2.4.0.4370, FSR upscaler 4.1.2). Review the [AMD software terms](https://www.amd.com/en/legal/eula/amd-software-eula.html) before installing. Driver offsets are based on [FSR4Injector](https://github.com/Rayekkk/FSR4Injector/blob/main/fsr4_dll.py).
+- **Decky** — UI and React globals are supplied by the loader. The frontend is built with [@decky/api 1.1.3](https://www.npmjs.com/package/@decky/api/v/1.1.3), [@decky/ui](https://www.npmjs.com/package/@decky/ui) and [@decky/rollup](https://www.npmjs.com/package/@decky/rollup). The Decky API license is included under licenses in the ZIP. The API source is available in the npm package. See the [plugin source and build instructions](https://github.com/sunim87/decky-proton-fsr).
+- **References** — [MAKO](https://github.com/eugeniosegala/MAKO/tree/plugin-v5.5.0/plugin), [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk/tree/v0.15.0) and Decky OptiScaler Korean v0.0.26. No renderer, frame-generation library, game, or Proton build is included.

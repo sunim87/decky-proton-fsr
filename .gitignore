@@ -1,0 +1,9 @@
+node_modules/
+*.dll
+*.bin
+*.exe
+*.zip
+*.zip.sha256
+dist/
+__pycache__/
+.run/
