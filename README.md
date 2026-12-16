@@ -18,7 +18,7 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
   <tr>
     <td valign="top"><a href="docs/screenshots/fsr-mako.png?raw=true"><img src="docs/screenshots/fsr-mako.png" alt="스텔라 블레이드에서 INT8 Lite와 MAKO를 선택하고 시작 옵션을 복사하거나 게임에 적용하는 화면"></a></td>
     <td valign="top"><a href="docs/screenshots/games.png?raw=true"><img src="docs/screenshots/games.png" alt="게임 이름과 앱 ID 검색창, 백업 필터, 실행 중인 게임 표시"></a></td>
-    <td valign="top"><a href="docs/screenshots/install-status.png?raw=true"><img src="docs/screenshots/install-status.png" alt="공용 DLL 검증 결과와 CachyOS Proton, DW-Proton, MAKO, LSFG-VK 설치 상태"></a></td>
+    <td valign="top"><a href="docs/screenshots/install-status.png?raw=true"><img src="docs/screenshots/install-status.png" alt="공용 DLL 검증 결과와 CachyOS Proton, DW-Proton, GE-Proton의 버전 및 MAKO, LSFG-VK 설치 상태"></a></td>
   </tr>
 </table>
 
@@ -61,6 +61,7 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 
 ## v0.1.0 수정 내역 · 2026.12.16
 
+- **관리 → 설치 상태**에서 GE-Proton의 설치 여부와 버전을 확인할 수 있습니다. `GE-Proton Latest`를 업데이트한 뒤 **새로고침**을 누르면 새 버전이 표시됩니다.
 - Decky LSFG-VK에 게임의 Steam 앱 ID가 등록되어 있으면 **LSFG-VK 자동 적용**을 표시하고 MAKO와 LSFG 선택을 잠급니다. 중복 실행을 막기 위해 LSFG 직접 설정과 AMD MLFG도 조합에서 제외합니다.
 - 시작 옵션을 복사하거나 게임에 적용하기 직전에 등록 상태를 다시 확인합니다. 상태가 바뀌면 작업을 멈추고 새 조합을 보여 줍니다.
 - Decky LSFG-VK에서 자동 적용을 해제하고 **관리 → 새로고침**을 누르면 이전 선택이 다시 표시됩니다.
@@ -71,7 +72,7 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 1. [Decky Loader](https://decky.xyz/)를 설치한 스팀덱에 릴리스의 **`Decky-Proton-FSR-v0.1.0.zip`** 파일을 저장합니다. 압축은 그대로 두세요. GitHub의 `Source code` 파일은 개발용입니다.
 2. Decky 설정 → 일반에서 개발자 모드를 켠 뒤 개발자 → **Install Plugin from ZIP File**에서 ZIP을 선택합니다.
 3. 빠른 접근 메뉴 → Decky Proton FSR → **관리**에서 **공용 DLL 설치**를 누릅니다. 조합 탭에서도 설치할 수 있습니다. 이때 인터넷 연결이 필요합니다.
-4. Steam 게임 속성 → 호환에서 [Proton-CachyOS 11.0-20261203 SLR](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261203-slr) 또는 [DWProton 11.0-19](https://github.com/dawn-winery/dwproton-mirror/releases/tag/dwproton-11.0-19)와 같이 DLL 경로와 모델 선택을 지원하는 빌드를 선택합니다. 플러그인은 호환 도구를 자동 변경하지 않습니다.
+4. Steam 게임 속성 → 호환에서 [Proton-CachyOS 11.0-20261203 SLR](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261203-slr), [DWProton 11.0-19](https://github.com/dawn-winery/dwproton-mirror/releases/tag/dwproton-11.0-19), [GE-Proton11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19) 등 DLL 경로와 모델 선택을 지원하는 빌드를 선택합니다. 플러그인은 호환 도구를 자동 변경하지 않습니다.
 5. **게임**에서 설치한 게임을 고릅니다. 실행 중인 게임이나 열어 둔 라이브러리 상세 화면을 인식하면 우선 선택합니다. **조합**에서 원하는 항목을 켜고 **게임에 적용**을 누릅니다. 현재 옵션과 바뀔 옵션을 비교한 뒤 승인합니다.
 6. 게임에서 FSR을 켭니다. 시작 옵션은 다음 실행부터 반영됩니다. 검은 신화 오공은 화질에서 FSR4를 고르고 저장한 뒤 재실행해야 합니다. 스텔라 블레이드는 FSR 3으로 표시될 수 있습니다. 버전 표시를 켜고 실제 플레이 화면에서 `FSR4L-i8 Upscale 4.1.2`를 확인하세요.
 
@@ -85,7 +86,9 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 
 관리 탭에서 **새로고침**에 초점을 두고 D패드 ↓를 누르면 **사용 방법**의 마지막 줄까지 보입니다. A 버튼으로 크게 읽을 수 있고 ↑를 누르면 새로고침으로 돌아갑니다.
 
-**관리 → 설치 상태 → 새로고침**을 누르면 Steam의 `compatibilitytools.d`를 다시 읽고 확인 시각을 표시합니다. `DW-Proton Latest`처럼 폴더 이름이 그대로여도 `version` 파일이 바뀌면 새 버전이 표시됩니다. 같은 버전은 한 번만 표시하며, 버전 정보를 읽을 수 없어도 설치가 확인되면 감지됨으로 표시합니다. 게임에 사용할 호환 도구는 Steam 속성에서 선택하세요.
+**관리 → 설치 상태 → 새로고침**을 누르면 Steam의 `compatibilitytools.d`를 다시 읽고 확인 시각을 표시합니다. `GE-Proton Latest`나 `DW-Proton Latest`처럼 폴더 이름이 그대로여도 `version` 파일이 바뀌면 새 버전이 표시됩니다. GE-Proton은 버전 파일을 읽을 수 없으면 `GE-Proton11-19-x86_64` 같은 폴더명에서 버전을 확인합니다. 같은 버전은 한 번만 표시합니다. 버전을 알 수 없어도 설치가 확인되면 **감지됨**으로 표시합니다.
+
+**GE-Proton에서 INT8 Lite 사용하기** · [11-16부터 모델 선택을 지원합니다](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-16). [11-18에는 빌드 오류가 있어](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-18) [11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19)를 권장합니다. Steam에서 게임별 호환 도구를 지정하고, **조합 → 고급 옵션 → Proton 기본 DLL**을 꺼 두면 플러그인이 설치한 [공용 DLL 경로와 모델](https://github.com/GloriousEggroll/proton-ge-custom/blob/GE-Proton11-19/README.md#enabling-fsr-4)이 시작 옵션에 들어갑니다.
 
 특정 폴더에 접근할 수 없으면 해당 항목만 건너뛰고 다른 Proton과 MAKO·LSFG-VK의 감지를 계속합니다. 미감지 항목은 설치 경로와 읽기 권한을 확인하세요.
 

@@ -267,7 +267,8 @@ export function Games({
   );
 }
 const guideSteps = [
-  "1. 공용 DLL을 설치하고 Steam에서 지원되는 CachyOS 또는 DWProton을 선택하세요.",
+  "1. 공용 DLL을 설치하고 Steam에서 CachyOS Proton, DW-Proton 또는 GE-Proton을 선택하세요.",
+  "GE-Proton은 11-16부터 FSR 4.1.2 INT8 Lite를 지원합니다. 11-18에는 오류가 있어 11-19를 권장합니다.",
   "2. 조합 탭에서 모델을 고르고 시작 옵션을 복사하거나 게임에 적용하세요.",
   "3. 게임에서 FSR을 켜고 재실행하세요. 버전 표시를 켜면 실제 플레이 화면에서 Lite는 FSR4L-i8로 표시됩니다.",
   "MAKO와 LSFG는 각각 별도 설치가 필요하며 한 번에 하나씩 사용합니다.",
@@ -311,6 +312,7 @@ export function Manage({
   const nodes: Tool[] = [
     proton("CachyOS Proton", /cachyos/i),
     proton("DW-Proton", /dw[ _-]*proton/i),
+    proton("GE-Proton", /^ge[ _-]*proton/i),
     ["MAKO · mako-run", st.mako],
     ["Decky LSFG 래퍼 · ~/.lsfg", st.lsfg],
     ["LSFG-VK · Vulkan 레이어", st.lsfgLayer],

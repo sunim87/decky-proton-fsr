@@ -266,20 +266,35 @@ try {
   await shot("manual");
   await click("관리");
   const dw = page.locator(".info").filter({ hasText: "DW-Proton" });
+  const ge = page.locator(".info").filter({ hasText: "GE-Proton" });
   assert.match(await dw.textContent(), /미감지/);
+  assert.match(await ge.textContent(), /미감지/);
   await page.evaluate(() => {
-    window.statusMock.protons = ["Proton-CachyOS Latest", "DW-Proton Latest"];
-    window.statusMock.protonVersions = { ...window.statusMock.protonVersions, "DW-Proton Latest": "11.0-18" };
+    window.statusMock.protons = ["Proton-CachyOS Latest", "DW-Proton Latest", "GE-Proton Latest"];
+    window.statusMock.protonVersions = {
+      ...window.statusMock.protonVersions,
+      "DW-Proton Latest": "11.0-18",
+      "GE-Proton Latest": "11-16",
+    };
   });
   await click("새로고침");
   await dw.getByText("11.0-18").waitFor();
   assert.match(await dw.textContent(), /감지됨/);
+  await ge.getByText("11-16").waitFor();
+  assert.match(await ge.textContent(), /감지됨/);
   await page.evaluate(() => {
-    window.statusMock.protonVersions = { ...window.statusMock.protonVersions, "DW-Proton Latest": "11.0-19" };
+    window.statusMock.protons = [...window.statusMock.protons, "GE-Proton11-19-x86_64"];
+    window.statusMock.protonVersions = {
+      ...window.statusMock.protonVersions,
+      "DW-Proton Latest": "11.0-19",
+      "GE-Proton Latest": "11-19",
+      "GE-Proton11-19-x86_64": "11-19",
+    };
   });
   await click("새로고침");
   await dw.getByText("11.0-19").waitFor();
   assert.doesNotMatch(await dw.textContent(), /11\.0-18/);
+  assert.equal(await ge.locator(".buildVersion").textContent(), "11-19");
   await page.getByText(/새로고침 완료 · \d\d:\d\d:\d\d/).waitFor();
   assert.ok(await page.getByRole("status").evaluate((el) => el.getBoundingClientRect().bottom < 425));
   await page.getByText("11.0-20261203-slr").waitFor();
@@ -294,6 +309,7 @@ try {
     return document.activeElement === el && box.top >= 0 && box.bottom <= window.innerHeight;
   });
   assert.match(await guide.textContent(), /MAKO와 LSFG/);
+  assert.match(await guide.textContent(), /GE-Proton.*11-16.*INT8 Lite.*11-19/);
   await page.keyboard.press("Shift+Tab");
   assert.ok(await btn("새로고침").evaluate((el) => el === document.activeElement));
   await page.setViewportSize({ width: 320, height: 800 });

@@ -429,6 +429,44 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         (dw / "proton").unlink()
         self.assertEqual((await self.backend.get_status())["protons"], [cachy.name])
 
+    async def test_ge_proton_latest_refresh(self):
+        ge = self.steam / "compatibilitytools.d/GE-Proton Latest"
+        put(ge / "version", b"1796087700 GE-Proton11-16\n")
+        self.assertEqual((await self.backend.get_status())["protons"], [])
+        put(ge / "proton", b"")
+        self.assertEqual((await self.backend.get_status())["protonVersions"], {ge.name: "11-16"})
+        put(ge / "version", b"1797276370 GE-Proton11-19\r\n")
+        self.assertEqual((await self.backend.get_status())["protonVersions"], {ge.name: "11-19"})
+        (ge / "proton").unlink()
+        self.assertEqual((await self.backend.get_status())["protonVersions"], {})
+
+    async def test_ge_proton_release_directories(self):
+        tools = self.steam / "compatibilitytools.d"
+        versions = {"GE-Proton11-19-x86_64": "11-19", "GE-Proton11-19": "11-19",
+                    "GE-Proton11-17-aarch64": "11-17", "geproton-10-28": "10-28",
+                    "GE-Proton-Latest": "11-16", "GE Proton": None}
+        for name in [*versions, "forge-proton11-19", "GE-ProtonOther", "Proton 11.0"]:
+            put(tools / name / "proton", b"")
+        put(tools / "GE-Proton-Latest/version", b"GE-Proton11-16-x86_64")
+        put(tools / "GE Proton/version", b"invalid\xff")
+        status = await self.backend.get_status()
+        self.assertEqual(status["protons"], sorted(versions, key=str.lower))
+        self.assertEqual(status["protonVersions"], versions)
+
+    async def test_ge_proton_version_file_takes_priority(self):
+        tools = self.steam / "compatibilitytools.d"
+        ge = tools / "GE-Proton11-16-x86_64"
+        latest = tools / "GE-Proton Latest"
+        for folder in (ge, latest):
+            put(folder / "proton", b"")
+            put(folder / "version", b"GE-Proton11-19")
+        self.assertEqual((await self.backend.get_status())["protonVersions"],
+                         {ge.name: "11-19", latest.name: "11-19"})
+        put(latest / "version", b"GE-Proton11-19" + b" " * 513)
+        with deny_path("lstat", ge / "version"):
+            self.assertEqual((await self.backend.get_status())["protonVersions"],
+                             {ge.name: "11-16", latest.name: None})
+
     async def test_proton_names_without_usable_version(self):
         tools = self.steam / "compatibilitytools.d"
         names = ["DW Proton", "DW-Proton Latest", "dwPROTON-11", "dw_proton"]

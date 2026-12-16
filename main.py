@@ -226,22 +226,31 @@ def _optional_file(path, *, executable=False):
 
 _PROTON_NAME = re.compile(r"cachyos|dw[ _-]*proton", re.I)
 _PROTON_VERSION = re.compile(
-    rb"(?:\d+[ \t]+)?(?:(?:proton-)?cachyos|dw[ _-]*proton)[ _-]+(\d[\w.+-]{0,62})", re.I
+    r"(?:\d+[ \t]+)?(?:(?:proton-)?cachyos|dw[ _-]*proton)[ _-]+(\d[\w.+-]{0,62})", re.I | re.ASCII
+)
+_GE_NAME = re.compile(r"^ge[ _-]*proton(?=[\d _.-]|latest\b|$)", re.I)
+_GE_VERSION = re.compile(
+    r"(?:\d+[ \t]+)?ge[ _-]*proton[ _-]*(\d[\w.+-]{0,62}?)(?:-(?:x86_64|aarch64))?", re.I | re.ASCII
 )
 
 
 def _proton_version(entry):
     # Updaters can replace the build without renaming the 'Latest' directory.
+    ge = _GE_NAME.match(entry.name)
+    pattern = _GE_VERSION if ge else _PROTON_VERSION
     path = entry / "version"
     try:
         info = path.lstat()
         if stat.S_ISREG(info.st_mode) and info.st_size <= 512:
             with path.open("rb") as f:
-                match = _PROTON_VERSION.fullmatch(f.readline(513).strip())
+                match = pattern.fullmatch(f.readline(513).strip().decode("ascii", errors="replace"))
             if match:
-                return match[1].decode("ascii")
+                return match[1]
     except (OSError, RuntimeError):
         pass  # Missing metadata should not hide an installed compatibility tool.
+    # Official GE archives also carry the release tag in the folder name.
+    if ge and (match := _GE_VERSION.fullmatch(entry.name)):
+        return match[1]
     return None
 
 
@@ -256,7 +265,7 @@ def _protons(home):
         except (OSError, RuntimeError):
             continue
         for entry in entries:
-            if _PROTON_NAME.search(entry.name) and _optional_file(entry / "proton"):
+            if (_PROTON_NAME.search(entry.name) or _GE_NAME.match(entry.name)) and _optional_file(entry / "proton"):
                 versions[entry.name] = _proton_version(entry)
     return sorted(versions, key=str.lower), versions
 
