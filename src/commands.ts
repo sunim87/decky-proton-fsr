@@ -56,6 +56,13 @@ export const renderers: Record<Renderer, string> = {
   manual: "LSFG 직접 설정",
 };
 
+// LSFG-VK matches active_in before a launch wrapper is needed. Keep the
+// user's preferences intact so removing the profile restores their choices.
+export function forProfile(input: Settings, status?: Status): Settings {
+  if (status?.lsfgProfile !== true) return input;
+  return { ...input, renderer: "keep", mlfg: false };
+}
+
 // Manual mode can use a custom Vulkan installation without the Decky wrapper.
 export function lsfgIssue(renderer: Renderer, status: Status) {
   const profile = renderer === "lsfg";
@@ -105,7 +112,8 @@ function pathArg(path: string): string {
   return /^[a-zA-Z0-9._/+-]+$/.test(path) ? path : "'" + path.replace(/'/g, "'\\''") + "'";
 }
 const command = "%command%";
-export function parts(s: Settings, status: Status) {
+export function parts(input: Settings, status: Status) {
+  const s = forProfile(input, status);
   const flags: string[] = [];
   let wrapper = "";
   if (s.fsr) {
@@ -202,11 +210,14 @@ export interface Plan {
   text: string;
   changes: string[];
 }
-export function combine(base: string, s: Settings, status: Status): Plan {
+export function combine(base: string, input: Settings, status: Status): Plan {
+  const s = forProfile(input, status);
   const { flags, wrapper } = parts(s, status);
   if (!s.fsr && s.renderer === "keep") return { text: base, changes: [] };
   const words = tokenize(base);
-  const renderer = (value: string) => rendererOf(value, status, s.renderer !== "keep");
+  const managed = status.lsfgProfile === true;
+  const replaceRenderer = managed || s.renderer !== "keep";
+  const renderer = (value: string) => rendererOf(value, status, replaceRenderer);
   const count = base.toLowerCase().split(command).length - 1;
   const at = words.findIndex((t) => t.raw === command);
   if (count > 1 || (count === 1 && at < 0))
@@ -238,7 +249,7 @@ export function combine(base: string, s: Settings, status: Status): Plan {
     if (s.fsr && enabled && (k === "PROTONFIXES_DISABLE_UPSCALERS" || k === "PROTON_USE_OPTISCALER"))
       throw Error(k + " 설정과 FSR 업그레이드가 충돌합니다. Steam에서 먼저 확인해 주세요.");
     const r = renderer(w.value);
-    if (r && s.renderer !== "keep") {
+    if (r && replaceRenderer) {
       const prev = prefix[i - 1]?.value;
       if (
         i < wrapperStart ||
@@ -251,6 +262,8 @@ export function combine(base: string, s: Settings, status: Status): Plan {
     }
     if (
       (s.fsr && (fsrKeys.test(k) || fgKeys.test(k))) ||
+      // Preserve explicit opt-outs such as DISABLE_LSFGVK=1.
+      (managed && k.startsWith("LSFGVK_") && lsKeys.test(k)) ||
       (s.renderer !== "keep" && (fgKeys.test(k) || lsKeys.test(k))) ||
       (s.renderer === "manual" && s.wsi && k === "ENABLE_GAMESCOPE_WSI")
     ) {

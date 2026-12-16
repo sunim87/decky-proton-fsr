@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { combine, defaults, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
+import { combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
 
 const deck: Status = {
   ok: true,
@@ -12,24 +12,25 @@ const deck: Status = {
   lsfg: true,
   lsfgLayer: true,
   lsfgDll: true,
-  lsfgProfile: true,
+  lsfgProfile: false,
   protons: [],
 };
 const upgrade = "PROTON_FSR4_UPGRADE=" + deck.path;
 test("Decky LSFG checks its wrapper, layer, configured DLL and per-game profile independently", () => {
-  assert.equal(lsfgIssue("lsfg", deck), undefined);
+  const registered = { ...deck, lsfgProfile: true };
+  assert.equal(lsfgIssue("lsfg", registered), undefined);
   for (const [key, message] of [
     ["lsfg", /래퍼/],
     ["lsfgLayer", /레이어/],
     ["lsfgDll", /DLL/],
     ["lsfgProfile", /프로필/],
   ] as const) {
-    const issue = lsfgIssue("lsfg", { ...deck, [key]: false });
+    const issue = lsfgIssue("lsfg", { ...registered, [key]: false });
     assert.equal(issue?.block, true);
     assert.match(issue!.message, message);
   }
   assert.match(lsfgIssue("lsfg", { ...deck, lsfgProfile: null })!.message, /프로필을 확인할 수 없습니다/);
-  assert.match(lsfgIssue("lsfg", { ...deck, lsfgDll: null })!.message, /DLL 경로를 확인할 수 없습니다/);
+  assert.match(lsfgIssue("lsfg", { ...registered, lsfgDll: null })!.message, /DLL 경로를 확인할 수 없습니다/);
 });
 test("manual LSFG checks the layer but does not require a wrapper or game profile", () => {
   const manual = { ...deck, lsfg: false, lsfgProfile: false };
@@ -49,6 +50,32 @@ test("Proton GPU controls only treat literal 0 as disabled", () => {
 });
 const lite = upgrade + " PROTON_FSR4_MODEL=int8_lite";
 const plan = (base: string, overrides: Partial<Settings> = {}) => combine(base, settings(overrides), deck);
+
+test("an automatic profile suppresses saved renderers without changing the stored preferences", () => {
+  const registered = { ...deck, lsfgProfile: true };
+  for (const renderer of ["mako", "lsfg", "manual", "keep"] as const) {
+    const saved = settings({ renderer, mlfg: renderer === "keep", hud: true, multiplier: 4 });
+    const before = { ...saved };
+    assert.equal(forProfile(saved, registered).renderer, "keep");
+    assert.equal(parts(saved, registered).standalone, lite + " PROTON_FSR4_INDICATOR=1 %command%");
+    assert.deepEqual(forProfile(saved, deck), before);
+    assert.deepEqual(forProfile(saved, { ...deck, lsfgProfile: null }), before);
+    assert.deepEqual(saved, before);
+  }
+});
+
+test("automatic LSFG does not need the launch wrapper and keeps explicit opt-outs and game arguments", () => {
+  const registered = { ...deck, lsfg: false, lsfgProfile: true };
+  const base = "DISABLE_LSFGVK=1 MANGOHUD=1 LSFGVK_ENV=1 LSFGVK_MULTIPLIER=4 " +
+    "/home/old/.local/bin/mako-run ~/.lsfg %command% -dx12 ~/.lsfg";
+  const clean = combine(base, settings({ renderer: "manual" }), registered);
+  assert.equal(clean.text, lite + " DISABLE_LSFGVK=1 MANGOHUD=1 %command% -dx12 ~/.lsfg");
+  assert.deepEqual(clean.changes, ["LSFGVK_ENV", "LSFGVK_MULTIPLIER", "MAKO", "LSFG"]);
+  assert.deepEqual(combine(base, settings({ renderer: "mako", fsr: false }), registered), {
+    text: base, changes: [],
+  });
+  assert.throws(() => combine("mako-run --profile game %command%", defaults, registered), /래퍼/);
+});
 
 test("the default clipboard command and an empty game's options agree", () => {
   const expected = lite + " %command%";

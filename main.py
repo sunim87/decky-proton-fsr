@@ -17,7 +17,7 @@ import decky
 
 try:
     import tomllib
-except ImportError:  # Optional profile hint on older Decky Python runtimes.
+except ImportError:  # Some Decky Loader bundles omit the TOML parser.
     tomllib = None
 
 
@@ -36,18 +36,21 @@ def _plugin_dir():
     return Path(getattr(decky, "DECKY_PLUGIN_DIR", None) or Path(__file__).parent)
 
 
+def _system_python(*args, **kwargs):
+    python = sys.executable if os.name == "nt" else "/usr/bin/python3"
+    env = dict(os.environ)
+    env.pop("LD_LIBRARY_PATH", None)
+    return subprocess.run([python, "-I", "-B", *args], env=env, stderr=subprocess.DEVNULL, **kwargs)
+
+
 def _download(output):
     # Use SteamOS Python for its system CA store and LZMA support. The helper
     # receives no user-controlled arguments and writes only to the staging file.
     helper = _plugin_dir() / "fetch_driver.py"
     if not _plain(_info(helper)):
         raise ValueError("다운로드 모듈이 없습니다. 플러그인을 다시 설치하세요.")
-    python = sys.executable if os.name == "nt" else "/usr/bin/python3"
-    env = dict(os.environ)
-    env.pop("LD_LIBRARY_PATH", None)
     try:
-        run = subprocess.run([python, "-I", "-B", str(helper)], env=env, timeout=180,
-                             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL)
+        run = _system_python(str(helper), timeout=180, stdin=subprocess.DEVNULL, stdout=output)
     except subprocess.TimeoutExpired as exc:
         raise ValueError("다운로드 시간이 초과됐습니다. 인터넷 연결을 확인하세요.") from exc
     except OSError as exc:
@@ -287,16 +290,38 @@ def _lsfg_layer(home):
         return False
 
 
+# Pass TOML as data on stdin, never as Python code or a command-line argument.
+# Return only the two fields used by the installation and profile checks.
+_LSFG_TOML = """
+import json, sys, tomllib
+config = tomllib.load(sys.stdin.buffer)
+options = config.get("global")
+dll = options.get("dll") if isinstance(options, dict) else None
+profiles = config.get("profile", [])
+if isinstance(profiles, list) and all(isinstance(p, dict) for p in profiles):
+    profiles = [{"active_in": p.get("active_in", [])} for p in profiles]
+else:
+    profiles = None
+print(json.dumps({"global": {"dll": dll if isinstance(dll, str) else None}, "profile": profiles}, default=str))
+"""
+
+
 def _lsfg_config(home):
-    if tomllib is None:
-        return None
     path = home / ".config/lsfg-vk/conf.toml"
+    limit = 4_194_304
     try:
-        if not path.is_file() or path.stat().st_size > 4_194_304:
+        if not path.is_file() or path.stat().st_size > limit:
             return None
         with path.open("rb") as f:
-            return tomllib.load(f)
-    except (OSError, ValueError, RuntimeError):
+            if tomllib is not None:
+                return tomllib.load(f)
+            data = f.read(limit + 1)
+        if len(data) > limit:
+            return None
+        run = _system_python("-c", _LSFG_TOML, input=data, stdout=subprocess.PIPE, timeout=3)
+        config = json.loads(run.stdout) if run.returncode == 0 else None
+        return config if isinstance(config, dict) else None
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return None
 
 

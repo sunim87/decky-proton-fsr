@@ -313,6 +313,64 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone((await self.backend.get_status(19))["lsfgDll"])
         self.assertTrue((await self.backend.get_status(19))["lsfgProfile"])
 
+    async def test_lsfg_system_parser_matches_dll_and_profiles(self):
+        dll = put(self.home / "한글 폴더" / "lsfg.dll", b"MZtest")
+        data = ('[global]\ndll = ' + json.dumps(str(dll), ensure_ascii=False) +
+                '\n[[profile]]\nactive_in = ["19", 20]\n[[profile]]\nactive_in = "-345"\n').encode()
+        put(self.conf, data)
+        with patch.object(main, "tomllib", None), patch.dict(os.environ, LD_LIBRARY_PATH="bundled"):
+            with patch.object(subprocess, "run", wraps=subprocess.run) as run:
+                status = await self.backend.get_status(19)
+            self.assertTrue(status["lsfgDll"] and status["lsfgProfile"])
+            run.assert_called_once()
+            args, kwargs = run.call_args
+            expected = sys.executable if os.name == "nt" else "/usr/bin/python3"
+            self.assertEqual(args[0], [expected, "-I", "-B", "-c", main._LSFG_TOML])
+            self.assertNotIn("LD_LIBRARY_PATH", kwargs["env"])
+            self.assertEqual(kwargs["input"], data)
+            self.assertGreater(kwargs["timeout"], 0)
+            self.assertTrue((await self.backend.get_status(20))["lsfgProfile"])
+            self.assertTrue((await self.backend.get_status(2**32 - 345))["lsfgProfile"])
+            self.assertIs((await self.backend.get_status(18))["lsfgProfile"], False)
+            self.assertIsNone((await self.backend.get_status())["lsfgProfile"])
+
+    async def test_lsfg_system_parser_default_and_malformed(self):
+        with patch.object(main, "tomllib", None):
+            for data in (b'[global]\n', b'[[profile]]\nname = "Default"\nactive_in = []\n'):
+                put(self.conf, data)
+                self.assertIs((await self.backend.get_status(19))["lsfgProfile"], False)
+            for data in (b"[invalid", b"\xff"):
+                put(self.conf, data)
+                status = await self.backend.get_status(19)
+                self.assertIsNone(status["lsfgProfile"])
+                self.assertIsNone(status["lsfgDll"])
+
+    async def test_lsfg_skip_system_parser_when_unnecessary(self):
+        with patch.object(subprocess, "run") as run:
+            with patch.object(main, "tomllib", None):
+                self.assertIsNone(main._lsfg_config(self.home))
+                put(self.conf, b'[global]\n')
+                with deny_path("open", self.conf):
+                    self.assertIsNone(main._lsfg_config(self.home))
+                with self.conf.open("wb") as f:
+                    f.truncate(4_194_305)
+                self.assertIsNone(main._lsfg_config(self.home))
+            if main.tomllib is not None:
+                put(self.conf, b'[global]\n')
+                self.assertEqual(main._lsfg_config(self.home), {"global": {}})
+            run.assert_not_called()
+
+    async def test_lsfg_system_parser_unavailable(self):
+        put(self.conf, b'[[profile]]\nactive_in = ["19"]\n')
+        failures = [OSError(), subprocess.TimeoutExpired("python", 3),
+                    subprocess.CompletedProcess([], 0, stdout=b"invalid")]
+        with patch.object(main, "tomllib", None), patch.object(subprocess, "run", side_effect=failures):
+            for _ in failures:
+                status = await self.backend.get_status(19)
+                self.assertTrue(status["ok"])
+                self.assertIsNone(status["lsfgProfile"])
+                self.assertIsNone(status["lsfgDll"])
+
     async def test_optional_file_errors_are_independent(self):
         mako = put(self.home / ".local/bin/mako-run", b"")
         wrapper = put(self.home / ".lsfg", b"#!/bin/sh\n")

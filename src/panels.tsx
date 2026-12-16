@@ -26,6 +26,7 @@ export function Options({
   setup: () => void;
 }) {
   const [more, setMore] = useState(false);
+  const managed = status.lsfgProfile === true;
   const prof = s.renderer === "lsfg",
     manual = s.renderer === "manual",
     ls = prof || manual;
@@ -92,13 +93,13 @@ export function Options({
                     change={(alias) => update({ alias })}
                   />
                 )}
-                {s.renderer === "keep" ? (
+                {s.renderer === "keep" && !managed ? (
                   <>
                     <Toggle label="AMD MLFG 요청" checked={s.mlfg} change={(mlfg) => update({ mlfg })} />
                     <div className="hint">게임과 GPU의 프레임 생성 지원이 필요합니다.</div>
                   </>
                 ) : (
-                  <div className="hint">다른 프레임 생성 도구를 선택하면 MLFG를 끕니다.</div>
+                  <div className="hint">다른 프레임 생성 도구를 사용 중일 때는 MLFG를 끕니다.</div>
                 )}
               </>
             )}
@@ -108,12 +109,14 @@ export function Options({
       <div className="card">
         <div className="h heading">
           <Icon name="spark" />
-          프레임 생성
+          <span className="grow">프레임 생성</span>
+          {managed && <span className="tag">LSFG-VK 자동 적용</span>}
         </div>
         <Row cls="seg">
           {(["keep", "mako", "lsfg"] as Renderer[]).map((k, i) => (
             <Btn
               key={k}
+              disabled={managed && k !== "keep"}
               cls={k === s.renderer || (k === "lsfg" && ls) ? "active" : "flat"}
               onClick={() => update({ renderer: k === "lsfg" && ls ? s.renderer : k })}
             >
@@ -121,6 +124,14 @@ export function Options({
             </Btn>
           ))}
         </Row>
+        {managed && (
+          <div className="hint" role="status">
+            Decky LSFG-VK 플러그인에서 이 게임에 자동 적용을 설정했습니다.
+            {!status.lsfgLayer || status.lsfgDll === false
+              ? " 관리 탭에서 LSFG-VK 설치 상태를 확인하세요."
+              : " 변경하려면 해당 플러그인에서 자동 적용을 해제하세요."}
+          </div>
+        )}
         {s.renderer === "mako" && (
           <div className="hint">
             {status.mako

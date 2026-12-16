@@ -8,6 +8,15 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 
 미리보기는 모의 Steam 환경에서 생성했습니다.
 
+## v0.1.0 수정 내역 · 2026.12.16
+
+- Decky LSFG-VK에 게임의 Steam 앱 ID가 등록되어 있으면 **LSFG-VK 자동 적용**을 표시하고 MAKO와 LSFG 선택을 잠급니다. 중복 실행을 막기 위해 LSFG 직접 설정과 AMD MLFG도 조합에서 제외합니다.
+- 시작 옵션을 복사하거나 게임에 적용하기 직전에 등록 상태를 다시 확인합니다. 상태가 바뀌면 작업을 멈추고 새 조합을 보여 줍니다.
+- Decky LSFG-VK에서 자동 적용을 해제하고 **관리 → 새로고침**을 누르면 이전 선택이 다시 표시됩니다.
+- Decky에 TOML 읽기 기능이 없는 환경에서도 SteamOS의 Python으로 프로필을 확인합니다.
+
+**기존 v0.1.0 사용자**는 같은 버전으로 교체된 설치 ZIP을 다시 내려받아 Decky에서 설치하세요. 이미 설치한 FSR 4.1.2 공용 DLL은 그대로 사용할 수 있습니다.
+
 ## 설치와 첫 실행
 
 1. [Decky Loader](https://decky.xyz/)를 설치한 스팀덱에 릴리스의 **`Decky-Proton-FSR-v0.1.0.zip`** 파일을 저장합니다. 압축은 그대로 두세요. GitHub의 `Source code` 파일은 개발용입니다.
@@ -34,7 +43,7 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 ## 조합과 복사
 
 - **복사**는 명령 미리보기에 보이는 문자열을 복사합니다. 기본은 선택한 항목만 포함한 조합입니다. 게임을 고르고 기존 명령이 추가될 경우 **기존 포함**으로 전환해 합친 전체 문자열을 복사할 수도 있습니다. 복사한 옵션은 게임 속성 → 일반 → 시작 옵션에 붙여 넣습니다.
-- **게임에 적용**은 원래 환경 변수, MangoHud·Gamescope 등의 래퍼와 게임 인자를 유지하고 선택한 항목의 기존 값을 교체합니다. 예를 들어 `-dx12`만 있으면 `%command%` 뒤에 둡니다. 프레임 생성의 **추가 안 함**은 적용 전 원본의 외부 래퍼를 유지합니다. FSR을 끄면 MAKO나 LSFG만 추가할 수 있습니다.
+- **게임에 적용**은 원래 환경 변수, MangoHud·Gamescope 등의 래퍼와 게임 인자를 유지하고 선택한 항목의 기존 값을 교체합니다. 예를 들어 `-dx12`만 있으면 `%command%` 뒤에 둡니다. LSFG-VK 자동 적용 프로필이 없는 게임에서 **추가 안 함**은 기존 래퍼를 유지합니다. FSR을 끄면 MAKO나 LSFG만 추가할 수 있습니다.
 - 첫 적용 전 원본을 백업합니다. 재조합 시 같은 원본에서 다시 구성합니다. 저장 직전에 현재 옵션을 다시 읽고 저장 뒤에도 값을 확인합니다. Steam 설정 파일만 읽히면 최근 변경을 보호하기 위해 기존 옵션 병합, 적용과 복원을 중단합니다. **시작 옵션 다시 읽기**로 연결을 재확인하거나 조합만 복사해 Steam 속성에 보이는 현재 옵션과 직접 합치세요.
 - 옵션이 따로 바뀌면 덮어쓰지 않습니다. **기존 백업 확인**에서 원본을 확인하세요. 새 상태를 기준으로 쓰려면 기존 백업만 삭제한 뒤 다시 적용합니다. 복잡한 셸 구문, 여러 개의 `%command%`, 별도 런처는 직접 검토 후 복사해 사용하세요.
 - 백업에는 기존 시작 옵션 전체가 들어갑니다. 설정과 백업은 이 기기의 Steam UI 로컬 저장소에서 계정과 게임별로 관리됩니다. 계정을 확인할 수 없으면 현재 플러그인 세션으로 범위를 제한합니다. Steam UI 저장소를 지우면 백업도 사라질 수 있습니다. 인증정보가 포함된 옵션은 저장하거나 공유하지 마세요.
@@ -63,8 +72,12 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 
 ## 프레임 생성
 
+**LSFG-VK 자동 적용** · Decky LSFG-VK에 현재 게임의 앱 ID가 등록되어 있으면 MAKO와 LSFG 버튼을 잠그고, 직접 설정과 AMD MLFG를 추가하지 않습니다. 이 안내는 프로필 등록을 뜻하며 실행 중인 게임의 프레임 생성 여부를 측정하지 않습니다. 다른 도구를 사용하려면 Decky LSFG-VK에서 해당 게임의 자동 적용을 해제한 뒤 **관리 → 새로고침**을 누르세요.
+
+게임 선택만으로는 Steam 시작 옵션이 바뀌지 않습니다. 자동 적용 중에는 FSR과 함께 쓸 명령에서 기존 MAKO·LSFG 실행기와 LSFG 직접 설정을 제외합니다. **게임에 적용**의 확인 창에서 변경 항목을 검토하세요. 원본 백업 및 `DISABLE_LSFGVK=1` 같은 명시적 비활성화 옵션은 보존합니다.
+
 - **MAKO**는 [MAKO Decky](https://github.com/eugeniosegala/MAKO/releases/tag/plugin-v5.5.0)의 렌더러를 설치한 뒤 사용합니다. `/home/deck/.local/bin/mako-run %command%`을 사용하며 배율과 품질은 [MAKO 프로필](https://github.com/eugeniosegala/MAKO/blob/plugin-v5.5.0/plugin/docs/CONFIGURATION.md)에서 설정합니다.
-- **LSFG**는 [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk/releases/tag/v0.15.0)의 `~/.lsfg %command%`을 사용합니다. 먼저 LSFG-VK와 필요한 Lossless Scaling 구성 요소를 설치하고 해당 게임 프로필을 등록합니다.
+- **LSFG**는 [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk/releases/tag/v0.15.0)에서 게임 프로필을 관리합니다. 해당 게임이 자동 적용 대상으로 등록되어 있으면 `~/.lsfg %command%`을 따로 추가할 필요가 없습니다. LSFG-VK와 필요한 Lossless Scaling 구성 요소를 먼저 설치하세요.
 - **LSFG 설치 확인**은 실행 래퍼, Vulkan 레이어와 연결된 라이브러리, 설정 파일에서 지정한 DLL, 게임 프로필을 구분합니다. Decky LSFG 모드에서 래퍼·기본 레이어를 찾지 못하거나 지정한 DLL을 읽을 수 없거나 프로필이 미등록이면 게임에 직접 적용하지 않습니다. 경로 또는 프로필을 확인할 수 없는 경우 별도 경고가 표시됩니다. 파일 확인만으로 실행 중 프레임 생성 여부까지 판단할 수는 없습니다.
 - **MAKO ↔ LSFG 교체** 시 이전 기기의 `/home/사용자`와 `/var/home/사용자` 아래에서 사용한 표준 실행 경로도 인식합니다. 따옴표와 공백이 포함된 경로를 지원합니다. `%command%` 뒤 게임 인수는 유지하고 래퍼 인수인지 구별하기 어려운 명령은 자동 변경하지 않습니다.
 - **LSFG-VK 2.0 직접 설정**은 [환경 변수](https://lsfg-vk.dev/docs/configuration/environment-variables/)를 사용합니다. 래퍼 없이 배율, 플로 스케일, 성능 모드, FP16과 Gamescope WSI 설정을 고릅니다. LSFG-VK 레이어와 Lossless Scaling의 lsfg-vk 브랜치가 별도로 필요합니다.

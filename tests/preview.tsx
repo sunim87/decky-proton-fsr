@@ -62,21 +62,26 @@ const status = {
   lsfg: true,
   lsfgLayer: true,
   lsfgDll: true,
-  lsfgProfile: true,
   protons: ["Proton-CachyOS Latest"],
   protonVersions: { "Proton-CachyOS Latest": "11.0-20261203-slr" },
 };
+type LSFGConfig = { profile: { active_in: string[] }[] };
+function profileFor(appid: number, config: LSFGConfig | null) {
+  if (!appid || !config) return null;
+  return config.profile.some(({ active_in }) => active_in.includes(String(appid)));
+}
 const api = {
   _version: 2,
   toaster: { toast: () => {} },
-  callable: (method: string) => async () => {
+  callable: (method: string) => async (appid = 0) => {
     if (method === "read_options") return w.diskOnly ?? null;
+    const lsfgProfile = profileFor(appid, w.lsfgConfig);
     if (method === "install_dll" && w.failDownload) {
-      return { ...status, ok: false, state: "error", message: "다운로드 실패" };
+      return { ...status, lsfgProfile, ok: false, state: "error", message: "다운로드 실패" };
     }
     if (method === "install_dll") status.state = "installed";
     if (method === "remove_dll") status.state = "missing";
-    return { ...status, message: status.state === "installed" ? "설치 완료" : "삭제 완료" };
+    return { ...status, lsfgProfile, message: status.state === "installed" ? "설치 완료" : "삭제 완료" };
   },
 };
 const catalog = [
@@ -86,6 +91,7 @@ const catalog = [
   { appid: 2147483751, display_name: "비 Steam 게임 · 긴 이름 줄임표 확인용 게임", app_type: 1073741824 },
 ];
 w.statusMock = status;
+w.lsfgConfig = { profile: [] };
 w.g_AccountID = 42;
 w.options = { 3489700: 'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12', 2358720: "", 2638890: "-windowed" };
 w.collectionStore = { localGamesCollection: { allApps: catalog } };

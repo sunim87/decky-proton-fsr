@@ -4,7 +4,7 @@ import manifest from "../plugin.json";
 import pkg from "../package.json";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options } from "./panels";
-import { combine, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
+import { combine, forProfile, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   appPage,
   backup,
@@ -44,8 +44,9 @@ function Panel() {
   const [tab, setTab] = useState(0);
   const [games, setGames] = useState<Game[]>([]);
   const [game, pick] = useState<Game>();
-  const [s, set] = useState(() => prefs());
+  const [stored, set] = useState(() => prefs());
   const [st, show] = useState<Status>();
+  const s = forProfile(stored, st);
   const [current, received] = useState<Snapshot | null>();
   const [fault, error] = useState("");
   const [busy, setBusy] = useState("");
@@ -73,6 +74,7 @@ function Panel() {
     const k = ++gen.current;
     setChecked("");
     if (change) {
+      show(undefined);
       pick(g);
       set(prefs(g));
       selectGame(g?.id || 0);
@@ -120,7 +122,8 @@ function Panel() {
     };
   }, []);
   function update(v: Partial<Settings>) {
-    const next = settings({ ...s, ...v });
+    if (st?.lsfgProfile && (v.renderer !== undefined || v.mlfg !== undefined)) return;
+    const next = settings({ ...stored, ...v });
     set(next);
     savePrefs(next, game);
     check(false);
@@ -217,6 +220,17 @@ function Panel() {
   const merged = plan?.text;
   const canUndo = prev && !current?.disk && current?.value === prev.after;
   const unchanged = !!current && merged === current.value;
+  async function verifyProfile() {
+    const serial = gen.current;
+    const fresh = await statusFor(id);
+    if (serial !== gen.current) throw Error("선택한 게임이 바뀌었습니다. 다시 확인하세요.");
+    if ((fresh.lsfgProfile === true) !== (st?.lsfgProfile === true)) {
+      show(fresh);
+      check(false);
+      throw Error("LSFG-VK 자동 적용 설정이 바뀌었습니다. 시작 옵션을 다시 확인하세요.");
+    }
+    return fresh;
+  }
   function change(undo = false) {
     const next = undo ? prev?.before : merged;
     if (!game || !current || current.disk || next == null || (!undo && requirement)) return;
@@ -241,7 +255,7 @@ function Panel() {
         void work("Steam 저장 확인 중", async () => {
           try {
             if (!undo) {
-              const fresh = await statusFor(game.id);
+              const fresh = await verifyProfile();
               const missing = blocked(s, fresh);
               if (missing) throw Error(missing);
               const newIssue = lsfgIssue(s.renderer, fresh);
@@ -277,6 +291,7 @@ function Panel() {
   const raw = see && plan ? plan.text : preview;
   async function copyTo() {
     try {
+      if (game) await verifyProfile();
       await copy(raw);
       check(true);
       clearTimeout(copyTimer.current);
@@ -375,7 +390,9 @@ function Panel() {
               </div>
               {current?.disk && <div className="warn">{diskWarning}</div>}
               {empty ? (
-                <div className="hint">FSR이나 프레임 생성 도구를 선택하세요.</div>
+                <div className="hint">
+                  {st.lsfgProfile ? "FSR을 켜면 시작 옵션을 만들 수 있습니다." : "FSR이나 프레임 생성 도구를 선택하세요."}
+                </div>
               ) : (
                 <>
                   {preview && <div className="code">{raw}</div>}

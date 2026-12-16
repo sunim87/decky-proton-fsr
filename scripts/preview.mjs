@@ -59,6 +59,20 @@ try {
   const click = async (name) => {
     await btn(name).click();
   };
+  const setProfiles = (ids) =>
+    page.evaluate((ids) => {
+      window.lsfgConfig = ids === null ? null : { profile: [{ active_in: ids.map(String) }] };
+    }, ids);
+  const managed = async () => {
+    await page.getByText(/Decky LSFG-VK 플러그인에서/).first().waitFor();
+    for (const mode of ["MAKO", "LSFG"]) assert.ok(await btn(mode).isDisabled(), mode);
+    assert.ok(await btn("추가 안 함").evaluate((el) => el.classList.contains("active")));
+    assert.equal(await btn(/LSFG-VK 2.0 직접 설정|프레임 배율|플로 스케일/).count(), 0);
+    const text = await page.locator(".dfsr .code").textContent();
+    assert.match(text, /PROTON_FSR4_MODEL=int8_lite/);
+    assert.doesNotMatch(text, /mako|lsfg|ENABLE_GAMESCOPE_WSI/i);
+    return text;
+  };
   const panels = {};
   const shot = async (name) => {
     await page.mouse.move(0, 0);
@@ -75,6 +89,11 @@ try {
   await page.getByText("다운로드 실패").waitFor();
   await page.evaluate(() => (window.failDownload = false));
   await click(/DLL 설치/);
+  await click("LSFG");
+  await page
+    .getByText(/게임 프로필을 확인할 수 없습니다/)
+    .first()
+    .waitFor();
   await click("MAKO");
   await click(/버전 표시/);
   await click("게임 선택");
@@ -119,7 +138,7 @@ try {
   await btn(/원래 시작 옵션 복원/).waitFor();
   assert.equal(await page.evaluate(() => window.options[3489700]), preview);
   await click("LSFG");
-  const refreshTools = async (state) => {
+  const refreshTools = async (state = {}) => {
     await page.evaluate((data) => Object.assign(window.statusMock, data), state);
     await click(/시작 옵션 다시 읽기/);
     await btn(/시작 옵션 다시 읽기/).waitFor();
@@ -136,13 +155,14 @@ try {
     .first()
     .waitFor();
   assert.ok(await btn("게임에 적용").isDisabled());
-  await refreshTools({ lsfgDll: true, lsfgProfile: false });
+  await refreshTools({ lsfgDll: true });
   await page
     .getByText(/이 게임의 프로필을 Decky/)
     .first()
     .waitFor();
   assert.ok(await btn("게임에 적용").isDisabled());
-  await refreshTools({ lsfgProfile: null });
+  await setProfiles(null);
+  await refreshTools();
   await page
     .getByText(/게임 프로필을 확인할 수 없습니다/)
     .first()
@@ -153,12 +173,10 @@ try {
     .getByText(/게임 프로필을 확인할 수 없습니다/)
     .waitFor();
   await click("취소");
-  await refreshTools({ lsfgProfile: true });
-  await page.getByText(/레이어와 DLL, 이 게임의 프로필/).waitFor();
   await click("게임에 적용");
   await click("적용");
-  await btn("적용됨").waitFor();
-  assert.match(await page.evaluate(() => window.options[3489700]), / ~\/.lsfg %command% -dx12$/);
+  await btn(/원래 시작 옵션 복원/).waitFor();
+  assert.match(await page.evaluate(() => window.options[3489700]), / ~\/\.lsfg %command% -dx12$/);
   await click(/원래 시작 옵션 복원/);
   await click("복원");
   await btn("게임에 적용").waitFor();
@@ -166,8 +184,61 @@ try {
     await page.evaluate(() => window.options[3489700]),
     'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12',
   );
+
+  // Registration while the confirmation dialog is open must cancel the old MAKO write.
+  await setProfiles([]);
+  await refreshTools();
+  await click("MAKO");
+  await click("게임에 적용");
+  await setProfiles([3489700]);
+  await click("적용");
+  await managed();
+  assert.equal(
+    await page.evaluate(() => window.options[3489700]),
+    'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12',
+  );
+  assert.equal(await btn(/원래 시작 옵션 복원|기존 백업 확인/).count(), 0);
+
+  // A different AppID is still editable. Register it after storing manual LSFG preferences.
   await click("게임");
   await shot("library");
+  await click(/귀무자/);
+  await click("LSFG");
+  await click("LSFG-VK 2.0 직접 설정");
+  await page.locator(".code").filter({ hasText: "LSFGVK_ENV=1" }).waitFor();
+  await setProfiles([3489700, 2638890]);
+  await click("관리");
+  await click("새로고침");
+  await page.getByText(/새로고침 완료/).waitFor();
+  await click("조합");
+  const fsrOnly = await managed();
+  await shot("managed");
+  await click("복사");
+  await btn("복사됨").waitFor();
+  assert.equal(await page.evaluate(() => window.copied), fsrOnly);
+  await click("게임에 적용");
+  await click("적용");
+  await btn("적용됨").waitFor();
+  assert.equal(await page.evaluate(() => window.options[2638890]), fsrOnly + " -windowed");
+  await click(/원래 시작 옵션 복원/);
+  await click("복원");
+  await btn("게임에 적용").waitFor();
+  assert.equal(await page.evaluate(() => window.options[2638890]), "-windowed");
+
+  // Changing games and unlocking must preserve both games' stored choices.
+  await setProfiles([]);
+  await click("게임");
+  await click(/Stellar Blade/);
+  await page.locator(".code").filter({ hasText: "mako-run" }).waitFor();
+  await click("게임");
+  await click(/귀무자/);
+  await page.locator(".code").filter({ hasText: "LSFGVK_ENV=1" }).waitFor();
+  await setProfiles([2638890]);
+  await page.evaluate(() => (window.copied = "unchanged"));
+  await click("복사");
+  await managed();
+  assert.equal(await page.evaluate(() => window.copied), "unchanged");
+  await click("게임");
   await page.getByPlaceholder(/게임 이름/).fill("오공");
   await click(/검은 신화/);
   await click(/업스케일러 모델/);
@@ -242,7 +313,7 @@ try {
   await page.evaluate((panels) => {
     const area = document.createElement("article");
     area.style.cssText = "display:flex;gap:16px;padding:24px;background:#09141f;align-items:stretch";
-    for (const name of ["mako", "compose", "manage"]) {
+    for (const name of ["mako", "managed", "manage"]) {
       const div = document.createElement("div");
       div.style.cssText =
         "width:320px;border:1px solid #33495c;background:#192735;border-radius:14px;overflow:hidden;box-sizing:border-box";
