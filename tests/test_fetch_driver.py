@@ -72,6 +72,16 @@ class DriverTests(unittest.TestCase):
             self.assertEqual(driver.main(self.output), 3)
         self.assertFalse(self.output.getvalue())
 
+    def test_unsatisfiable_range_is_a_driver_mismatch(self):
+        self.reply(status=416)
+        self.assertEqual(driver.main(self.output), 3)
+        self.assertFalse(self.output.getvalue())
+
+    def test_range_unit_is_case_insensitive(self):
+        self.reply(**{"Content-Range": self.headers["Content-Range"].replace("bytes", "Bytes")})
+        self.assertEqual(driver.main(self.output), 0)
+        self.assertEqual(self.output.getvalue(), self.dll)
+
     def test_reject_truncated_oversize_and_modified_download_before_decode(self):
         for body in (self.block[:-1], self.block + b"extra", bytes(len(self.block))):
             self.reply(body)

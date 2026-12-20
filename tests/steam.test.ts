@@ -1,7 +1,11 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { read, library, backup, linked, commit, copy, prefs, savePrefs, forget } from "../src/steam";
-import { defaults } from "../src/commands";
+import {
+  account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
+  copy, prefs, savePrefs, forget, verifySource, canSet,
+} from "../src/steam";
+import { defaults, parts, type Status } from "../src/commands";
+import { Router } from "@decky/ui";
 
 const game = { id: 2358720, name: "오공", shortcut: false, last: 0 };
 const sc = { id: 3012345678, name: "다른 게임", shortcut: true, last: 0 };
@@ -27,6 +31,11 @@ beforeEach(() => {
   Object.defineProperty(globalThis, "localStorage", { value: disk, configurable: true });
   glob.g_AccountID = 15;
   glob.App = undefined;
+  glob.libraryUIStore = undefined;
+  glob.collectionStore = undefined;
+  glob.appStore = undefined;
+  glob.location = { pathname: "/" };
+  (Router as any).MainRunningApp = undefined;
   glob.SteamClient = {
     Apps: {
       RegisterForAppDetails(id: number, cb: any) {
@@ -65,6 +74,26 @@ test("Steam 64-bit ID uses exact low 32 bits for the current profile", async () 
   assert.equal(backup(game)?.after, "saved");
   glob.g_AccountID++;
   assert.equal(backup(game), null);
+});
+test("an unavailable Steam user getter does not strand a valid account's undo record", async () => {
+  await commit(game, "", "saved");
+  glob.App = { get m_CurrentUser() { throw Error("reloading"); } };
+  assert.equal(account(), 15);
+  assert.equal(backup(game)?.after, "saved");
+  glob.g_AccountID = 0;
+  glob.libraryUIStore = { currentUserSteamID: { GetAccountID: () => 15 } };
+  assert.equal(account(), 15);
+  await commit(game,"saved","",true);
+  assert.equal(value,"");
+  assert.equal(map.size,0);
+});
+test("invalid or rounded Steam IDs do not override a valid account ID", () => {
+  glob.App = { m_CurrentUser: { strSteamID: Number(76561197960265728n + 15n), accountid: 15 } };
+  assert.equal(account(), 15);
+  glob.App = { m_CurrentUser: { accountid: "0" } };
+  assert.equal(account(), 15);
+  glob.App = { m_CurrentUser: { get strSteamID() { throw Error("loading"); }, accountid: 17 } };
+  assert.equal(account(), 17);
 });
 test("per-game, per-account selections and undo of first original across two applications", async () => {
   const initial = (value = 'WINEDLLOVERRIDES="dxgi=n,b" %command% -DX12');
@@ -174,6 +203,41 @@ test("failure to back up prevents write", async () => {
   await assert.rejects(commit(game, "", "new"), /quota/);
   assert.equal(called, 0);
 });
+test("a dropped storage write cannot permit Steam to change options without a backup", async () => {
+  Object.defineProperty(globalThis, "localStorage", {
+    value: { ...disk, setItem() {} },
+    configurable: true,
+  });
+  value = "-original";
+  await assert.rejects(commit(game, value, "new"), /백업/);
+  assert.equal(called, 0);
+  assert.equal(value, "-original");
+  assert.equal(backup(game), null);
+  assert.equal(savePrefs({ ...defaults, hud: true }, game), false);
+});
+test("a silently dropped backup deletion is reported as a failure", async () => {
+  await commit(game, "", "first");
+  Object.defineProperty(globalThis, "localStorage", {
+    value: { ...disk, removeItem() {} },
+    configurable: true,
+  });
+  assert.equal(forget(game), false);
+  assert.equal(backup(game)?.after, "first");
+  await assert.rejects(commit(game, "first", "", true), /복원했지만/);
+  assert.equal(value, "");
+  assert.equal(backup(game)?.after, "first");
+});
+test("the live Steam value can confirm a write when the setter never acknowledges it", {timeout: 4000}, async () => {
+  glob.SteamClient.Apps.SetAppLaunchOptions = (_: number, next: string) => {
+    called++;
+    value = next;
+    return new Promise(() => {});
+  };
+  await commit(game, "", "new");
+  assert.equal(called, 1);
+  assert.equal(backup(game)?.pending, false);
+  assert.equal(backup(game)?.after, "new");
+});
 test("ignores duplicates and non games, includes shortcuts", async () => {
   const app = { appid: game.id, display_name: game.name, app_type: 1 };
   glob.collectionStore = { localGamesCollection: { allApps: [app, app, { appid: 2, app_type: 4 }] } };
@@ -221,4 +285,386 @@ test("fallback clipboard handles false from execCommand and restores focus", asy
   await copy("expected");
   assert.equal(clipboard, "expected");
   assert.ok(restored && gone);
+});
+
+test("an explicit Steam rejection leaves no phantom backup on first apply", async () => {
+  glob.SteamClient.Apps.SetAppLaunchOptions=()=>false;
+  await assert.rejects(commit(game, "", "declined"), /거절/);
+  assert.equal(backup(game),null);
+});
+test("verification cannot clear another account's restore record", async () => {
+  await commit(game,"","first");
+  glob.SteamClient.Apps.SetAppLaunchOptions=()=>{glob.g_AccountID=16;value="";};
+  await assert.rejects(commit(game,"first","",true), /계정/);
+  glob.g_AccountID=15;
+  assert.equal(backup(game)?.after,"first");
+});
+
+test("an account switch while the confirmation dialog is open prevents writing", async () => {
+  glob.g_AccountID=16;
+  await assert.rejects(commit(game,"","other",false,15), /계정/);
+  assert.equal(called,0);
+  assert.equal(backup(game),null);
+});
+
+test("a partial collection is supplemented even after three games have loaded", async () => {
+  const rows = [2, 3, 4].map(appid => ({ appid, app_type: 1 }));
+  glob.collectionStore = { localGamesCollection: { allApps: rows } };
+  glob.appStore = { allApps: [
+    ...rows,
+    { appid: 5, BIsInstalled: () => true },
+    { appid: 6, BIsInstalled: () => false },
+    { appid: 7, local_per_client_data: { installed: true } },
+    { appid: 4294967304, BIsInstalled: () => true },
+  ] };
+  assert.deepEqual((await library()).map(g => g.id).sort(), [2,3,4,5,7]);
+});
+
+test("an explicit rejection preserves the original undo record across an account switch", async () => {
+  await commit(game, "", "first");
+  const previous = backup(game);
+  glob.SteamClient.Apps.SetAppLaunchOptions = () => {
+    glob.g_AccountID = 16;
+    return false;
+  };
+  await assert.rejects(commit(game, "first", "second"), /거절/);
+  assert.equal(backup(game), null);
+  glob.g_AccountID = 15;
+  assert.deepEqual(backup(game), previous);
+  assert.equal(value, "first");
+});
+
+test("a stale disk result cannot validate a merged copy even when the options match", async () => {
+  delete glob.SteamClient.Apps.RegisterForAppDetails;
+  glob.backend = () => "-old";
+  await assert.rejects(verifySource(game, "-old", 15), /설정 파일/);
+});
+
+test("merged copy checks account and launcher after reading Steam", async () => {
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    glob.g_AccountID = 16;
+    cb({ strLaunchOptions: "" });
+  };
+  await assert.rejects(verifySource(game, "", 15), /계정/);
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    cb({ strShortcutLaunchOptions: "", strShortcutExe: "flatpak" });
+  };
+  await assert.rejects(verifySource(sc, "", 16), /런처/);
+});
+
+test("malformed backup rows cannot hide a valid shared DLL reference", async () => {
+  map.set("decky-fsr:v1:15:app:10:undo", JSON.stringify({ after: 1 }));
+  await commit(game, "", "PROTON_FSR4_UPGRADE=" + path + " %command%");
+  assert.deepEqual(linked(path), [game.name]);
+});
+
+test("preference save failures are reported to the panel", () => {
+  Object.defineProperty(globalThis, "localStorage", {
+    value: { ...disk, setItem() { throw Error("quota"); } }, configurable: true,
+  });
+  assert.equal(savePrefs(defaults, game), false);
+});
+
+test("signed shortcut IDs on a library detail page use the same ID as installed shortcuts", async () => {
+  glob.location.pathname = "/library/app/" + (sc.id - 4294967296);
+  glob.SteamClient.Apps.GetAllShortcuts = () => [{ appid: sc.id, data: { strAppName: sc.name } }];
+  assert.equal(appPage(), sc.id);
+  assert.equal((await library())[0].id, appPage());
+});
+
+test("invalid app IDs cannot wrap around and select an unrelated app", () => {
+  (Router as any).MainRunningApp = { appid: 4294967296 + game.id };
+  assert.equal(running(), 0);
+  for (const path of ["/library/app/4294967299", "/library/app/42xx", "/library/app/-2147483649"]) {
+    glob.location.pathname = path;
+    assert.equal(appPage(), 0);
+  }
+});
+
+test("remembered signed shortcuts resolve to the installed ID and explicit deselection persists", () => {
+  selectGame(sc.id - 4294967296);
+  assert.equal(lastGame(), sc.id);
+  selectGame(0);
+  assert.equal(lastGame(), 0);
+});
+
+test("incomplete running-app data is enriched by the actual shortcut", async () => {
+  (Router as any).MainRunningApp = { appid: sc.id - 4294967296 };
+  glob.SteamClient.Apps.GetAllShortcuts = () => [null, { appid: sc.id, data: { strAppName: sc.name } }];
+  assert.deepEqual(await library(), [{ ...sc, running: true }]);
+});
+
+test("a collection loading error does not hide shortcuts and other available games", async () => {
+  glob.collectionStore = {
+    get localGamesCollection() { throw Error("loading"); },
+    deckDesktopApps: { allApps: [{ appid: game.id, display_name: game.name }] },
+  };
+  glob.SteamClient.Apps.GetAllShortcuts = () => [{ appid: sc.id, data: { strAppName: sc.name } }];
+  assert.deepEqual((await library()).map(g => g.id).sort(), [sc.id, game.id].sort());
+});
+
+test("a foreground switch while loading shortcuts updates the running badge and order", async () => {
+  (Router as any).MainRunningApp = { appid: game.id, display_name: game.name };
+  glob.SteamClient.Apps.GetAllShortcuts = async () => {
+    (Router as any).MainRunningApp = { appid: sc.id, display_name: sc.name };
+    return [];
+  };
+  const apps = await library();
+  assert.equal(apps[0].id, sc.id);
+  assert.deepEqual(apps.filter(a => a.running).map(g => g.id), [sc.id]);
+});
+
+test("an older restore cannot erase a newer backup during Steam verification", async () => {
+  await commit(game, "", "first");
+  const replacement = { name: game.name, before: "manual", after: "later" };
+  glob.SteamClient.Apps.SetAppLaunchOptions = () => {
+    value = "";
+    map.set("decky-fsr:v1:15:app:"+game.id+":undo", JSON.stringify(replacement));
+  };
+  await assert.rejects(commit(game, "first", "", true), /백업/);
+  assert.deepEqual(backup(game), replacement);
+});
+
+test("discarding an older backup cannot remove a new record", async () => {
+  await commit(game, "", "first");
+  const old = backup(game)!;
+  await commit(game, "first", "later");
+  assert.equal(forget(game, old), false);
+  assert.equal(backup(game)?.after, "later");
+});
+
+test("a detail notification for a different app cannot replace the requested options", async () => {
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    cb({ unAppID: 4, strLaunchOptions: "other" });
+    cb({ unAppID: game.id, strLaunchOptions: "this" });
+    return { unregister() { released++; } };
+  };
+  assert.equal((await read(game))?.value, "this");
+  assert.equal(released, 1);
+  await assert.rejects(commit(game, "other", "new"), /다시 읽/);
+  assert.equal(called, 0);
+});
+
+test("store fallback rejects stale details but accepts the signed form of the requested shortcut", async () => {
+  delete glob.SteamClient.Apps.RegisterForAppDetails;
+  glob.appDetailsStore = { GetAppDetails: () => ({
+    unAppID: sc.id - 4294967296, strLaunchOptions: "foreign", strShortcutLaunchOptions: "mine"
+  }) };
+  assert.equal(await read(game), null);
+  assert.equal((await read(sc))?.value, "mine");
+});
+
+test("an interrupted reapply can restore the last confirmed value when Steam reconnects", async () => {
+  const original = value = "-dx12";
+  const first = "PROTON_FSR4_UPGRADE=" + path + " %command% -dx12";
+  await commit(game, original, first);
+  const apps = glob.SteamClient.Apps;
+  const register = apps.RegisterForAppDetails;
+  const setter = apps.SetAppLaunchOptions;
+  apps.SetAppLaunchOptions = () => {
+    delete apps.RegisterForAppDetails;
+    throw Error("offline");
+  };
+  await assert.rejects(commit(game, first, "second"), /offline/);
+  assert.deepEqual(linked(path), [game.name]);
+  apps.RegisterForAppDetails = register;
+  apps.SetAppLaunchOptions = setter;
+  value = "manual";
+  await assert.rejects(commit(game, "manual", original, true), /복원/);
+  value = first;
+  await commit(game, first, original, true);
+  assert.equal(value, original);
+  assert.equal(backup(game), null);
+});
+
+test("a delayed accepted reapply remains restorable after a lost response", async () => {
+  const original = value = "-dx12";
+  await commit(game, original, "first");
+  const apps = glob.SteamClient.Apps;
+  const setter = apps.SetAppLaunchOptions;
+  apps.SetAppLaunchOptions = () => { throw Error("lost response"); };
+  await assert.rejects(commit(game, "first", "second"), /lost response/);
+  value = "second";
+  apps.SetAppLaunchOptions = setter;
+  await commit(game, "second", original, true);
+  assert.equal(value, original);
+});
+
+test("the previous value is no longer accepted after a confirmed reapply", async () => {
+  await commit(game, "", path);
+  await commit(game, path, "second");
+  value = path;
+  await assert.rejects(commit(game, path, "", true), /복원/);
+  assert.deepEqual(linked(path), []);
+  assert.equal(value, path);
+});
+
+test("a replaced backup cannot change the merge baseline while Steam is rechecking the options", async () => {
+  await commit(game, "", "first");
+  const changed = { name: game.name, before: "another base", after: "first" };
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    map.set("decky-fsr:v1:15:app:"+game.id+":undo", JSON.stringify(changed));
+    cb({ strLaunchOptions: value });
+  };
+  await assert.rejects(commit(game, "first", "second"), /백업/);
+  assert.equal(called, 1);
+  assert.deepEqual(backup(game), changed);
+});
+
+test("an apply confirmation based on a deleted backup cannot recreate it using the wrong original", async () => {
+  await commit(game, "", "first");
+  const shown = backup(game);
+  forget(game);
+  await assert.rejects(commit(game, "first", "second", false, 15, shown), /백업/);
+  assert.equal(called, 1);
+  assert.equal(backup(game), null);
+});
+
+test("an account change during shortcut lookup discards the old account's library and shortcut response", async () => {
+  glob.collectionStore = { localGamesCollection: { allApps: [{ appid: game.id }] } };
+  glob.SteamClient.Apps.GetAllShortcuts = async () => {
+    if (glob.g_AccountID === 16) return [];
+    glob.g_AccountID = 16;
+    glob.collectionStore.localGamesCollection.allApps = [{ appid: 42 }];
+    return [{ appid: sc.id }];
+  };
+  assert.deepEqual((await library()).map(g => g.id), [42]);
+});
+
+test("temporary Steam client getter failures use the safe read-only fallback", async () => {
+  glob.SteamClient = { get Apps() { throw Error("client still loading"); } };
+  glob.backend = () => "-dx12";
+  assert.deepEqual(await read(game), { value: "-dx12", disk: true });
+  assert.equal(canSet(game), false);
+});
+
+test("launch options resolving during a different account's session never reach the view", async () => {
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    glob.g_AccountID = 16;
+    cb({ strLaunchOptions: "-previous user" });
+  };
+  assert.equal(await read(game), null);
+});
+
+test("the DLL usage warning includes a quoted home path containing an apostrophe",async()=>{
+  const special=path.replace("deck/","O'Neil Deck/");
+  const generated=parts(defaults,{path:special} as Status).standalone;
+  await commit(game, value, generated);
+  assert.deepEqual(linked(special),[game.name]);
+});
+
+test("when Steam sends cached and refreshed details together the latest matching snapshot wins", async () => {
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    cb({ unAppID: game.id, strLaunchOptions: "-stale" });
+    queueMicrotask(() => cb({ unAppID: game.id, strLaunchOptions: "-live" }));
+    return { unregister() { released++; } };
+  };
+  assert.equal((await read(game))?.value, "-live");
+  await assert.rejects(commit(game, "-stale", "new"), /다시 읽/);
+  assert.equal(released, 2);
+  assert.equal(called, 0);
+});
+
+test("a queued detail refresh supersedes the cached value before apply or merged copy",async()=>{
+  value = "-fresh";
+  glob.SteamClient.Apps.RegisterForAppDetails = (_:number, cb:any) => {
+    cb({unAppID:game.id, strLaunchOptions:"-cached"});
+    const update = setTimeout(()=>cb({unAppID:game.id, strLaunchOptions:value}),0);
+    return {unregister(){clearTimeout(update);released++;}};
+  };
+  await assert.rejects(commit(game, "-cached", "new"), /다시 읽/);
+  await assert.rejects(verifySource(game,"-cached",15), /다시 읽/);
+  assert.equal((await read(game))?.value,"-fresh");
+  assert.equal(backup(game),null);
+  assert.equal(called,0);
+  assert.equal(released,3);
+});
+
+test("conflicting Steam APIs cannot confirm stale options or authorize a restore",async()=>{
+  await commit(game,"","first");
+  const original = backup(game);
+  glob.SteamClient.Apps.GetAppLaunchOptions = async () => "-manually-edited";
+  await assert.rejects(commit(game,"first","",true),/다시 읽/);
+  await assert.rejects(verifySource(game,"first",15),/다시 읽/);
+  assert.deepEqual(backup(game),original);
+  assert.equal(called,1);
+  glob.SteamClient.Apps.GetAppLaunchOptions = async () => value;
+  await commit(game,"first","",true);
+  assert.equal(backup(game),null);
+});
+
+test("a broken optional launch-options getter keeps working detail notifications usable",async()=>{
+  glob.SteamClient.Apps.GetAppLaunchOptions = async () => { throw Error("temporarily unavailable"); };
+  await commit(game,"","applied");
+  assert.equal(backup(game)?.after,"applied");
+  assert.equal((await read(game))?.value,"applied");
+});
+
+test("a Steam setter that disappears while checking the preview must not be reused", async () => {
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    delete glob.SteamClient.Apps.SetAppLaunchOptions;
+    cb({ strLaunchOptions: value });
+  };
+  await assert.rejects(commit(game, "", "requested"), /쓰기/);
+  assert.equal(called, 0);
+  assert.equal(backup(game), null);
+});
+
+test("a non-callable shortcut setter cannot leave a pending backup", async () => {
+  glob.SteamClient.Apps.SetShortcutLaunchOptions = {};
+  await assert.rejects(commit(sc, "", "requested"), /쓰기/);
+  assert.equal(backup(sc), null);
+});
+
+test("copying merged options rechecks the original even if Steam's current value is unchanged", async () => {
+  await commit(game, "", "first");
+  const shown = backup(game);
+  forget(game);
+  await assert.rejects(verifySource(game, "first", 15, false, shown), /백업/);
+});
+
+test("a detached focus target must not turn a successful clipboard copy into an error", async () => {
+  let copied = false, removed = false;
+  glob.document = {
+    activeElement: { isConnected: false, focus() { throw Error("detached"); } },
+    createElement: () => ({ style: {}, focus() {}, select() {}, remove() { removed = true; } }),
+    body: { append() {} },
+    execCommand: () => { copied = true; return true; }
+  };
+  await copy("text");
+  assert.ok(copied && removed);
+});
+
+test("a failed text selection still uses the clipboard API and cleans up its temporary field",async()=>{
+  let copied="", removed=false;
+  glob.document = {
+    activeElement: null,
+    createElement: () => ({
+      style: {}, focus() {}, select() { throw Error("not selectable"); }, remove() { removed=true; },
+    }),
+    body: { append() {} },
+    execCommand: () => true,
+  };
+  Object.defineProperty(globalThis, "navigator", {
+    value: { clipboard: { async writeText(text:string) { copied=text; } } }, configurable: true,
+  });
+  await copy("actual launch options");
+  assert.equal(copied,"actual launch options");
+  assert.equal(removed,true);
+});
+
+test("fallback clipboard completion does not steal focus from a newly selected control", async () => {
+  let stolen = false;
+  glob.document = {
+    activeElement: { focus() { stolen = true; } },
+    createElement: () => ({ style: {}, focus() {}, select() {}, remove() {} }),
+    body: { append() {} },
+    execCommand: () => false
+  };
+  Object.defineProperty(globalThis, "navigator", {
+    value: { clipboard: { async writeText() { glob.document.activeElement = {}; } } },
+    configurable: true
+  });
+  await copy("text");
+  assert.equal(stolen, false);
 });

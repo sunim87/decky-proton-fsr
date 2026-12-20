@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
@@ -27,6 +27,9 @@ body{background:#141e28;margin:0;font-family:'Malgun Gothic',sans-serif;color:#d
 header{display:flex;align-items:center;gap:9px;padding:12px}
 header>span{display:flex;color:#70e2da}
 input{background:#0d1b28;color:white;border:none;border-radius:6px;padding:11px}
+.previewSlider{padding:9px 0}
+.previewSlider input{appearance:none;display:block;background:#41586b;width:100%;height:7px;margin:15px 0 10px;padding:0}
+.previewSlider input::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border-radius:50%;background:white;box-shadow:0 0 4px #0009}
 .shade{position:fixed;inset:0;background:#0a192480;display:flex;align-items:center;justify-content:center;z-index:10}
 .modal{border-radius:10px;background:#172939;width:min(530px,92vw);max-height:90vh;overflow:auto}
 h3{padding:8px 16px}
@@ -41,7 +44,7 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("pageerror", (e) => {console.error(e.stack); errors.push(e.message)});
   await page.route("**/*", (route) => {
     const u = new URL(route.request().url());
     if (u.origin !== "http://localhost") return route.abort();
@@ -83,6 +86,388 @@ try {
     await page.locator(".panel").screenshot({ path: ".run/" + name + ".png" });
   };
   await shot("start");
+  await click("오버레이");
+  await click("내장 오버레이 켜기");
+  await page.waitForFunction(()=>window.presets?.length===5);
+  assert.deepEqual(await page.evaluate(()=>window.presets.map(c=>c.trim())),[0,1,2,3,4].map(x=>"preset="+x));
+  await shot("overlay");
+  const levelButton = n=>page.locator(".hudLevels button").nth(n);
+  await levelButton(0).click();
+  await page.waitForFunction(()=>document.querySelector(".hudLevels .active")?.innerText==="끔");
+  await page.getByText("0단계 · 숨김",{exact:true}).waitFor();
+  await page.locator(".hudExpand").first().click();
+  const presetSlider=page.locator(".hudFields input[type=range]").first();
+  await presetSlider.focus();
+  await page.keyboard.press("End");
+  await page.getByText("0단계",{exact:true}).waitFor();
+  assert.equal(await levelButton(0).innerText(),"0");
+  await page.keyboard.press("Home");
+  await page.getByText("0단계 · 숨김",{exact:true}).waitFor();
+  await page.locator(".hudOption").first().click();
+  await page.getByText(/‘HUD 숨기기’를 끄면/).waitFor();
+  await page.locator(".hudOption").filter({hasText:"HUD 숨기기"}).click();
+  await page.waitForFunction(()=>document.querySelectorAll(".hudTrack i").length>1);
+  assert.equal(await levelButton(0).innerText(),"0");
+  await page.getByText("0단계",{exact:true}).waitFor();
+  await levelButton(2).click();
+  await page.waitForFunction(()=>document.querySelector(".hudTrack")===null);
+  await page.locator(".hudOption").filter({hasText:"Steam 기본 프리셋 사용"}).first().click();
+  await page.waitForTimeout(600);
+  assert.ok(await page.evaluate(()=>!!window.ovSettings));
+  const title = page.locator(".hudTitle");
+  assert.equal(await page.locator(".hudTrack i").count(),14);
+  await title.focus();
+  await page.keyboard.press("q");
+  assert.equal(await title.innerText(),"색상");
+  await page.keyboard.press("e");
+  assert.equal(await title.innerText(),"프리셋");
+  const visited = new Set();
+  for (let i=0;i<14;i++){
+    visited.add(await title.innerText());
+    await page.keyboard.press("e");
+  }
+  assert.equal(visited.size,14);
+  await title.click();
+  await page.locator(".hudGrid").getByText("투명도",{exact:true}).click();
+  await page.locator(".hudOption").first().click();
+  await page.locator(".hudExpand").first().click();
+  const range=page.locator('.hudFields input[type=range]').first();
+  await range.focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("e");
+  assert.equal(await title.innerText(),"글꼴");
+  await page.waitForFunction(()=>window.ovSettings.paramSettings[2].paramMap.alpha.paramValues[0]===0.99);
+  await page.waitForFunction(()=>window.presets[2].includes("alpha=0.99"));
+  await title.click();
+  await page.locator(".hudGrid").getByText("사용자 문구",{exact:true}).click();
+  await page.locator(".hudOption").first().click();
+  await page.locator(".hudExpand").first().click();
+  await click("STEAM DECK");
+  const modalText=page.getByRole("dialog").locator("input");
+  await modalText.fill(" ");
+  assert.ok(await btn("저장").isDisabled());
+  await modalText.fill("test #1");
+  await page.getByText(/주석으로 처리/).waitFor();
+  assert.ok(await btn("저장").isDisabled());
+  await modalText.fill("가".repeat(16000));
+  await page.getByText(/글자 수 제한/).waitFor();
+  assert.ok(await btn("저장").isDisabled());
+  // Use an unbroken value to catch intrinsic button sizing on a narrow panel.
+  const longText="A".repeat(700);
+  await modalText.fill(longText);
+  await click("저장");
+  await page.waitForFunction(text=>window.presets[2].includes(text),longText);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+  await click(longText);
+  assert.equal(await modalText.inputValue(),longText);
+  await modalText.fill("오버레이 테스트");
+  await page.evaluate(()=>window.dropRequests=new Set(["set_settings","SetOverwriteConfig"]));
+  await click("저장");
+  await page.waitForFunction(()=>window.dropRequests.size===0);
+  await page.waitForFunction(()=>window.presets[2].includes("오버레이 테스트") &&
+    window.ovSettings.paramSettings[2].paramMap.custom_text_center.paramValues[0]==="오버레이 테스트");
+  // An open edit dialog outlives the underlying panel on a Steam level change.
+  await click("오버레이 테스트");
+  await modalText.fill("stale text");
+  await page.evaluate(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level=2);
+  await page.getByText("3단계",{exact:true}).waitFor();
+  await page.getByText(/편집하던 단계가 바뀌었습니다/).waitFor();
+  assert.ok(await btn("저장").isDisabled());
+  await btn("저장").evaluate(button=>button.click());
+  await page.waitForTimeout(350);
+  assert.equal(await page.evaluate(()=>window.ovSettings.paramSettings[2].paramMap.custom_text_center.paramValues[0]),"오버레이 테스트");
+  if(await btn("취소").count())await click("취소");
+  await levelButton(2).click();
+  await page.waitForFunction(()=>document.querySelectorAll(".hudTrack i").length===14);
+  await title.click();
+  await page.locator(".hudGrid").getByText("색상",{exact:true}).click();
+  await page.locator(".hudOption").filter({hasText:"배경 색상"}).first().click();
+  await page.locator(".hudExpand").first().click();
+  const color=page.locator("[data-hud-color]").first();
+  await color.locator('input[type=range]').nth(2).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(()=>/background_color=[A-F0-9]{6}/.test(window.presets[2]) &&
+    !window.presets[2].includes("background_color=020202"));
+  const outlineOption=page.locator(".hudOption").filter({hasText:"텍스트 윤곽선 색상"});
+  if (await outlineOption.locator('[role=switch]').getAttribute("aria-checked")==="false") await outlineOption.click();
+  await outlineOption.evaluate(el=>el.nextElementSibling.click());
+  const outline=page.locator('[data-hud-color="text_outline_color-0"]');
+  await outline.locator(".hudHex").filter({hasText:"#000000"}).waitFor();
+  assert.equal(await outline.locator(".hudSwatch").evaluate(el=>getComputedStyle(el).borderTopWidth),"1px");
+  const tracks=outline.locator('input[type=range]');
+  const gradients=()=>tracks.evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).backgroundImage));
+  const baseColors=await gradients();
+  assert.ok(baseColors.every(bg=>bg.startsWith("linear-gradient(")));
+  assert.equal(new Set(baseColors).size,3);
+  assert.ok(baseColors[0].includes("rgb(0, 0, 255)"));
+  assert.ok(baseColors[1].includes("rgb(255, 0, 0)"));
+  assert.ok(baseColors[2].includes("rgb(255, 255, 255)"));
+  assert.ok(await outline.evaluate(el=>[...el.querySelectorAll('[role=slider]')].every(
+    input=>input.getBoundingClientRect().right<=el.getBoundingClientRect().right+0.1)));
+  // Check the actual class style on Deck and the older generated variants.
+  await tracks.nth(0).evaluate(el=>el.className="new_hash SliderTrack");
+  await tracks.nth(1).evaluate(el=>el.className="gamepadslider_SliderTrack_Changed");
+  assert.deepEqual(await gradients(),baseColors);
+  const otherPreview=await color.locator(".hudHex").innerText();
+  const moveChannel=async(i,key)=>{
+    await tracks.nth(i).focus();
+    await page.keyboard.press(key);
+  };
+  await moveChannel(0,"End");
+  await moveChannel(1,"End");
+  assert.equal(await outline.locator(".hudHex").innerText(),"#000000");
+  assert.equal(await outline.locator(".hudColorLabel span").first().innerText(),"359°");
+  await moveChannel(2,"End");
+  assert.equal(await outline.locator(".hudHex").innerText(),"#FFFFFF");
+  assert.deepEqual((await gradients()).slice(0,1),baseColors.slice(0,1));
+  await moveChannel(2,"ArrowLeft");
+  const changedHex=(await outline.locator(".hudHex").innerText()).slice(1);
+  assert.match(changedHex,/^FFFAF[A-B]$/);
+  await page.waitForFunction(hex=>window.presets[2].includes("text_outline_color="+hex),changedHex);
+  assert.equal(await color.locator(".hudHex").innerText(),otherPreview);
+  for(const i of [0,1,2])await moveChannel(i,"Home");
+  await page.waitForFunction(()=>window.presets[2].includes("text_outline_color=000000"));
+  await title.click();
+  await page.locator(".hudGrid").getByText("프리셋",{exact:true}).click();
+  await click("R1");
+  assert.equal(await title.innerText(),"배치");
+  await page.locator(".hudExpand").first().click();
+  const rows=page.locator("[data-reorder]");
+  await rows.first().waitFor();
+  const order=await rows.allInnerTexts();
+  assert.ok(order.length>=3);
+  await rows.first().click();
+  // Reverse direction immediately. The first blur must not cancel the
+  // selection after focus has already returned to the first row.
+  await page.evaluate(()=>{
+    const items=document.querySelectorAll("[data-reorder]");
+    window.flushSync(()=>items[1].focus());
+    window.flushSync(()=>items[0].focus());
+  });
+  await page.waitForTimeout(90);
+  assert.deepEqual(await rows.allInnerTexts(),order);
+  await rows.nth(1).focus();
+  assert.deepEqual((await rows.allInnerTexts()).slice(0,2),[order[1],order[0]]);
+  await rows.nth(1).click();
+  await click("L1");
+  await title.click();
+  await page.locator(".hudGrid").getByText("CPU",{exact:true}).click();
+  assert.equal(await title.innerText(),"CPU");
+  const rapidPress=async key=>title.evaluate((el,key)=>{
+    for(let n=0;n<2;n++)el.dispatchEvent(new KeyboardEvent("keydown",{key,bubbles:true,cancelable:true}));
+  },key);
+  await rapidPress("e");
+  await page.locator(".hudTitle").filter({hasText:"입출력"}).waitFor();
+  await rapidPress("q");
+  await page.locator(".hudTitle").filter({hasText:"CPU"}).waitFor();
+  await shot("overlay-cpu");
+  await page.evaluate(()=>window.overlayRouter.MainRunningApp={
+    appid:987,get display_name(){throw Error("reloading game title");}
+  });
+  await page.getByText("Steam 앱 987",{exact:true}).waitFor();
+  await page.evaluate(()=>window.overlayRouter.MainRunningApp={appid:999,display_name:"Test".repeat(80)});
+  await page.getByText("Test".repeat(80),{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
+  // Simulate two clicks from the outgoing game before the 100 ms app poll.
+  await page.evaluate(()=>{
+    const row=document.querySelector(".hudLevels").parentElement;
+    const level=row.querySelector(".hudLevels button");
+    const storage=row.querySelector(".line");
+    window.overlayRouter.MainRunningApp={appid:888,display_name:"Next game"};
+    level.click();
+    storage.click();
+  });
+  await page.getByText("Next game").waitFor();
+  assert.equal(await page.evaluate(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level),1);
+  assert.equal(await page.evaluate(()=>window.ovSettings.perAppSetting["888"]?.overwrite),undefined);
+  await page.evaluate(()=>window.overlayRouter.MainRunningApp=null);
+  await page.getByText("이 게임에 단계 저장").waitFor({state:"hidden"});
+  // Steam can temporarily expose a throwing getter while Decky reconnects.
+  // A stale fallback must not overwrite the live level after both are back.
+  await page.evaluate(()=>{
+    window.returningStore=window.SystemPerfStore;
+    window.dropRequests=new Set(["get_steamIndex"]);
+    Object.defineProperty(window,"SystemPerfStore",{
+      configurable:true,get(){throw Error("simulated Steam restart");}
+    });
+  });
+  await page.getByText(/연결되면 게임별 저장/).waitFor();
+  assert.ok(await levelButton(2).isDisabled());
+  await page.evaluate(()=>{
+    window.returningStore.msgSettingsGlobal.perf_overlay_level=4;
+    Object.defineProperty(window,"SystemPerfStore",{
+      configurable:true,writable:true,value:window.returningStore
+    });
+  });
+  await page.waitForFunction(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level===1 &&
+    !document.querySelector(".hudLevels button").disabled);
+  await page.locator(".hudOption").first().focus();
+  await page.keyboard.press("e");
+  assert.equal(await title.innerText(),"GPU");
+  const gpuList=page.locator(".hudOption").filter({hasText:"GPU 목록"});
+  await gpuList.click();
+  await gpuList.evaluate(el=>el.nextElementSibling.click());
+  await page.locator(".hudFields button").filter({hasText:/^0$/}).first().click();
+  await modalText.fill("0,bad");
+  await page.getByText(/GPU 번호는/).waitFor();
+  assert.ok(await btn("저장").isDisabled());
+  await modalText.fill("0,1");
+  assert.ok(await btn("저장").isEnabled());
+  await click("취소");
+  await gpuList.click();
+  // Simulate one failed write, followed immediately by disabling the editor.
+  await page.evaluate(()=>window.rejectNextSave=true);
+  await page.keyboard.press("q");
+  assert.equal(await title.innerText(),"CPU");
+  await page.waitForFunction(()=>window.rejectNextSave===false);
+  await click("내장 오버레이 끄기");
+  await click("내장 오버레이 켜기");
+  await title.waitFor();
+  assert.equal(await title.innerText(),"CPU");
+  await page.waitForFunction(()=>document.querySelectorAll(".hudTrack i").length===14);
+  await page.evaluate(()=>{
+    window.changedLevels=[];
+    document.querySelector(".hudOption").click();
+  });
+  const cpuBefore=await page.evaluate(()=>window.ovSettings.paramSettings[3].paramMap.cpu_stats.bEnable);
+  await title.click();
+  await page.locator(".hudGrid").waitFor();
+  await page.evaluate(()=>{
+    const previous=document.querySelector(".hudOption");
+    document.querySelectorAll(".hudLevels button")[3].click();
+    previous.click();
+  });
+  await page.waitForFunction(()=>document.querySelector(".hudTrack")===null);
+  assert.equal(await page.evaluate(()=>window.ovSettings.paramSettings[3].paramMap.cpu_stats.bEnable),cpuBefore);
+  await page.locator(".hudOption").first().evaluate(el=>el.click());
+  await page.waitForFunction(()=>[2,3].every(i=>window.changedLevels.includes(i)));
+  assert.equal(await page.locator(".hudGrid").count(),0);
+  await click("현재 단계 초기화");
+  await click("취소");
+  await click("현재 단계 초기화");
+  await click("초기화");
+  await page.waitForFunction(()=>window.presets[3].trim()==="preset=3");
+  assert.ok(await page.evaluate(()=>window.presets[2].includes("alpha=0.99")));
+  const snapshot = await page.evaluate(() => ({settings:window.ovSettings, configs:window.presets}));
+  assert.match(snapshot.configs[2], /오버레이 테스트/);
+  writeFileSync(".run/overlay-fixture.json", JSON.stringify(snapshot));
+  // A newly installed standalone plugin must also suspend the Steam level
+  // listener while the panel is closed. Removing it resumes the saved editor.
+  await click("조합");
+  const beforeConflict=await page.evaluate(()=>{
+    window.neo=true;
+    return {reads:window.statusReads, starts:window.initialized, prefs:JSON.stringify(window.ovSettings)};
+  });
+  await page.waitForFunction(reads=>window.statusReads>reads,beforeConflict.reads);
+  await page.evaluate(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level=4);
+  await page.waitForTimeout(450);
+  assert.equal(await page.evaluate(()=>JSON.stringify(window.ovSettings)),beforeConflict.prefs);
+  await click("오버레이");
+  await page.getByText("외부 관리").waitFor();
+  assert.equal(await title.count(),0);
+  await page.evaluate(()=>{window.neo=false;window.pluginAccessDenied=true;});
+  await page.getByText(/폴더의 읽기 권한/).waitFor();
+  assert.equal(await page.getByText("외부 관리").count(),0);
+  await page.evaluate(()=>window.pluginAccessDenied=false);
+  await page.waitForFunction(starts=>window.initialized>starts,beforeConflict.starts);
+  await btn("내장 오버레이 끄기").waitFor();
+  assert.equal(await page.evaluate(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level),2);
+  const starts=await page.evaluate(()=>{
+    window.service=false;
+    // A just-failed save must leave a warning but must not prevent recovery
+    // or overwrite a newer setting in the replacement service.
+    document.querySelector(".hudOption").click();
+    window.failNextHudStatus=true;
+    window.presets=[];
+    window.ovSettings.currentTabRoute="COLOR";
+    window.ovSettings.perAppSetting["0"].index=2;
+    return window.initialized;
+  });
+  await page.waitForFunction(n=>window.initialized>n,starts,{timeout:6200});
+  assert.deepEqual(await page.evaluate(()=>window.presets),snapshot.configs);
+  await page.locator(".hudTitle").filter({hasText:"색상"}).waitFor();
+  await page.getByText(/최근 오버레이 변경 사항을 저장하지 못했습니다/).waitFor();
+  assert.equal(await page.evaluate(()=>window.ovSettings.currentTabRoute),"COLOR");
+  await page.evaluate(()=>window.overlayRouter.MainRunningApp={appid:777,display_name:"Reconnected game"});
+  await page.getByText("이 게임에 단계 저장").waitFor();
+  await page.getByText("Reconnected game").waitFor();
+  await page.evaluate(()=>window.overlayRouter.MainRunningApp=null);
+  await page.getByText("이 게임에 단계 저장").waitFor({state:"hidden"});
+  await levelButton(3).click();
+  await page.waitForFunction(()=>window.ovSettings.perAppSetting["0"].index===3);
+  // When the disable RPC never reaches Decky, keep following Steam. Do not
+  // send a second enable or present the running watcher as an inactive one.
+  await page.evaluate(()=>window.dropRequests=new Set(["overlay_enable"]));
+  await click("내장 오버레이 끄기");
+  await page.getByText(/오버레이 상태가 변경되지 않았습니다/).waitFor();
+  await page.locator(".hudLevels .active").filter({hasText:"3"}).waitFor();
+  assert.equal(await page.evaluate(()=>window.service),true);
+  await page.evaluate(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level=3);
+  await page.waitForFunction(()=>window.ovSettings.perAppSetting["0"].index===4);
+  await levelButton(3).click();
+  await page.waitForFunction(()=>window.ovSettings.perAppSetting["0"].index===3);
+  // If that same interruption leaves the service offline, never turn it
+  // back on just because its previous preference still says "enabled".
+  await btn("내장 오버레이 끄기").evaluate(button=>{
+    window.service=false;
+    window.dropRequests=new Set(["overlay_enable"]);
+    button.click();
+  });
+  await page.getByText(/오버레이 상태가 변경되지 않았습니다/).waitFor();
+  await btn("오버레이 다시 연결").waitFor();
+  const reads=await page.evaluate(()=>window.statusReads);
+  await page.waitForFunction(n=>window.statusReads>n,reads);
+  assert.equal(await page.evaluate(()=>window.service),false);
+  await click("내장 오버레이 끄기");
+  // A successful enable followed by a lost status response must recover
+  // without requiring the user to keep the overlay tab open.
+  const priorStarts=await page.evaluate(()=>{
+    window.loseEnableStatus=true;
+    return window.initialized;
+  });
+  await click("내장 오버레이 켜기");
+  await click("조합");
+  await page.waitForFunction(n=>window.initialized>n,priorStarts);
+  await click("오버레이");
+  await page.evaluate(()=>window.waiting="unknown");
+  await page.getByText(/알 수 없는 설정을 보호/).waitFor();
+  assert.equal(await btn("호환 모드로 연결").count(),0);
+  await page.evaluate(()=>window.waiting="initial");
+  await btn("호환 모드로 연결").waitFor();
+  await page.getByText("대기 중",{exact:true}).waitFor();
+  await shot("overlay-waiting");
+  await click("호환 모드로 연결");
+  await page.getByText("호환 모드",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.followLevel),3);
+  await levelButton(4).click();
+  await page.waitForFunction(()=>window.followLevel===4);
+  await click("조합");
+  await page.evaluate(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level=0);
+  await page.waitForFunction(()=>window.followLevel===0);
+  await page.evaluate(()=>window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level=1);
+  await page.waitForFunction(()=>window.followLevel===2);
+  await click("오버레이");
+  // Even if the old follow RPC fails, read the new service's real status.
+  await page.evaluate(()=>{
+    window.failFollow=true;
+    window.following=false;
+    window.mangoLevel=2;
+    window.SystemPerfStore.msgSettingsGlobal.perf_overlay_level=2;
+  });
+  await page.getByText(/Steam은 3단계, MangoApp은 2단계/).waitFor();
+  await page.getByText("대기 중",{exact:true}).waitFor();
+  await page.evaluate(()=>{window.failFollow=false;window.mangoLevel=3;});
+  await page.getByText("사용 중",{exact:true}).first().waitFor();
+  await click("내장 오버레이 끄기");
+  // Even if loading the editor fails, the user can stop the backend watcher.
+  await page.evaluate(()=>window.dropRequests=new Set(["get_settings"]));
+  await click("내장 오버레이 켜기");
+  await page.getByText(/오버레이를 불러오지 못했습니다/).waitFor();
+  await btn("오버레이 다시 연결").waitFor();
+  await click("내장 오버레이 끄기");
+  await btn("내장 오버레이 켜기").waitFor();
+  assert.equal(await page.evaluate(()=>window.service),false);
+  await click("조합");
   assert.equal(await page.locator("header").textContent(), `${pluginName} v${version}`);
   await page.evaluate(() => (window.failDownload = true));
   await click(/DLL 설치/);
@@ -97,6 +482,23 @@ try {
   await click("MAKO");
   await click(/버전 표시/);
   await click("게임 선택");
+  // Clicking a row left behind by the previous session must refresh the
+  // list, without changing the new account's stored game or preferences.
+  await page.evaluate(()=>{
+    window.g_AccountID=52;
+    const local=window.collectionStore.localGamesCollection;
+    window.oldLibrary=local.allApps;
+    local.allApps=[{appid:9999,display_name:"Second account"}];
+  });
+  await click(/Stellar Blade/);
+  await btn(/Second account/).waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem("decky-fsr:v1:52:selected")),null);
+  assert.equal(await page.evaluate(()=>localStorage.getItem("decky-fsr:v1:52:app:3489700:prefs")),null);
+  await page.evaluate(()=>{
+    window.g_AccountID=42;
+    window.collectionStore.localGamesCollection.allApps=window.oldLibrary;
+  });
+  await click("새로고침");
   await click(/Stellar Blade/);
   await page.locator(".dfsr .code").filter({ hasText: "mako-run" }).waitFor();
   await shot("mako");
@@ -117,6 +519,58 @@ try {
   await click("적용");
   await btn(/원래 시작 옵션 복원/).waitFor();
   assert.equal(await page.evaluate(() => window.options[3489700]), preview);
+  // Replacing a backup while the confirmation is open must cancel the write.
+  await click(/원래 시작 옵션 복원/);
+  const undoKey="decky-fsr:v1:42:app:3489700:undo";
+  const oldBackup=await page.evaluate(key=>{
+    const prior=localStorage.getItem(key);
+    localStorage.setItem(key,JSON.stringify({...JSON.parse(prior),before:"-different"}));
+    return prior;
+  },undoKey);
+  await click("복원");
+  await page.getByText(/확인 중에 백업이 바뀌었습니다/).waitFor();
+  assert.equal(await page.evaluate(()=>window.options[3489700]),preview);
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).before,undoKey),"-different");
+  await page.evaluate(([key,raw])=>localStorage.setItem(key,raw),[undoKey,oldBackup]);
+  await click(/시작 옵션 다시 읽기/);
+  await btn(/원래 시작 옵션 복원/).waitFor();
+  // Live read access is sufficient for a merged clipboard preview. With no
+  // writer Steam actions remain disabled, even when a backup is available.
+  await page.evaluate(()=>{
+    const apps=window.SteamClient.Apps;
+    window.restoreWriter=apps.SetAppLaunchOptions;
+    delete apps.SetAppLaunchOptions;
+    window.copied="";
+  });
+  await click(/시작 옵션 다시 읽기/);
+  await page.getByText(/Steam 쓰기 API가 없습니다/).waitFor();
+  // Change the draft first, so "already applied" is not the reason it is disabled.
+  await click(/버전 표시/);
+  assert.ok(await btn("게임에 적용").isDisabled());
+  assert.ok(await btn(/원래 시작 옵션 복원/).isDisabled());
+  await click("기존 포함");
+  await click("복사");
+  await btn("복사됨").waitFor();
+  assert.equal(await page.evaluate(()=>window.copied),preview.replace("PROTON_FSR4_INDICATOR=1 ",""));
+  assert.equal(await page.evaluate(()=>window.options[3489700]),preview);
+  await click("조합만");
+  await click(/버전 표시/);
+  await page.evaluate(()=>window.SteamClient.Apps.SetAppLaunchOptions=window.restoreWriter);
+  await click(/시작 옵션 다시 읽기/);
+  await btn(/원래 시작 옵션 복원/).waitFor();
+  assert.equal(await btn(/원래 시작 옵션 복원/).isDisabled(),false);
+  // The DLL history link must exclude unrelated games, including games
+  // that have a backup for an entirely different option.
+  await page.evaluate(()=>localStorage.setItem("decky-fsr:v1:42:app:2358720:undo",
+    JSON.stringify({name:"검은 신화",before:"",after:"mako-run %command%"})));
+  await click("관리");
+  await click(/이 DLL을 사용한 게임/);
+  assert.equal(await btn(/Stellar Blade/).count(),1);
+  assert.equal(await btn(/검은 신화|귀무자/).count(),0);
+  await click("전체");
+  assert.equal(await btn(/검은 신화|귀무자/).count(),2);
+  await page.evaluate(()=>localStorage.removeItem("decky-fsr:v1:42:app:2358720:undo"));
+  await click("조합");
   // Keep the existing backup while Steam is returning only a stale file.
   await page.evaluate(() => {
     const api = window.SteamClient.Apps;
@@ -282,6 +736,12 @@ try {
   assert.match(await dw.textContent(), /감지됨/);
   await ge.getByText("11-16").waitFor();
   assert.match(await ge.textContent(), /감지됨/);
+  // An earlier launch-options read must not undo a later management refresh.
+  await click("조합");
+  await page.evaluate(()=>window.delayStatus=true);
+  await click(/시작 옵션 다시 읽기/);
+  await page.waitForFunction(()=>!!window.resumeStatus);
+  await click("관리");
   await page.evaluate(() => {
     window.statusMock.protons = [...window.statusMock.protons, "GE-Proton11-19-x86_64"];
     window.statusMock.protonVersions = {
@@ -293,6 +753,8 @@ try {
   });
   await click("새로고침");
   await dw.getByText("11.0-19").waitFor();
+  await page.evaluate(()=>window.resumeStatus());
+  await page.waitForTimeout(120);
   assert.doesNotMatch(await dw.textContent(), /11\.0-18/);
   assert.equal(await ge.locator(".buildVersion").textContent(), "11-19");
   await page.getByText(/새로고침 완료 · \d\d:\d\d:\d\d/).waitFor();
@@ -319,6 +781,14 @@ try {
     .getByText(/MAKO와 LSFG/)
     .waitFor();
   await click("닫기");
+  await click(/공용 DLL 삭제/);
+  await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({
+    name:"New game",before:"",after:"PROTON_FSR4_UPGRADE="+window.statusMock.path+" %command%"
+  })),undoKey);
+  await click("DLL 삭제");
+  await page.getByText(/DLL 사용 기록이 바뀌었습니다/).waitFor();
+  assert.equal(await page.evaluate(()=>window.statusMock.state),"installed");
+  await page.evaluate(key=>localStorage.removeItem(key),undoKey);
   await click(/공용 DLL 삭제/);
   await click("DLL 삭제");
   await btn(/공용 DLL 설치/).waitFor();

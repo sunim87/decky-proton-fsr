@@ -85,8 +85,13 @@ def build(*, live=False):
             "", (PROJECT / "README.md").read_text("utf-8"), flags=re.DOTALL,
         ).encode(),
         "THIRD_PARTY.md": (PROJECT / "THIRD_PARTY.md").read_bytes(),
+        "licenses/MangoPeel-BSD-3-Clause.txt": (PROJECT / "src/overlay/LICENSE").read_bytes(),
+        "licenses/RemixIcon-Apache-2.0.txt": (PROJECT / "src/overlay/RemixIcon-Apache-2.0.txt").read_bytes(),
         "licenses/decky-LGPL-2.1.txt": (PROJECT / "node_modules/@decky/api/LICENSE").read_bytes(),
     }
+    files["OVERLAY.md"] = (PROJECT / "OVERLAY.md").read_bytes()
+    for dep in ("color", "color-string", "color-name", "color-convert", "merge-anything", "is-what", "react-icons"):
+        files[f"licenses/{dep}.txt"] = (PROJECT / "node_modules" / dep / "LICENSE").read_bytes()
     with TemporaryDirectory(dir=DIST) as work:
         folder = Path(work)
         out = folder / name

@@ -2,7 +2,7 @@ import { ConfirmModal, TextField, showModal } from "@decky/ui";
 import { useState } from "react";
 import { Btn, Icon, Row, Select, Toggle } from "./components";
 import { lsfgIssue, models, type Model, type Renderer, type Settings, type Status } from "./commands";
-import { backup, linked, type Game } from "./steam";
+import { backup, linked, usesDll, type Game } from "./steam";
 
 const modelTargets: Record<Model, string> = {
   int8_lite: "스팀덱 추천 · 경량 모델",
@@ -186,11 +186,13 @@ export function Options({
 }
 
 export function Games({
+  historyPath,
   games,
   selected,
   choose,
   refresh,
 }: {
+  historyPath: string;
   games: Game[];
   selected?: Game;
   choose: (g?: Game) => void;
@@ -198,21 +200,22 @@ export function Games({
 }) {
   const [search, query] = useState("");
   const [limit, page] = useState(15);
-  const [filter, setFilter] = useState(0);
+  const [filter, setFilter] = useState(historyPath ? 3 : 0);
   const visible = games.filter(
     (g) =>
-      (!filter || (filter === 1 ? !!backup(g) : g.shortcut)) &&
+      (filter === 3 ? usesDll(backup(g), historyPath) : !filter || (filter === 1 ? !!backup(g) : g.shortcut)) &&
       (g.name + " " + g.id).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
   );
   return (
     <>
       <Row>
-        <div className="heading grow">설치된 게임 · {games.length}</div>
+        <div className="heading grow">{filter === 3 ? "DLL 적용 기록 · " + visible.length : "설치된 게임 · " + games.length}</div>
         <Btn cls="mini" onClick={refresh}>
           <Icon name="refresh" size={14} />
           새로고침
         </Btn>
       </Row>
+      {filter === 3 && <div className="hint">현재 계정에서 이 공용 DLL을 사용한 설치 게임만 표시합니다. 다른 계정과 삭제한 게임은 제외됩니다.</div>}
       <TextField
         value={search}
         placeholder="게임 이름 또는 App ID"
@@ -272,6 +275,7 @@ const guideSteps = [
   "2. 조합 탭에서 모델을 고르고 시작 옵션을 복사하거나 게임에 적용하세요.",
   "3. 게임에서 FSR을 켜고 재실행하세요. 버전 표시를 켜면 실제 플레이 화면에서 Lite는 FSR4L-i8로 표시됩니다.",
   "MAKO와 LSFG는 각각 별도 설치가 필요하며 한 번에 하나씩 사용합니다.",
+  "오버레이는 FSR과 별개로 사용할 수 있습니다. Steam 기본 프리셋 사용을 끄고 L1과 R1으로 편집 항목을 이동하세요.",
 ];
 
 function openGuide() {

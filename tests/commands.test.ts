@@ -381,6 +381,28 @@ test("ordinary env assignments remain valid and env-like game arguments are unto
   assert.equal(plan(base).text, lite + " " + base);
 });
 
+test("env abbreviations and a bare dash after -- cannot clear generated options", () => {
+  for (const prefix of [
+    "env -- -",
+    "gamemoderun env -C /tmp -- -",
+    "/usr/bin/env --ignore-e",
+    "env --uns=PROTON_FSR4_MODEL",
+    "env --un PROTON_FSR4_UPGRADE",
+    "env --sp='PROTON_FSR4_MODEL=fp8'",
+    "env --split LSFGVK_ENV=0",
+  ])
+    assert.throws(() => plan(prefix + " %command%", { renderer: "manual" }), /env/, prefix);
+  for (const prefix of [
+    "env --ignore-signal=TERM",
+    "env -a --ignore-e",
+    "env -- gamescope -f --",
+    "env -- TITLE='-- -' gamemoderun",
+  ]) {
+    const base = prefix + " %command% --ignore-e --uns=FSR4_MODEL";
+    assert.equal(plan(base).text, lite + " " + base);
+  }
+});
+
 test("MAKO respects an explicit env closer to the game, and complex wrapper arguments stop automatic edits", () => {
   const v = plan("mangohud env LIMIT=5 %command%", { renderer: "mako" });
   assert.equal(v.text, lite + " mangohud " + deck.makopath + " env LIMIT=5 %command%");
@@ -419,4 +441,269 @@ test("invalid stored values never become executable tokens or mutate defaults", 
   assert.deepEqual(sanitized, defaults);
   sanitized.hud = true;
   assert.equal(defaults.hud, false);
+});
+
+test("MLFG sees old home wrappers but does not mistake explicit disable flags for activation", () => {
+  for (const wrapper of ["/var/home/old/.local/bin/mako-run", "/home/old/.lsfg", "/home/old/.local/bin/lsfg"]) {
+    assert.throws(() => combine(wrapper+" %command%", {...defaults,mlfg:true},deck), /MLFG/);
+  }
+  assert.match(combine("DISABLE_LSFGVK=1 %command%", {...defaults,mlfg:true},deck).text,/DISABLE_LSFGVK=1/);
+});
+
+test("assignment values ending in executable names never move behind a wrapper", () => {
+  for (const assignment of ["SHELL=/bin/sh", "FILE=/tmp/env", "FILE='/tmp/games/flatpak'"]) {
+    const expected = lite + " " + assignment + " " + deck.makopath + " %command%";
+    const first = plan(assignment + " %command%", { renderer: "mako" });
+    assert.equal(first.text, expected);
+    assert.equal(plan(first.text, { renderer: "mako" }).text, expected);
+  }
+});
+
+test("option arguments resembling launchers or Proton settings are not silently removed", () => {
+  for (const arg of ["~/.lsfg", "$HOME/.lsfg", "mako-run", "FSR4_MODEL=fp8"]) {
+    assert.throws(() => plan("tool --config " + arg + " %command%", { renderer: "manual" }), /래퍼/);
+  }
+  assert.equal(plan("gamescope -f -- ~/.lsfg %command%", { renderer: "mako" }).text,
+    lite + " gamescope -f -- " + deck.makopath + " %command%");
+});
+
+test("inline environment options and env split strings cannot bypass conflict checks", () => {
+  for (const prefix of [
+    "gamescope --env=PROTON_FSR4_MODEL=fp8 --",
+    "wrapper --setenv FSR4_MODEL fp8",
+    "wrapper -eLSFGVK_ENV=1",
+    "env -S 'PROTON_FSR4_MODEL=fp8'",
+    "env --split-string=PROTON_FSR4_MODEL=fp8",
+    "env -C /tmp -u FSR4_MODEL",
+  ]) {
+    assert.throws(() => plan(prefix + " %command%", { renderer: "mako" }));
+  }
+  const base = "tool --env=TITLE=abc -- %command% --env=PROTON_FSR4_MODEL=fp8";
+  assert.equal(plan(base).text, lite + " " + base);
+  const gamescope = "gamescope -S fit -- env TITLE=abc %command%";
+  assert.equal(plan(gamescope).text, lite + " " + gamescope);
+});
+
+test("nonbreaking spaces in a game argument remain part of the argument", () => {
+  const suffix = "--name 한글\u00a0이름 --title A\u3000B";
+  assert.equal(plan(suffix).text, lite + " %command% " + suffix);
+});
+
+test("literal game arguments with quoted or escaped wildcard characters stay intact", () => {
+  for (const suffix of [
+    '--url "https://example.invalid/play?x=4"',
+    "--title '한글 ~ $5 *?'",
+    "--name a\\*b --pattern \\? --text \\$HOME",
+  ]) {
+    const first = plan(suffix).text;
+    assert.equal(first, lite + " %command% " + suffix);
+    assert.equal(plan(first).text, first);
+  }
+  for (const suffix of ["--glob *.txt", "--path ~/Documents", '--path "$HOME/foo"'])
+    assert.throws(() => plan(suffix), /%command%/);
+});
+
+test("env option checks end at the program and restart at nested env", () => {
+  for (const base of [
+    "env LIMIT=5 gamescope -S fit -- %command%",
+    "/usr/bin/env -C /tmp gamescope -S stretch -- %command%",
+    "env -- gamescope -S integer -- %command%",
+  ]) {
+    assert.equal(plan(base).text, lite + " " + base);
+  }
+  for (const prefix of ["env -vi", "env -C /tmp -u FSR4_MODEL", "env LIMIT=5 env -S 'FSR4_MODEL=int8'"])
+    assert.throws(() => plan(prefix + " %command%"), /env/);
+});
+
+test("generated wrappers are replaceable after standalone launcher switches", () => {
+  for (const prefix of [
+    "gamescope -f", "/usr/bin/gamescope --fullscreen", "gamescope -W 1280 -H 800 -b",
+    "gamescope --env=TITLE=abc", "mangohud --dlsym", "env -v"
+  ]) {
+    const base = prefix + " %command% -dx12";
+    const first = plan(base, { renderer: "mako" }).text;
+    assert.equal(plan(first, { renderer: "mako" }).text, first);
+    const second = plan(first, { renderer: "lsfg" }).text;
+    assert.equal(second, plan(base, { renderer: "lsfg" }).text);
+    assert.equal(plan(second, { renderer: "lsfg" }).text, second);
+  }
+  assert.throws(() => plan("tool -f ~/.lsfg %command%", { renderer: "mako" }), /래퍼/);
+  assert.throws(() => plan("gamescope -- tool -f ~/.lsfg %command%", { renderer: "mako" }), /래퍼/);
+});
+
+test("gamescope scaling and filtering arguments do not prevent renderer reapplication", () => {
+  for (const prefix of [
+    "gamescope -S fit -f",
+    "gamescope -F fsr -b",
+    "gamescope -W 1280 -H 800 -S integer -f",
+    "gamescope --scaler fit --filter fsr --fullscreen",
+  ]) {
+    const base = prefix + " %command% -dx12";
+    for (const renderer of ["mako", "lsfg"] as const) {
+      const first = plan(base, { renderer }).text;
+      assert.equal(plan(first, { renderer }).text, first);
+      assert.equal(plan(first, { renderer: "manual" }).text, plan(base, { renderer: "manual" }).text);
+    }
+  }
+});
+
+test("combined Gamescope switches and fractional options keep launchers replaceable", () => {
+  for (const prefix of [
+    "gamescope -ef",
+    "/usr/bin/gamescope -W 1280 -H 800 -be",
+    "gamescope --mouse-sensitivity 1.25 -f",
+    "gamescope -r 59.94 -fe",
+  ]) {
+    const base = prefix + " %command% -dx12";
+    const mako = plan(base, { renderer: "mako" }).text;
+    assert.equal(plan(mako, { renderer: "mako" }).text, mako);
+    const lsfg = plan(mako, { renderer: "lsfg" }).text;
+    assert.equal(lsfg, plan(base, { renderer: "lsfg" }).text);
+    assert.equal(combine(lsfg, defaults, { ...deck, lsfgProfile: true }).text, lite + " " + base);
+  }
+  for (const prefix of ["tool -ef", "gamescope -- tool -be", "gamescope -- tool 1.25 -f"])
+    assert.throws(() => plan(prefix + " ~/.lsfg %command%", { renderer: "mako" }), /래퍼/);
+});
+
+test("wrapper environment values are never consumed as executables or assignments", () => {
+  for (const prefix of [
+    "tool --setenv TITLE ~/.lsfg",
+    "tool --setenv TITLE 'FSR4_MODEL=fp8'",
+    "tool --setenv TITLE '/tmp/my folder/env'",
+    "tool --setenv TITLE /bin/bash",
+    "gamescope --env=TITLE=/tmp/env",
+    "gamescope --env=TITLE=/bin/sh",
+  ]) {
+    const result = plan(prefix + " %command%", { renderer: "mako" });
+    assert.equal(result.text, lite + " " + prefix + " " + deck.makopath + " %command%");
+    assert.deepEqual(result.changes, []);
+    assert.equal(plan(result.text, { renderer: "mako" }).text, result.text);
+  }
+  assert.throws(() => plan("tool --setenv PROTON_FSR4_MODEL fp8 %command%"), /래퍼/);
+});
+
+test("env directories and argv0 values never become launchers during renderer replacement", () => {
+  for (const prefix of [
+    "env -C '/home/deck/my game/env' X=1",
+    "/usr/bin/env --chdir /home/deck/flatpak",
+    "env -a env",
+    "env --argv0 bash",
+    "env -a ~/.lsfg",
+    "env -C/home/deck/game",
+    "env --chdir /tmp --debug",
+  ]) {
+    const command = prefix + " %command% -dx12";
+    const first = plan(command, { renderer: "mako" });
+    assert.equal(first.text, lite + " " + prefix + " " + deck.makopath + " %command% -dx12");
+    assert.deepEqual(first.changes, []);
+    assert.equal(plan(first.text, { renderer: "mako" }).text, first.text);
+    assert.equal(plan(first.text, { renderer: "lsfg" }).text, lite + " " + prefix + " ~/.lsfg %command% -dx12");
+  }
+  assert.throws(() => plan("env -C /tmp/env -u FSR4_MODEL %command%"), /env/);
+});
+
+test("explicit opt-outs have the same meaning in a wrapper and in plain assignments", () => {
+  for (const setting of [
+    "--setenv PROTON_USE_OPTISCALER 0",
+    "--env=PROTONFIXES_DISABLE_UPSCALERS=0",
+    "--env=DISABLE_LSFGVK=1",
+    "--setenv LSFGVK_ENV 0",
+    "-eENABLE_LSFG=0",
+  ]) {
+    const base = "wrapper " + setting + " -- %command%";
+    assert.equal(plan(base, { mlfg: true }).text, lite + " PROTON_MLFG_UPGRADE=1 " + base);
+  }
+  for (const setting of [
+    "--setenv PROTON_USE_OPTISCALER off",
+    "--env=PROTONFIXES_DISABLE_UPSCALERS=false",
+    "--env=LSFGVK_ENV=1",
+    "--setenv LSFGVK_MULTIPLIER 2",
+    "--env=PROTON_FSR4_UPGRADE=0",
+  ])
+    assert.throws(() => plan("wrapper " + setting + " -- %command%", { mlfg: true }), /래퍼/);
+});
+
+test("equivalent SteamOS renderer paths cannot stack with another renderer", () => {
+  const registered = { ...deck, lsfgProfile: true };
+  for (const [old, next] of [
+    ["lsfg", "mako"],
+    ["lsfg-vk-experimental", "mako"],
+    ["/home/old//.lsfg", "mako"],
+    ["'/var/home/old user/./.local//bin/lsfg'", "mako"],
+    ["~/.local/bin/./mako-launch", "lsfg"],
+    ["/home/old//.local/./bin/mako-run", "lsfg"],
+  ] as const) {
+    const suffix = " %command% --file " + old;
+    const input = "gamemoderun " + old + suffix;
+    const clean = "gamemoderun" + suffix;
+    assert.equal(plan(input, { renderer: next }).text, plan(clean, { renderer: next }).text);
+    assert.equal(combine(input, defaults, registered).text, lite + " " + clean);
+    assert.throws(() => plan(input, { mlfg: true }), /MLFG/);
+    assert.equal(plan(input).text, lite + " " + input);
+  }
+  const unknown = "/home/old/link/../.lsfg %command%";
+  assert.equal(plan(unknown, { renderer: "mako" }).changes.length, 0);
+});
+
+test("braced HOME references work without evaluating shell expressions or changing unrelated paths", () => {
+  const prefix = 'MANGOHUD_CONFIGFILE="${HOME}/Game HUD/config" ';
+  const input = prefix + '"${HOME}/.lsfg" %command% -dx12';
+  assert.equal(plan(input).text, lite + " " + input);
+  assert.equal(plan(input, { renderer: "mako" }).text, lite + " " + prefix + deck.makopath + " %command% -dx12");
+  assert.throws(() => plan(input, { mlfg: true }), /MLFG/);
+  assert.throws(() => plan('${HOME:-/tmp}/.lsfg %command%'), /셸/);
+  assert.throws(() => plan('--file "${HOME}/config"'), /%command%/);
+});
+
+test("gamescope HDR, adaptive sync and MangoApp switches support reapplying a renderer", () => {
+  for (const switches of ["--hdr-enabled", "--mangoapp", "--adaptive-sync -f --hdr-enabled", "--expose-wayland", "-e"]) {
+    const base = "gamescope " + switches + " %command% -dx12";
+    const first = plan(base, { renderer: "mako" });
+    assert.equal(plan(first.text, { renderer: "mako" }).text, first.text);
+    assert.equal(plan(first.text, { renderer: "lsfg" }).text, plan(base, { renderer: "lsfg" }).text);
+  }
+  assert.throws(() => plan("tool --mangoapp ~/.lsfg %command%", { renderer: "mako" }), /래퍼/);
+});
+
+test("MAKO preserves explicit LSFG opt-outs while removing active LSFG controls", () => {
+  for (const optOut of ["DISABLE_LSFGVK=1", "DISABLE_LSFG=1", "ENABLE_LSFG=0"]) {
+    const base = optOut + " LSFGVK_ENV=1 ~/.lsfg %command% -dx12";
+    const result = plan(base, {renderer: "mako"});
+    assert.equal(result.text, lite + " " + optOut + " " + deck.makopath + " %command% -dx12");
+    assert.deepEqual(result.changes, ["LSFGVK_ENV", "LSFG"]);
+    assert.equal(plan(result.text, {renderer: "manual"}).text, plan("%command% -dx12", {renderer: "manual"}).text);
+    const wrapped = "gamescope --env=" + optOut + " -- %command%";
+    assert.equal(plan(wrapped, {renderer: "mako"}).text,
+      lite + " gamescope --env=" + optOut + " -- " + deck.makopath + " %command%");
+  }
+  assert.equal(plan("ENABLE_LSFG=1 %command%", {renderer: "mako"}).text, lite + " " + deck.makopath + " %command%");
+});
+
+test("gamescope backend and environment operands do not break replacing a generated renderer", () => {
+  for (const prefix of [
+    "gamescope --backend sdl -f",
+    "gamescope --backend wayland -W 1280 -H 800 --fullscreen",
+    "gamescope --env MANGOHUD=1 --hdr-enabled",
+  ]) {
+    const base = prefix + " %command% -dx12";
+    const mako = plan(base, {renderer:"mako"}).text;
+    assert.equal(plan(mako, {renderer:"mako"}).text, mako);
+    const lsfg = plan(mako, {renderer:"lsfg"}).text;
+    assert.equal(lsfg, plan(base, {renderer:"lsfg"}).text);
+    assert.equal(plan(lsfg, {renderer:"manual"}).text, plan(base, {renderer:"manual"}).text);
+  }
+  assert.throws(()=>plan("other --backend sdl -f ~/.lsfg %command%", {renderer:"mako"}), /래퍼/);
+});
+
+test("env's end-of-options marker keeps a preceding MAKO wrapper replaceable", () => {
+  const env = "/usr/bin/env -- TITLE='My Game'";
+  const base = "gamescope -f -- " + env + " %command% -dx12";
+  const old = "gamescope -f -- /home/old/.local/bin/mako-run " + env + " %command% -dx12";
+  for (const renderer of ["mako","lsfg","manual"] as const) {
+    const replaced = plan(old, {renderer});
+    assert.deepEqual(replaced.changes, ["MAKO"]);
+    assert.equal(replaced.text, plan(base,{renderer}).text);
+    assert.equal(plan(replaced.text, {renderer}).text, replaced.text);
+  }
+  assert.throws(()=>plan("mako-run --profile other -- %command%", {renderer:"lsfg"}),/래퍼/);
 });

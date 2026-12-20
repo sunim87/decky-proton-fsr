@@ -19,7 +19,7 @@ for (const name of readdirSync("tests").filter((f) => f.endsWith(".test.ts"))) {
           b.onResolve({ filter: /^@decky\// }, ({ path }) => ({ path, namespace: "decky" }));
           b.onLoad({ filter: /.*/, namespace: "decky" }, () => ({
             contents:
-              "export const Router={};export const callable=name=>(...args)=>globalThis.backend(name,...args)",
+              "export const Router={};export const call=(...args)=>globalThis.backend(...args);export const callable=name=>(...args)=>call(name,...args);export const findModuleChild=()=>null;export const sleep=async()=>{}",
           }));
         },
       },

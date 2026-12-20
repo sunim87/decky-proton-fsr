@@ -32,15 +32,18 @@ def download():
     connection = http.client.HTTPSConnection(HOST, timeout=20)
     try:
         connection.request("GET", PATH, headers={
-            "User-Agent": "Decky-Proton-FSR/0.1.0",
+            "User-Agent": "Decky-Proton-FSR",
             "Referer": "https://www.amd.com/",
             "Range": f"bytes={FIRST}-{LAST}",
             "Accept-Encoding": "identity",
         })
         with connection.getresponse() as response:
+            if response.status == 416:
+                raise ValueError("Pinned driver range unavailable")
             if response.status != 206:
                 raise OSError("AMD did not return a partial download")
-            match = re.fullmatch(rf"bytes {FIRST}-{LAST}/([0-9]+)", response.getheader("Content-Range", ""))
+            match = re.fullmatch(rf"bytes {FIRST}-{LAST}/([0-9]+)", response.getheader("Content-Range", ""),
+                                 re.ASCII | re.IGNORECASE)
             if not match or int(match[1]) <= LAST:
                 raise ValueError("Unexpected byte range")
             length = response.getheader("Content-Length")

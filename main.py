@@ -1,6 +1,7 @@
-"""Decky Proton FSR backend. Only the shared, plugin-owned DLL is mutable."""
+"""Decky Proton FSR. Manage the owned DLL and optional MangoApp overlay."""
 
 import asyncio
+import contextlib
 from functools import lru_cache
 import hashlib
 import json
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -47,8 +49,8 @@ def _download(output):
     # Use SteamOS Python for its system CA store and LZMA support. The helper
     # receives no user-controlled arguments and writes only to the staging file.
     helper = _plugin_dir() / "fetch_driver.py"
-    if not _plain(_info(helper)):
-        raise ValueError("다운로드 모듈이 없습니다. 플러그인을 다시 설치하세요.")
+    if not _plain(_info(helper)) or not _optional_file(helper):
+        raise ValueError("다운로드 모듈을 읽을 수 없습니다. 플러그인 설치와 권한을 확인하세요.")
     try:
         run = _system_python(str(helper), timeout=180, stdin=subprocess.DEVNULL, stdout=output)
     except subprocess.TimeoutExpired as exc:
@@ -74,8 +76,12 @@ def _plain(info):
     return info is not None and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
 
 
+def _file_stamp(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def _identity(info):
-    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns) if _plain(info) else None
+    return _file_stamp(info) if _plain(info) else None
 
 
 def _directory_safe(home, directory, create):
@@ -124,7 +130,14 @@ def _inspect(path, verify=False):
         return "foreign"
     if item.st_size != SIZE or item.st_ino != int(match[2]):
         return "changed"
-    digest = _hash(path) if verify else _cached_hash(path, _identity(item))
+    if verify:
+        digest = _hash(path)
+    else:
+        # A cached digest cannot establish that the DLL is still readable.
+        with path.open("rb") as stream:
+            if not os.path.samestat(item, os.fstat(stream.fileno())):
+                return "changed"
+        digest = _cached_hash(path, _identity(item))
     # The hash can take time on slow storage. Reject a file or marker that was
     # replaced during that read rather than unlinking a new occupant.
     if _identity(item) != _identity(_info(path)) or _identity(marker) != _identity(_info(owner)):
@@ -139,6 +152,12 @@ def _publish(staged, target):
         staged.rename(target)
     else:
         os.link(staged, target)
+        # Release the staging link now so an interruption between publishing
+        # the receipt and the DLL leaves a recognizable, single-link receipt.
+        # The target is already live. Let TemporaryDirectory retry cleanup if
+        # unlink fails instead of reporting the publication itself as failed.
+        with contextlib.suppress(OSError):
+            staged.unlink()
 
 
 def _install(path):
@@ -162,19 +181,32 @@ def _install(path):
             raise ValueError("DLL의 크기 또는 SHA-256이 일치하지 않아 설치를 중단했습니다.")
         staged.chmod(0o600)
         receipt = Path(staging) / OWNER
-        receipt.write_bytes(f"decky-fsr 4.1.2 {SHA256} {staged.stat().st_ino}\n".encode("ascii"))
+        expected = f"decky-fsr 4.1.2 {SHA256} {staged.stat().st_ino}\n".encode("ascii")
+        receipt.write_bytes(expected)
+        previous = _info(marker)
         if _inspect(path) != "missing":
             raise FileExistsError()
         # A valid receipt can remain if the DLL was manually removed.
-        if _info(marker):
+        # Never delete a new marker that appeared while verifying the old one.
+        if previous:
+            if not _plain(previous) or _identity(previous) != _identity(_info(marker)):
+                raise FileExistsError()
             marker.unlink()
         staged_marker = receipt.stat()
         _publish(receipt, marker)
+
+        def still_ours():
+            # An in-place edit retains the inode, so compare the contents too.
+            current = _info(marker)
+            return (_plain(current) and os.path.samestat(current, staged_marker)
+                    and current.st_size == len(expected) and marker.read_bytes() == expected)
+
+        if not still_ours():
+            raise ValueError("설치 기록이 바뀌어 DLL 설치를 중단했습니다. 새로고침하세요.")
         try:
             _publish(staged, path)
         except OSError:
-            current = _info(marker)
-            if current and os.path.samestat(current, staged_marker):
+            if still_ours():
                 marker.unlink()
             raise
 
@@ -182,6 +214,9 @@ def _install(path):
 def _manage(home, path, action):
     if not _directory_safe(home, path.parent, False):
         return "foreign", "DLL 폴더가 링크이거나 일반 폴더가 아닙니다."
+    marker = path.with_name(OWNER)
+    receipt = _identity(_info(marker)) if action == "remove" else None
+    candidate = _identity(_info(path)) if action == "remove" else None
     state = _inspect(path, verify=action != "status")
     if state == "foreign":
         return state, "기존 파일이나 링크를 보호하기 위해 변경하지 않습니다."
@@ -195,20 +230,44 @@ def _manage(home, path, action):
             raise ValueError("설치한 DLL을 검증할 수 없습니다.")
         return "installed", "FSR 4.1.2 DLL을 설치했습니다."
     if action == "remove" and state == "installed":
+        if not receipt or _identity(_info(marker)) != receipt:
+            return "changed", "설치 기록이 바뀌어 삭제를 중단했습니다. 새로고침하세요."
+        if not candidate or _identity(_info(path)) != candidate:
+            return "changed", "DLL이 바뀌어 삭제를 중단했습니다. 새로고침하세요."
         path.unlink()
-        path.with_name(OWNER).unlink()
         _cached_hash.cache_clear()
+        try:
+            current = _info(marker)
+            if current is not None:
+                if _identity(current) != receipt:
+                    return "foreign", "공용 DLL을 삭제했습니다. 삭제 도중 바뀐 설치 기록은 보존했습니다."
+                marker.unlink(missing_ok=True)
+        except OSError:
+            # The DLL itself is already gone. A valid stale receipt can be
+            # replaced on the next installation after permissions recover.
+            return "missing", "공용 DLL을 삭제했습니다. 설치 기록을 정리할 수 없어 폴더 권한을 확인해야 합니다."
         return "missing", "공용 DLL을 삭제했습니다. 게임별 시작 옵션은 유지됩니다."
     return state, "DLL 설치 및 검증 완료" if state == "installed" else "DLL 미설치"
 
 
+def _steam_directory(path):
+    # is_dir() can hide permission errors. An inaccessible account must not
+    # make an unrelated account look like the only one on the machine.
+    try:
+        return stat.S_ISDIR(path.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def _steam_roots(home, *, for_hints=False):
-    roots = set()
+    roots = []
     for sub in (".local/share/Steam", ".steam/steam", ".steam/root"):
         candidate = home / sub
         try:
-            if candidate.is_dir():
-                roots.add(candidate.resolve())
+            if _steam_directory(candidate):
+                root = candidate.resolve()
+                if root not in roots:
+                    roots.append(root)
         except (OSError, RuntimeError):
             # Only display hints may use a partial search. VDF reads must
             # still abort if an inaccessible root could hide another account.
@@ -218,26 +277,28 @@ def _steam_roots(home, *, for_hints=False):
 
 
 def _optional_file(path, *, executable=False):
+    # Only inspect a bounded prefix. Never load the library or run the tool.
     try:
-        return path.is_file() and (not executable or os.access(path, os.X_OK))
-    except (OSError, RuntimeError):
+        if not path.is_file() or (executable and not os.access(path, os.X_OK)):
+            return False
+        with path.open("rb") as f:
+            return bool(f.read(1))
+    except (OSError, ValueError, RuntimeError):
         return False
 
 
 _PROTON_NAME = re.compile(r"cachyos|dw[ _-]*proton", re.I)
-_PROTON_VERSION = re.compile(
-    r"(?:\d+[ \t]+)?(?:(?:proton-)?cachyos|dw[ _-]*proton)[ _-]+(\d[\w.+-]{0,62})", re.I | re.ASCII
-)
+_VERSION_SUFFIX = r"(\d[\w.+-]{0,62}?)(?:-(?:x86_64|aarch64))?"
+_CACHY_VERSION = re.compile(r"(?:\d+[ \t]+)?(?:proton-)?cachyos[ _-]+" + _VERSION_SUFFIX, re.I | re.ASCII)
+_DW_VERSION = re.compile(r"(?:\d+[ \t]+)?dw[ _-]*proton[ _-]+" + _VERSION_SUFFIX, re.I | re.ASCII)
 _GE_NAME = re.compile(r"^ge[ _-]*proton(?=[\d _.-]|latest\b|$)", re.I)
-_GE_VERSION = re.compile(
-    r"(?:\d+[ \t]+)?ge[ _-]*proton[ _-]*(\d[\w.+-]{0,62}?)(?:-(?:x86_64|aarch64))?", re.I | re.ASCII
-)
+_GE_VERSION = re.compile(r"(?:\d+[ \t]+)?ge[ _-]*proton[ _-]*" + _VERSION_SUFFIX, re.I | re.ASCII)
 
 
 def _proton_version(entry):
     # Updaters can replace the build without renaming the 'Latest' directory.
     ge = _GE_NAME.match(entry.name)
-    pattern = _GE_VERSION if ge else _PROTON_VERSION
+    pattern = _GE_VERSION if ge else _CACHY_VERSION if "cachyos" in entry.name.lower() else _DW_VERSION
     path = entry / "version"
     try:
         info = path.lstat()
@@ -266,35 +327,69 @@ def _protons(home):
             continue
         for entry in entries:
             if (_PROTON_NAME.search(entry.name) or _GE_NAME.match(entry.name)) and _optional_file(entry / "proton"):
-                versions[entry.name] = _proton_version(entry)
+                # A second Steam installation may have the same directory name
+                # with missing metadata. Prefer the first readable version.
+                if not versions.get(entry.name):
+                    versions[entry.name] = _proton_version(entry)
     return sorted(versions, key=str.lower), versions
 
 
-def _lsfg_file(path, magic=b"", *, executable=False):
-    # Probe a regular file without loading it or running the wrapper.
-    try:
-        if not _optional_file(path, executable=executable):
-            return False
-        with path.open("rb") as f:
-            header = f.read(len(magic) or 1)
-        return bool(header) and header.startswith(magic)
-    except (OSError, ValueError, RuntimeError):
+def _layer_binary(path):
+    # A partial copy may have a complete ELF header but be missing a load
+    # segment. Probe the program table without loading or executing the file.
+    if not path.is_file():
         return False
+    with path.open("rb") as f:
+        info = os.fstat(f.fileno())
+        size = info.st_size
+        h = f.read(64)
+        if len(h) != 64 or h[:4] != b"\x7fELF" or h[5] != 1 or h[16:18] != b"\x03\x00":
+            return False
+        if h[4] == 2:  # ELF64
+            start, stride, count = struct.unpack_from("<Q14xHH", h, 32)
+            segment = struct.Struct("<I4xQ16xQ16x")
+        elif h[4] == 1:  # ELF32
+            start, stride, count = struct.unpack_from("<I10xHH", h, 28)
+            segment = struct.Struct("<II8xI12x")
+        else:
+            return False
+        if stride != segment.size or not count or start + stride * count > size:
+            return False
+        f.seek(start)
+        table = f.read(stride * count)
+        if len(table) != stride * count:
+            return False
+        present = False
+        for kind, offset, length in segment.iter_unpack(table):
+            if kind == 1 and length:  # PT_LOAD
+                if offset + length > size:
+                    return False
+                present = True
+    # An installer can swap the library while this descriptor still points
+    # at the previous, complete version.
+    return present and _file_stamp(info) == _file_stamp(path.stat())
 
 
 def _lsfg_layer(home):
     manifest = home / ".local/share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json"
     try:
-        if not manifest.is_file() or manifest.stat().st_size > 1_048_576:
+        if not manifest.is_file():
             return False
-        layer = json.loads(manifest.read_text(encoding="utf-8-sig")).get("layer")
+        with manifest.open("rb") as f:
+            info = os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1_048_576:
+                return False
+            raw = f.read(info.st_size + 1)
+        if len(raw) != info.st_size:
+            return False
+        layer = json.loads(raw.decode("utf-8-sig")).get("layer")
         if not isinstance(layer, dict) or layer.get("name") != "VK_LAYER_LSFGVK_frame_generation":
             return False
         library = layer.get("library_path")
         if not isinstance(library, str) or not library:
             return False
         # Vulkan resolves relative library paths from the manifest directory.
-        return _lsfg_file(manifest.parent / library, b"\x7fELF")
+        return _layer_binary(manifest.parent / library) and _file_stamp(info) == _file_stamp(manifest.stat())
     except (OSError, ValueError, AttributeError, RuntimeError):
         return False
 
@@ -307,29 +402,55 @@ config = tomllib.load(sys.stdin.buffer)
 options = config.get("global")
 dll = options.get("dll") if isinstance(options, dict) else None
 profiles = config.get("profile", [])
-if isinstance(profiles, list) and all(isinstance(p, dict) for p in profiles):
-    profiles = [{"active_in": p.get("active_in", [])} for p in profiles]
+if isinstance(profiles, list):
+    profiles = [{"active_in": p.get("active_in", [])} if isinstance(p, dict) else None for p in profiles]
 else:
     profiles = None
-print(json.dumps({"global": {"dll": dll if isinstance(dll, str) else None}, "profile": profiles}, default=str))
+print(json.dumps({"global": {"dll": dll if isinstance(dll, str) else None}, "profile": profiles}, default=lambda _: None))
 """
 
 
-def _lsfg_config(home):
+def _lsfg_config(home, *, evaluate=None):
     path = home / ".config/lsfg-vk/conf.toml"
     limit = 4_194_304
     try:
-        if not path.is_file() or path.stat().st_size > limit:
-            return None
-        with path.open("rb") as f:
-            if tomllib is not None:
-                return tomllib.load(f)
-            data = f.read(limit + 1)
-        if len(data) > limit:
-            return None
-        run = _system_python("-c", _LSFG_TOML, input=data, stdout=subprocess.PIPE, timeout=3)
-        config = json.loads(run.stdout) if run.returncode == 0 else None
-        return config if isinstance(config, dict) else None
+        # A profile may be edited in Decky LSFG while the system parser is
+        # running. Retry once, never report an outdated registration decision.
+        for _ in range(2):
+            if not path.is_file():
+                return None
+            with path.open("rb") as f:
+                info = os.fstat(f.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                    return None
+                data = f.read(limit + 1)
+            if len(data) != info.st_size:
+                continue
+            # Windows text editors may prepend a UTF-8 BOM. Normalize only
+            # the parser input so both Python environments read the same file.
+            data = data.removeprefix(b"\xef\xbb\xbf")
+            # Empty TOML parses as {}, including while an editor is truncating
+            # the file. It cannot establish that a game has been unregistered.
+            if not data.strip():
+                continue
+            try:
+                if tomllib is not None:
+                    config = tomllib.loads(data.decode("utf-8"))
+                else:
+                    run = _system_python("-c", _LSFG_TOML, input=data, stdout=subprocess.PIPE, timeout=3)
+                    config = json.loads(run.stdout) if run.returncode == 0 else None
+            except ValueError:
+                # An editor may have completed a partial TOML write during
+                # parsing. Retry only if the snapshot actually changed.
+                config = None
+            result = None
+            if isinstance(config, dict):
+                # Resolving the DLL may block on removable storage. Discard
+                # both results if Decky LSFG changed profiles in the meantime.
+                result = evaluate(config) if evaluate else config
+            if _file_stamp(info) == _file_stamp(path.stat()):
+                return result
+        return None
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
         return None
 
@@ -339,7 +460,43 @@ def _lsfg_dll(config):
     dll = options.get("dll") if isinstance(options, dict) else None
     if not isinstance(dll, str) or not Path(dll).is_absolute():
         return None
-    return _lsfg_file(Path(dll))
+    # Require a PE DLL with complete file-backed sections. Reading only the
+    # header would also accept a DLL that Steam has only partially written.
+    path = Path(dll)
+    try:
+        if not path.is_file():
+            return False
+        with path.open("rb") as f:
+            info = os.fstat(f.fileno())
+            dos = f.read(64)
+            if len(dos) != 64 or not dos.startswith(b"MZ"):
+                return False
+            offset = int.from_bytes(dos[60:64], "little")
+            size = info.st_size
+            if not 64 <= offset <= size - 24:
+                return False
+            f.seek(offset)
+            header = f.read(24)
+            if len(header) != 24 or not header.startswith(b"PE\0\0") or not header[23] & 0x20:
+                return False
+            count, optional = struct.unpack_from("<H12xH", header, 6)
+            start = offset + 24 + optional
+            section = struct.Struct("<16xII16x")
+            if not count or start + section.size * count > size:
+                return False
+            f.seek(start)
+            table = f.read(section.size * count)
+            if len(table) != section.size * count:
+                return False
+            present = False
+            for length, pointer in section.iter_unpack(table):
+                if length:
+                    if pointer + length > size:
+                        return False
+                    present = True
+        return present and _file_stamp(info) == _file_stamp(path.stat())
+    except (OSError, ValueError, RuntimeError):
+        return False
 
 
 def _profile(config, appid):
@@ -350,13 +507,25 @@ def _profile(config, appid):
         targets = {str(appid)}
         if isinstance(appid, int) and 2**31 <= appid < 2**32:
             targets.add(str(appid - 2**32))  # Signed non-Steam shortcut ID.
+        if not isinstance(profiles, list):
+            return None
+        malformed = False
         for profile in profiles:
+            if not isinstance(profile, dict):
+                malformed = True
+                continue
             active = profile.get("active_in", [])
-            if isinstance(active, str):
+            if type(active) in (str, int):
                 active = [active]
-            if targets.intersection(map(str, active)):
-                return True
-        return False
+            if not isinstance(active, list):
+                malformed = True
+                continue
+            for item in active:
+                if type(item) not in (str, int):
+                    malformed = True
+                elif str(item) in targets:
+                    return True
+        return None if malformed else False
     except (OSError, ValueError, AttributeError, TypeError, RuntimeError):
         return None
 
@@ -379,12 +548,12 @@ def _status(action, appid):
         result["message"] = str(exc)
     except OSError:
         result["message"] = "DLL 파일을 처리할 수 없습니다. 저장 공간과 폴더 권한을 확인하세요."
-    config = _lsfg_config(home)
     result.update(mako=_optional_file(mako, executable=True),
-                  lsfg=_lsfg_file(wrapper, executable=True),
-                  lsfgLayer=_lsfg_layer(home), lsfgDll=_lsfg_dll(config),
-                  lsfgProfile=_profile(config, appid))
+                  lsfg=_optional_file(wrapper, executable=True),
+                  lsfgLayer=_lsfg_layer(home))
     result["protons"], result["protonVersions"] = _protons(home)
+    result["lsfgDll"], result["lsfgProfile"] = _lsfg_config(
+        home, evaluate=lambda config: (_lsfg_dll(config), _profile(config, appid))) or (None, None)
     return result
 
 
@@ -395,6 +564,8 @@ _ESCAPES = {'"': '"', '\\': '\\', 'n': '\n', 'r': '\r', 't': '\t'}
 
 
 def _options_from_vdf(text, appid):
+    if "\0" in text:
+        return None
     target = ("userlocalconfigstore", "software", "valve", "steam", "apps", str(appid))
     stack, key, pos = [], None, 0
     seen = set()
@@ -443,31 +614,767 @@ def _read_options(appid, account):
         configs = set()
         for root in _steam_roots(_home()):
             users = root / "userdata"
-            if not users.is_dir():
+            if not _steam_directory(users):
                 continue
             for user in users.iterdir():
-                if not re.fullmatch(r"[1-9][0-9]{0,9}", user.name):
+                if not re.fullmatch(r"[1-9][0-9]{0,9}", user.name) or int(user.name) >= 2**32:
                     continue
                 if account and user.name != str(account):
                     continue
-                if user.is_dir():
+                if _steam_directory(user):
                     configs.add(user / "config/localconfig.vdf")
         if len(configs) != 1:
             return None
         config = configs.pop()
-        if not config.is_file() or config.stat().st_size > 16_777_216:
+        limit = 16_777_216
+        info = config.stat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
             return None
-        return _options_from_vdf(config.read_text(encoding="utf-8-sig"), appid)
+        with config.open("rb") as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                return None
+            data = stream.read(limit + 1)
+        if len(data) != info.st_size:
+            return None
+        result = _options_from_vdf(data.decode("utf-8-sig"), appid)
+        # Steam can atomically replace localconfig.vdf while we parse it.
+        return result if _file_stamp(info) == _file_stamp(config.stat()) else None
     except (OSError, ValueError, RuntimeError):
         return None
 
 
+_STEAM_HEADER = "control=mangohud\nmangoapp_steam\nfsr_steam_sharpness=5\nnis_steam_sharpness=10\n"
+_STEAM_LEGACY = (
+    "no_display",
+    "frame_timing=0\ncpu_stats=0\ngpu_stats=0\nfps=1\nfps_only\nlegacy_layout=0\nwidth=40\nframetime=0",
+    "legacy_layout=0\nhorizontal\nbattery\ngpu_stats\ncpu_stats\ncpu_power\ngpu_power\nram\nfps\n"
+    "frametime=0\nhud_no_margin\ntable_columns=14\nframe_timing=1",
+    "cpu_temp\ngpu_temp\nram\nvram\nio_read\nio_write\narch\ngpu_name\ncpu_power\ngpu_power\nwine\nframetime\nbattery",
+    "full\ncpu_temp\ngpu_temp\nram\nvram\nio_read\nio_write\narch\ngpu_name\ncpu_power\ngpu_power\nwine\nframetime\nbattery",
+)
+_STEAM_BODIES = [(layout, f"preset={n}") for n, layout in enumerate(_STEAM_LEGACY)]
+STEAM_CONFIG = [[_STEAM_HEADER + body for body in pair] for pair in _STEAM_BODIES]
+
+# Overlay integration based on MangoPeel Neo v0.1.2 (BSD-3-Clause).
+
+
+_OVERLAY_PROC = Path("/proc")
+_OVERLAY_USERS = Path("/run/user")
+
+
+def _overlay_session(uid):
+    # With per-connector rendering Gamescope may run several MangoApps, or
+    # none while hidden. Steam inherits the same file in Game Mode.
+    apps, steam = set(), set()
+    for proc in _OVERLAY_PROC.iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            if proc.stat().st_uid != uid:
+                continue
+            name = (proc / "comm").read_bytes().strip()
+            if name not in (b"mangoapp", b"steam"):
+                continue
+            env = (proc / "environ").read_bytes().split(b"\0")
+            if name == b"steam" and b"STEAM_USE_MANGOAPP=1" not in env:
+                continue
+            paths = steam if name == b"steam" else apps
+            for item in env:
+                key, _, value = item.partition(b"=")
+                if key == b"MANGOHUD_CONFIGFILE" and value:
+                    paths.add(Path(os.fsdecode(value)))
+        except (OSError, RuntimeError, ValueError):
+            continue
+    # Do not use process order or file timestamps to choose between sessions.
+    if len(steam) == 1:
+        path = steam.pop()
+        return path if not apps or path in apps else None
+    if not steam and len(apps) == 1:
+        return apps.pop()
+    return None
+
+
+def _overlay_path():
+    try:
+        uid = _home().stat().st_uid
+        file = _overlay_session(uid)
+        if not file:
+            return None
+        runtime = _OVERLAY_USERS / str(uid)
+        # gamescope-session can supply a directory. When it doesn't, Gamescope
+        # creates k_szGamescopeTempMangoappTemplate directly under XDG_RUNTIME_DIR.
+        session_file = (file.parent.parent == runtime and file.name == "mangohud.config"
+                        and re.fullmatch(r"gamescope\.[A-Za-z0-9_.-]+", file.parent.name))
+        temp_file = file.parent == runtime and re.fullmatch(r"gamescope-mangoapp-[A-Za-z0-9]{8}", file.name)
+        if not (session_file or temp_file):
+            return None
+        parent = file.parent.lstat()
+        if parent.st_uid != uid or not stat.S_ISDIR(parent.st_mode):
+            return None
+        info = file.lstat()
+        if _plain(info) and info.st_uid == uid and info.st_size <= 65536 and file.resolve() == file:
+            return file
+    except (OSError, RuntimeError, ValueError):
+        # A session switch can remove procfs entries or the runtime directory.
+        pass
+    return None
+
+
+_HUD_MARKERS = ("# decky_proton_fsr=", "decky_proton_fsr=")
+_INITIAL_MARKER = "# steam_initial=hidden\n"
+_RESTORE_MARKER = "# decky_restore="
+_OVERLAY_METADATA = re.compile(r"(?m)^[ \t\ufeff]*(?:#[ \t]*)?(?:decky_proton_fsr|decky_restore|steam_initial)\b")
+_STEAM_LEVELS = {frozenset(body.splitlines()): n for n, pair in enumerate(_STEAM_BODIES) for body in pair}
+
+
+def _steam_layout(text):
+    """Recognize Steam's own presets without taking over arbitrary MangoHud files."""
+    metadata, body, keys = [], set(), set()
+    for line in text.removeprefix("\ufeff").split("\n"):
+        line = line.partition("#")[0].strip(" \t\r")
+        if not line:
+            continue
+        key, sep, value = line.partition("=")
+        key = key.rstrip(" \t")
+        if key in keys:
+            return -1, [], False
+        keys.add(key)
+        item = key + sep + value.lstrip(" \t")
+        if item in ("control=mangohud", "mangoapp_steam", "mangoapp_steam=1"):
+            metadata.append(item)
+        elif re.fullmatch(r"(?:fsr|nis)_steam_sharpness=[0-9]{1,3}", item):
+            metadata.append(item)
+        else:
+            body.add(item)
+    # A bare preset or no_display can belong to another tool or an uninitialized session.
+    if "mangoapp_steam" not in keys and not {"control", "fsr_steam_sharpness", "nis_steam_sharpness"} <= keys:
+        return -1, [], False
+    return _STEAM_LEVELS.get(frozenset(body), -1), metadata, "preset" not in keys
+
+
+def _overlay_level(text):
+    match = re.match(r"^(?:# decky_proton_fsr|decky_proton_fsr|mangopeel_neo_flag|mangopeel_flag)=([0-4])(?:\r?\n|$)", text)
+    if match:
+        if text.startswith("mangopeel") and _OVERLAY_METADATA.search(text):
+            return -1
+        return int(match[1])
+    # A moved or damaged marker can leave a remapped preset underneath.
+    # It is never safe to reinterpret that preset as Steam's selected level.
+    if _OVERLAY_METADATA.search(text):
+        return -1
+    return _steam_layout(text)[0]
+
+
+def _initial_hud(text):
+    # Gamescope can write sizeof("no_display"), including the C string terminator.
+    return text in ("no_display", "no_display\0", "no_display\n", "no_display\r\n")
+
+
+def _recovery_line(header, body, original):
+    # Keep the exact Steam bytes in an inert comment in this session file.
+    # A crash can lose last_written. Detect edits to the header, backup or
+    # active layout before recovering anything in the next Decky instance.
+    encoded = original.encode().hex()
+    digest = hashlib.sha256((header + encoded + "\n" + body).encode()).hexdigest()
+    return f"{_RESTORE_MARKER}{digest}:{encoded}\n"
+
+
+def _recover_hud(text, level):
+    first, _, rest = text.partition("\n")
+    line, _, body = rest.partition("\n")
+    if not line.startswith(_RESTORE_MARKER):
+        # A legacy file contains a real layout directly after the marker.
+        # A displaced recovery line must not bypass validation after reload.
+        legacy = rest.removeprefix(_INITIAL_MARKER)
+        if not legacy.strip() or _OVERLAY_METADATA.search(legacy) or re.search(r"(?m)^[ \t\ufeff]*#", legacy):
+            return ""
+        return None  # Older releases did not include a recovery record.
+    try:
+        original = bytes.fromhex(line.partition(":")[2]).decode()
+    except ValueError:
+        return ""
+    if _recovery_line(first + "\n", body, original) != line + "\n":
+        return ""
+    # A checksum detects accidental edits, it does not authorize a payload.
+    if not _initial_hud(original) and (_OVERLAY_METADATA.search(original) or _steam_layout(original)[0] != level):
+        return ""
+    return original
+
+
+def _render_hud(level, config, original):
+    # Keep Steam's control socket and sharpness while a custom HUD is active.
+    # On older clients use their expanded layout for a remapped stock preset.
+    stock, metadata, legacy = _steam_layout(original)
+    body = config.replace("\r\n", "\n")
+    preset = re.fullmatch(r"preset=([0-4])\n?", body)
+    if preset and stock >= 0:
+        target = int(preset[1])
+        if target == stock:
+            return original
+        if legacy:
+            body = _STEAM_BODIES[target][0] + "\n"
+    if Path("/run/legiongo2-mangohud-rpm").is_file():
+        body = re.sub(r"(?m)^fan(?:=1)?$", "exec=cat /run/legiongo2-mangohud-rpm", body)
+    header = f"# decky_proton_fsr={level}\n"
+    if _initial_hud(original):
+        metadata = ["control=mangohud", "mangoapp_steam"]
+    body = "".join(line + "\n" for line in metadata) + body
+    return header + _recovery_line(header, body, original) + body
+
+
+def _mango_name(name):
+    return isinstance(name, str) and re.sub(r"[-_ ]", "", name.lower()) in ("mangopeel", "mangopeelneo")
+
+
+@lru_cache(maxsize=128)
+def _is_mango_manifest(path, identity):
+    return _mango_name(json.loads(path.read_text(encoding="utf-8-sig")).get("name"))
+
+
+def _overlay_conflict():
+    folder = _plugin_dir().parent
+    uncertain = False
+    try:
+        for directory in folder.iterdir():
+            try:
+                if directory == _plugin_dir() or not stat.S_ISDIR(directory.stat().st_mode):
+                    continue
+                if _mango_name(directory.name):
+                    try:
+                        if stat.S_ISREG((directory / "main.py").stat().st_mode):
+                            return True
+                    except FileNotFoundError:
+                        pass
+                manifest = directory / "plugin.json"
+                info = manifest.stat()
+                if stat.S_ISREG(info.st_mode) and info.st_size < 65536:
+                    if _is_mango_manifest(manifest, _file_stamp(info)):
+                        return True
+            except (FileNotFoundError, NotADirectoryError, ValueError, AttributeError, RecursionError):
+                continue
+            except OSError:
+                # Continue in case another readable folder identifies Neo.
+                uncertain = True
+    except OSError:
+        return None
+    return None if uncertain else False
+
+
+class _SettingsChanged(Exception):
+    pass
+
+
+class _RuntimeChanged(RuntimeError):
+    pass
+
+
+def _validate_settings(values, *, legacy=False):
+    # The editor accepts sparse level maps as well as arrays. Reject damaged
+    # containers before an apparently successful load can replace them with defaults.
+    if not isinstance(values, dict) or not isinstance(values.get("perAppSetting", {}), (dict, list)):
+        raise ValueError()
+    levels = values.get("paramSettings", {})
+    if not isinstance(levels, (dict, list)):
+        raise ValueError()
+    usable = False
+    for index in range(5):
+        if isinstance(levels, dict):
+            level = levels.get(str(index))
+        else:
+            level = levels[index] if index < len(levels) else None
+        if level is None:
+            continue
+        if not isinstance(level, dict) or not isinstance(level.get("paramMap", {}), dict):
+            raise ValueError()
+        usable = True
+    if (legacy or levels) and not usable:
+        raise ValueError()
+
+
+def _overlay_json(raw):
+    data = json.loads(raw.decode("utf-8-sig"))
+    # Decky's JS bridge cannot consume NaN, infinity or unpaired surrogates.
+    json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return data
+
+
+class Overlay:
+    def __init__(self):
+        self.folder = Path(getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", _home() / "homebrew/settings/Decky Proton FSR"))
+        self.file = self.folder / "overlay.json"
+        self.enabled = False
+        self.values = {}
+        self.path = None
+        self.next_probe = 0.0
+        self.level = -1
+        self.compat_level = -1
+        self.waiting = "runtime"
+        self.configs = [""] * 5
+        self.error = ""
+        self.task = None
+        self.transition = asyncio.Lock()
+        self.closed = False
+        self.blocked = False
+        self.save_error = ""
+        self.invalid_levels = set()
+        self.last_written = None
+        self.restore_warning = ""
+        self.read_failed = False
+        self.import_warning = ""
+        self.saved_raw = None
+        self.load()
+
+    @property
+    def own_file(self):
+        return self.saved_raw is not None
+
+    @property
+    def running(self):
+        # The persisted startup preference alone does not establish that
+        # this instance is accepting changes from an attached editor.
+        return self.enabled and not self.closed and self.task is not None and not self.task.done()
+
+    def read_file(self):
+        info = _info(self.file)
+        if info is None:
+            return None
+        if not _plain(info):
+            raise ValueError()
+        return self.file.read_bytes()
+
+    def load(self):
+        self.copy_missing = False
+        self.save_error = self.import_warning = ""
+        try:
+            raw = self.read_file()
+            if raw is not None:
+                data = _overlay_json(raw)
+                _validate_settings(data["settings"])
+                if type(data["enabled"]) is not bool:
+                    raise ValueError()
+                self.values = data["settings"]
+                self.enabled = data["enabled"]
+            else:
+                self.values = self.legacy_settings()
+                self.enabled = False
+            self.saved_raw = raw
+            self.read_failed = False
+            self.error = ""
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            self.error = "오버레이 설정을 읽지 못했습니다. overlay.json 파일을 확인하세요."
+            self.read_failed = True
+
+    def legacy_settings(self):
+        self.import_warning = ""
+        for name in ("mangopeel_neo", "MangoPeel Neo", "MangoPeel"):
+            legacy = self.folder.parent / name / "config.json"
+            try:
+                if not legacy.is_file():
+                    continue
+                if legacy.stat().st_size >= 4194304:
+                    raise ValueError()
+                values = _overlay_json(legacy.read_bytes())["settings"]
+                _validate_settings(values, legacy=True)
+                self.copy_missing = False
+                self.import_warning = ""
+                return values
+            except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                self.import_warning = "이전 MangoPeel 설정을 읽지 못했습니다. 켜면 기본값으로 시작합니다."
+        return {}
+
+    def save(self):
+        _validate_settings(self.values)
+        self.folder.mkdir(exist_ok=True, parents=True)
+        with tempfile.TemporaryDirectory(dir=self.folder) as d:
+            temp = Path(d) / "config.json"
+            raw = json.dumps(dict(enabled=self.enabled, settings=self.values),
+                             ensure_ascii=False, allow_nan=False).encode("utf-8")
+            temp.write_bytes(raw)
+            # Even an in-place edit of the same length must survive a delayed
+            # editor save or the final write when the user disables the HUD.
+            if self.read_file() != self.saved_raw:
+                raise _SettingsChanged()
+            temp.replace(self.file)
+            self.saved_raw = raw
+            self.import_warning = ""
+
+    def persist(self, enabled, values):
+        previous = self.enabled, self.values
+        self.enabled, self.values = enabled, values
+        try:
+            self.save()
+        except (_SettingsChanged, OSError, ValueError, TypeError, RecursionError) as exc:
+            self.enabled, self.values = previous
+            if isinstance(exc, _SettingsChanged):
+                self.save_error = "overlay.json이 외부에서 변경되어 저장을 중단했습니다. 내장 오버레이를 다시 켜면 새 설정을 읽습니다."
+            elif isinstance(exc, OSError):
+                self.save_error = "저장하지 못했습니다. 폴더 권한과 여유 공간을 확인하세요."
+            else:
+                self.save_error = "오버레이 설정을 저장하지 못했습니다. 파일 형식과 설정값을 확인하세요."
+            return False
+        self.save_error = ""
+        return True
+
+    def probe(self):
+        # A restarted Gamescope can leave its old config file on disk.
+        new_path = _overlay_path()
+        if new_path == self.path:
+            return
+        if self.path:
+            try:
+                self.update(restore=True)
+            except (OSError, ValueError, RuntimeError):
+                # The previous Gamescope runtime may have disappeared mid-read.
+                self.restore_warning = "이전 Steam 오버레이 파일을 복원하지 못했습니다."
+        self.path = new_path
+        self.level = -1
+        self.compat_level = -1
+        self.waiting = "runtime"
+
+    def update(self, restore=False, *, connect=False):
+        try:
+            self._update(restore, connect)
+        except _RuntimeChanged:
+            self.level = -1
+            # Normal edits can wait for the next tick. A final restore may be
+            # our last chance, so re-read and validate the new file once.
+            if restore:
+                self._update(True, False)
+
+    def _update(self, restore, connect):
+        if not self.path or not self.path.exists():
+            self.compat_level = -1
+            self.waiting = "runtime"
+            if restore:
+                return
+            self.probe()
+            if not self.path or not self.path.exists():
+                self.level = -1
+                return
+        uid = _home().stat().st_uid
+        path = self.path
+        info = path.lstat()
+        if not _plain(info) or info.st_uid != uid or path.resolve() != path or info.st_size > 65536:
+            self.path = None
+            self.level = -1
+            self.compat_level = -1
+            self.waiting = "runtime"
+            return
+        # Gamescope reacts to IN_CLOSE_WRITE, even for a descriptor we never
+        # wrote to. Open read-only on every ordinary watcher tick.
+        with path.open("r", encoding="utf-8", newline="") as fp:
+            if _identity(os.fstat(fp.fileno())) != _identity(info):
+                raise _RuntimeChanged()
+            raw = fp.read()
+        previous = self.last_written if self.last_written and self.last_written[0] == path else None
+        marked = raw.startswith(_HUD_MARKERS)
+        self.level = -1
+        self.waiting = "unknown"
+        if marked and previous and previous[1] != raw:
+            # A manual edit may have retained our marker.
+            self.compat_level = -1
+            return
+        n = _overlay_level(raw)
+        original = raw
+        if marked and previous:
+            original = previous[2]
+        elif n >= 0 and (marked or raw.startswith("mangopeel")):
+            recovered = _recover_hud(raw, n) if marked else None
+            if recovered == "":
+                self.compat_level = -1
+                return
+            if recovered is not None:
+                original = recovered
+            elif marked and raw.partition("\n")[2].startswith(_INITIAL_MARKER):
+                original = "no_display\n"
+            else:
+                # Best effort for older markers without a recovery record.
+                _, metadata, _ = _steam_layout(raw)
+                original = STEAM_CONFIG[n][-1]
+                if metadata:
+                    original = "\n".join(metadata + [f"preset={n}"])
+                elif "mangoapp_steam" not in raw.splitlines():
+                    original = original.replace("mangoapp_steam\n", "")
+        if _initial_hud(original):
+            # A bare no_display is also Gamescope's startup sentinel. Only an
+            # explicit connection may start following the live Steam level.
+            self.waiting = "initial"
+            if not marked and not connect:
+                self.compat_level = -1
+                return
+            n = self.compat_level
+            if n < 0:
+                if not marked:
+                    return
+                restore = True
+        else:
+            self.compat_level = -1
+            if n < 0:
+                return
+        if restore:
+            if not marked:
+                return
+            new = original
+        elif self.enabled and not self.blocked and self.configs[n]:
+            new = _render_hud(n, self.configs[n], original)
+        else:
+            self.level = n
+            self.waiting = ""
+            return
+        if raw != new:
+            if len(new.encode()) > 65536:
+                raise ValueError("Overlay configuration exceeds the runtime file limit")
+            # A live file may outlast its process between periodic probes.
+            # Recheck only when about to apply an actual layout change.
+            if not restore:
+                self.probe()
+                if self.path != path:
+                    return
+            if _identity(info) != _identity(path.lstat()):
+                raise _RuntimeChanged()
+            with path.open("r+", encoding="utf-8", newline="") as fp:
+                if (_identity(os.fstat(fp.fileno())) != _identity(info)
+                        or fp.read() != raw or _identity(path.lstat()) != _identity(info)):
+                    raise _RuntimeChanged()
+                fp.seek(0)
+                fp.write(new)
+                fp.truncate()
+                fp.flush()
+        self.last_written = None if new == original else (path, new, original)
+        if not restore:
+            self.level = n
+            self.waiting = ""
+
+    async def watch(self):
+        restore_pending = True
+        while self.enabled:
+            try:
+                self.blocked = _overlay_conflict() is not False
+                if self.blocked:
+                    self.compat_level = -1
+                    # A temporary read/write failure clears the detected level.
+                    # Retry the handoff until the old marker is gone or replaced.
+                    if restore_pending and self.path and (self.level >= 0 or self.last_written):
+                        self.update(True)
+                        restore_pending = False
+                    self.level = -1
+                else:
+                    restore_pending = True
+                    now = asyncio.get_running_loop().time()
+                    if self.path and not self.path.exists():
+                        self.path = None
+                        self.level = -1
+                        self.compat_level = -1
+                        self.waiting = "runtime"
+                        self.next_probe = 0
+                    if now >= self.next_probe:
+                        self.probe()
+                        self.next_probe = now + (5 if self.path else 2)
+                    if self.path:
+                        self.update()
+                self.error = ""
+            except (OSError, ValueError, RuntimeError):
+                self.level = -1
+                self.error = "MangoApp 설정을 확인할 수 없습니다."
+            await asyncio.sleep(0.5)
+
+    async def stop(self, *, recover=False):
+        if self.task:
+            self.task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self.task
+            self.task = None
+        if recover and self.path is None:
+            # Decky may be stopped again before the first watcher tick. Its
+            # predecessor could still have a recoverable HUD on disk.
+            self.probe()
+        if self.path:
+            # update(restore=True) already checks ownership and our own marker.
+            # A new installation of Neo may exist but not have written yet.
+            try:
+                self.update(True)
+            except (OSError, ValueError, RuntimeError):
+                self.error = "Steam 오버레이를 복원하지 못했습니다. Steam 성능 메뉴에서 단계를 변경하세요."
+        self.invalid_levels.clear()
+        self.restore_warning = ""
+        self.level = -1
+        self.compat_level = -1
+        self.waiting = "runtime"
+        self.next_probe = 0
+        self.path = None
+        self.configs = [""] * 5
+
+
+def _valid_hud(body):
+    if (not isinstance(body, str) or not body or len(body) > 16000
+            or re.search(r"[\x00-\x09\x0b\x0c\x0e-\x1f\x7f\x85\u2028\u2029\ud800-\udfff]|\r(?!\n)", body)):
+        return False
+    for line in body.splitlines():
+        key = line.partition("=")[0]
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", key) or key in ("exec", "include", "output_folder"):
+            return False
+    return True
+
+
 class Plugin:
     async def _main(self):
-        pass
+        self.hud = Overlay()
 
     async def _unload(self):
-        pass
+        h = self.hud
+        async with h.transition:
+            # Stop this instance without changing the saved startup preference.
+            h.closed = True
+            was_enabled = h.enabled
+            h.enabled = False
+            await h.stop(recover=was_enabled)
+
+    async def overlay_status(self):
+        h = self.hud
+        detected = _overlay_conflict()
+        h.blocked = detected is not False
+        if not h.own_file and not h.enabled and not h.read_failed:
+            # Neo may create (or remove) its first preset after Decky starts.
+            h.values = h.legacy_settings()
+        invalid = sorted(i for i in h.invalid_levels if i >= 0)
+        config_error = ""
+        if invalid:
+            levels = ", ".join(map(str, invalid))
+            config_error = f"{levels}단계를 적용하지 못했습니다. 해당 단계의 문구 길이와 설정값을 확인하세요."
+        elif h.invalid_levels:
+            config_error = "오버레이 단계 정보를 확인하세요."
+        missing = "복사할 MangoPeel 설정을 찾지 못했습니다. 원본 파일을 확인하세요." if h.copy_missing else ""
+        return dict(enabled=h.enabled, conflict=h.blocked, conflictUnknown=detected is None, invalidLevels=invalid,
+                    ready=h.level >= 0 and h.level not in h.invalid_levels and not h.blocked,
+                    level=h.level, waiting=h.waiting, compat=h.compat_level >= 0,
+                    running=h.running,
+                    imported=bool(h.values) and not h.own_file,
+                    error=h.save_error or config_error or h.error or h.restore_warning or h.import_warning or missing)
+
+    async def overlay_follow(self, level, connect):
+        """Follow a confirmed Steam selection for this stalled session only."""
+        h = self.hud
+        if (type(level) is not int or not 0 <= level <= 4 or type(connect) is not bool
+                or not h.running or h.blocked or not h.path
+                or not h.configs[level] or level in h.invalid_levels
+                or _overlay_conflict() is not False):
+            return False
+        if connect:
+            if not level or h.waiting != "initial" or h.compat_level >= 0:
+                return False
+        elif h.compat_level < 0:
+            return False
+        # A new session can arrive between any two level changes, not just
+        # before the initial connection. Never apply a stale selection to it.
+        previous_path = h.path
+        h.probe()
+        if h.path != previous_path:
+            return False
+        h.compat_level = level
+        try:
+            h.update(connect=connect)
+        except (OSError, ValueError, RuntimeError):
+            h.level = -1
+            h.error = "MangoApp 설정을 확인할 수 없습니다."
+        if h.level != level or h.compat_level != level:
+            h.compat_level = -1
+            return False
+        return True
+
+    async def overlay_enable(self, enabled):
+        h = self.hud
+        # stop() yields while cancellation finishes. A concurrent enable must
+        # not reuse the task that is being cancelled or lose its new presets.
+        async with h.transition:
+            return await self._overlay_enable(h, enabled)
+
+    async def _overlay_enable(self, h, enabled):
+        if h.closed or type(enabled) is not bool:
+            return False
+        if not h.own_file or (enabled and not h.running):
+            # Settings may have been replaced while the editor was disabled.
+            # A disabled, never-initialized panel only sends False to copy Neo.
+            restarting = enabled and h.enabled
+            h.load()
+            if restarting and (h.read_failed or not h.enabled):
+                # The saved startup preference changed before the editor
+                # attached. Do not turn it back on using an outdated request.
+                h.enabled = False
+                await h.stop(recover=True)
+                return False
+            if not enabled and h.own_file:
+                # The copy button referred to an earlier preview. A new local
+                # file takes precedence, including its own enabled preference.
+                h.import_warning = "이미 새 오버레이 설정이 있어 이전 설정을 복사하지 않았습니다."
+                return False
+            if not enabled and not h.own_file and not h.values:
+                h.copy_missing = True
+                return False
+        if h.read_failed or (enabled and _overlay_conflict() is not False):
+            return False
+        was_enabled = h.enabled
+        if not (enabled and h.enabled) and not h.persist(enabled, h.values):
+            if not enabled:
+                h.enabled = False
+                await h.stop(recover=was_enabled)
+            return False
+        if h.enabled:
+            if not h.task or h.task.done():
+                h.task = asyncio.create_task(h.watch())
+        else:
+            await h.stop(recover=was_enabled)
+        return True
+
+    async def get_settings(self):
+        return self.hud.values
+
+    async def set_settings(self, settings):
+        if not isinstance(settings, dict) or not self.hud.running:
+            return False
+        return self.hud.persist(True, settings)
+
+    async def get_steamChannel(self):
+        try:
+            return Path("/var/lib/steamos-branch").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            return "main"
+
+    async def get_steamIndex(self):
+        return self.hud.level
+
+    async def ReloadConfigPath(self):
+        if not self.hud.running:
+            return False
+        self.hud.probe()
+        return True
+
+    async def SetOverwriteConfigs(self, configs):
+        if not self.hud.running:
+            return False
+        if not isinstance(configs, list) or len(configs) != 5:
+            self.hud.invalid_levels.add(-1)
+            return False
+        invalid = {i for i, body in enumerate(configs) if not _valid_hud(body)}
+        if invalid:
+            self.hud.invalid_levels = invalid
+            return False
+        self.hud.invalid_levels.clear()
+        self.hud.configs = configs
+        return True
+
+    async def SetOverwriteConfig(self, index, config):
+        if not self.hud.running:
+            return False
+        if type(index) is not int or not 0 <= index <= 4:
+            self.hud.invalid_levels.add(-1)
+            return False
+        if not _valid_hud(config):
+            self.hud.invalid_levels.add(index)
+            return False
+        self.hud.invalid_levels.discard(index)
+        self.hud.configs[index] = config
+        return True
+
 
     async def get_status(self, appid: int = 0) -> dict:
         return await asyncio.to_thread(_status, "status", appid)

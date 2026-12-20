@@ -2,9 +2,11 @@
    No real Steam, Decky or clipboard is touched. */
 import * as React from "react";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import * as JSXRuntime from "react/jsx-runtime";
 
 const w = window as any;
+w.flushSync = flushSync;
 let view: React.ReactNode, modal: React.ReactNode;
 const root = createRoot(document.getElementById("root")!);
 function render() {
@@ -19,24 +21,44 @@ function close() {
   modal = null;
   render();
 }
+w.SystemPerfStore = {msgSettingsGlobal:{perf_overlay_level:1},SetPerfOverlayLevel(x:number){this.msgSettingsGlobal.perf_overlay_level=x}};
 const ui = {
-  Router: {},
+  sleep: async()=>{},
+  PanelSection: "section", PanelSectionRow:"div",Marquee:"span",
+  ButtonItem:({children,onClick}:any)=><button onClick={onClick}>{children}</button>,
+  ToggleField: ({label,checked,onChange}:any)=><button onClick={()=>onChange(!checked)}>{label}</button>,
+  gamepadSliderClasses:{SliderTrack:"MockSteamTrack"},
+  // Match Steam's minimum control width and the different track class styles
+  // across Steam builds. A plain browser range input hid both regressions.
+  SliderField: ({label,value,min,max,step,onChange}:any)=><div className="previewSlider">
+    {label}
+    <div style={{minWidth:270}}>
+      <input type="range" role="slider" className="MockSteamTrack" min={min} max={max} step={step}
+        value={value} onChange={e=>onChange(Number(e.target.value))}/>
+    </div>
+  </div>,
+  Field: ({children,onGamepadFocus,onGamepadBlur,onActivate}:any)=>
+    <button data-reorder onFocus={onGamepadFocus} onBlur={onGamepadBlur} onClick={onActivate}>{children}</button>,
+  DropdownItem: ({label,selectedOption,rgOptions,onChange}:any)=><label>{label}<select value={selectedOption} onChange={e=>onChange(rgOptions[e.target.selectedIndex])}>{rgOptions.map((x:any,i:number)=><option key={i} value={x.data}>{x.label}</option>)}</select></label>,
+  Router: w.overlayRouter={},
   DialogButton: ({ className, disabled, onClick, children }: any) => (
     <button className={className} disabled={disabled} onClick={onClick}>
       {children}
     </button>
   ),
-  Focusable: ({ children, className }: any) => <div className={className}>{children}</div>,
+  GamepadButton:{BUMPER_LEFT:5,BUMPER_RIGHT:6},
+  Focusable: ({ children, className, onButtonDown }: any) => <div className={className}
+    onKeyDown={e=>onButtonDown?.({detail:{button:e.key==="q"?5:e.key==="e"?6:0},preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation()})}>{children}</div>,
   TextField: ({ value, placeholder, onChange }: any) => (
     <input value={value} onChange={onChange} placeholder={placeholder} />
   ),
-  ConfirmModal: ({ strTitle, bAlertDialog, children, strOKButtonText, strCancelButtonText, onOK }: any) => (
+  ConfirmModal: ({ strTitle, bOKDisabled, bAlertDialog, children, strOKButtonText, strCancelButtonText, onOK }: any) => (
     <div className="modal" role="dialog">
       <h3>{strTitle}</h3>
       {children}
       <div className="controls">
         {!bAlertDialog && <button onClick={close}>{strCancelButtonText}</button>}
-        <button
+        <button disabled={bOKDisabled}
           onClick={() => {
             close();
             onOK?.();
@@ -71,6 +93,40 @@ function profileFor(appid: number, config: LSFGConfig | null) {
   return config.profile.some(({ active_in }) => active_in.includes(String(appid)));
 }
 const api = {
+  call: async (method:string, arg:any, body:any) => {
+    if(w.dropRequests?.delete(method)) throw Error("simulated interrupted edit");
+    if(method==="overlay_status"){
+      w.statusReads=(w.statusReads||0)+1;
+      if(w.failNextHudStatus){w.failNextHudStatus=false;throw Error("simulated offline");}
+      return {enabled:!!w.ov,conflict:!!w.neo||!!w.pluginAccessDenied,
+          conflictUnknown:!!w.pluginAccessDenied,ready:!w.waiting,running:!!w.service,
+          waiting:w.waiting,compat:w.following,level:w.following?w.followLevel:w.mangoLevel};
+    }
+    if(method==="overlay_follow"){
+      if(w.failFollow)throw Error("old compatibility request after session change");
+      if(body ? w.waiting!=="initial" : !w.following)return false;
+      w.waiting="";
+      w.following=true;
+      w.followLevel=arg;
+      return true;
+    }
+    if(method==="overlay_enable"){
+      w.ov=w.service=arg;
+      if(!arg)w.following=false;
+      if(arg && w.loseEnableStatus){w.loseEnableStatus=false;w.failNextHudStatus=true;}
+    }
+    if(method==="get_steamIndex")return 2;
+    if(method==="get_steamChannel")return "main";
+    if(method==="get_settings")return structuredClone(w.ovSettings||{});
+    if(method==="set_settings"){
+      if(!w.service)return false;
+      if(w.rejectNextSave){w.rejectNextSave=false;return false;}
+      w.ovSettings=JSON.parse(JSON.stringify(arg));
+    }
+    if(method==="SetOverwriteConfigs"){w.presets=arg;w.initialized=(w.initialized||0)+1;}
+    if(method==="SetOverwriteConfig"){w.presets[arg]=body;(w.changedLevels??=[]).push(arg);}
+    return true;
+  },
   _version: 2,
   toaster: { toast: () => {} },
   callable: (method: string) => async (appid = 0) => {
@@ -81,6 +137,11 @@ const api = {
     }
     if (method === "install_dll") status.state = "installed";
     if (method === "remove_dll") status.state = "missing";
+    if (method === "get_status" && w.delayStatus) {
+      w.delayStatus=false;
+      const snapshot=structuredClone({...status,lsfgProfile});
+      return new Promise(resolve=>{w.resumeStatus=()=>resolve(snapshot);});
+    }
     return { ...status, lsfgProfile, message: status.state === "installed" ? "설치 완료" : "삭제 완료" };
   },
 };

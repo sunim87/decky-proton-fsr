@@ -1,13 +1,35 @@
 # Decky Proton FSR
 
-Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별 시작 옵션을 조합하는 한국어 Decky 플러그인입니다. 기본 모델은 **INT8 Lite**입니다. MAKO나 LSFG-VK를 함께 선택해 명령어를 복사하거나 게임에 바로 적용할 수 있습니다.
+스팀덱의 빠른 접근 메뉴에서 **FSR 4.1.2**, **프레임 생성**, **성능 오버레이**를 설정하는 한국어 Decky 플러그인입니다. 기본 업스케일러 모델은 **INT8 Lite**입니다. MAKO나 LSFG-VK를 함께 선택해 시작 옵션을 복사하거나 게임에 바로 적용할 수 있습니다.
 
-**[v0.1.0 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.0/Decky-Proton-FSR-v0.1.0.zip)** · [릴리스와 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.0)
+**[v0.1.1 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.1/Decky-Proton-FSR-v0.1.1.zip)** · [변경 사항과 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.1) · [오버레이 사용법](OVERLAY.md)
+
+## v0.1.1의 주요 변경 사항
+
+- **내장 성능 오버레이**에서 Steam의 0~4단계를 편집하고 게임마다 표시 단계를 지정할 수 있습니다. 오버레이만 쓸 때는 FSR DLL이나 별도 MangoPeel Neo가 필요 없습니다.
+- **L1·R1**으로 14개 편집 항목을 넘기거나 항목 이름을 눌러 바로 이동합니다. 색상 편집기에는 색상·채도·명도 막대와 현재 값이 함께 표시됩니다.
+- **게임에 적용**하거나 **원래 시작 옵션 복원**을 누르면 게임, 계정, 시작 옵션과 백업이 바뀌었는지 다시 확인합니다. Steam 설정 파일만 읽을 수 있을 때는 직접 변경을 중단합니다.
+- **관리 → 이 DLL을 사용한 게임**에서 현재 계정의 설치 게임 중 공용 DLL 적용 기록이 있는 게임만 볼 수 있습니다. 설치 기록과 실제 파일이 다르면 삭제를 중단합니다.
+
+MangoPeel Neo를 사용 중이라면 제거하기 전에 **오버레이 → 기존 설정 복사**를 먼저 누르세요. [설정 이전 순서](OVERLAY.md)를 확인하세요.
 
 <!-- screenshots:start -->
 ## 주요 기능
 
-모의 Steam·Decky 환경에서 촬영한 화면입니다. 이미지를 누르면 원본 크기로 볼 수 있습니다.
+텍스트 윤곽선 색상은 스팀덱 OLED에서 촬영했습니다. 나머지는 모의 Steam·Decky 환경의 예시입니다. 이미지를 누르면 원본 크기로 볼 수 있습니다.
+
+<table>
+  <tr>
+    <th width="33%">게임별 표시 단계</th>
+    <th width="33%">L1·R1으로 항목 편집</th>
+    <th width="33%">텍스트 윤곽선 색상</th>
+  </tr>
+  <tr>
+    <td valign="top"><a href="docs/screenshots/overlay-profile.png?raw=true"><img src="docs/screenshots/overlay-profile.png" alt="실행 중인 게임의 성능 오버레이를 2단계로 저장하는 화면"></a></td>
+    <td valign="top"><a href="docs/screenshots/overlay-cpu.png?raw=true"><img src="docs/screenshots/overlay-cpu.png" alt="14개 편집 항목 중 CPU 전력과 온도 표시를 설정하는 화면"></a></td>
+    <td valign="top"><a href="docs/screenshots/overlay-color.png?raw=true"><img src="docs/screenshots/overlay-color.png" alt="SteamOS 3.9.10에서 텍스트 윤곽선 색상과 채도, 명도를 조절하는 화면"></a></td>
+  </tr>
+</table>
 
 <table>
   <tr>
@@ -51,7 +73,7 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
   </tr>
   <tr>
     <td valign="top"><a href="docs/screenshots/lsfg-auto.png?raw=true"><img src="docs/screenshots/lsfg-auto.png" alt="귀무자의 LSFG-VK 자동 적용을 감지해 MAKO와 LSFG 선택을 잠근 화면"></a></td>
-    <td valign="top"><a href="docs/screenshots/compare-options.png?raw=true"><img src="docs/screenshots/compare-options.png" alt="기존 MangoHud와 게임 인자를 유지한 채 FSR과 MAKO를 추가할 때의 변경 내역"></a></td>
+    <td valign="top"><a href="docs/screenshots/compare-options.png?raw=true"><img src="docs/screenshots/compare-options.png" alt="기존 환경 변수와 게임 인자를 유지한 채 FSR과 MAKO를 추가할 때의 변경 내역"></a></td>
     <td valign="top"><a href="docs/screenshots/restore-options.png?raw=true"><img src="docs/screenshots/restore-options.png" alt="현재 시작 옵션과 백업한 원본을 비교하는 복원 확인 창"></a></td>
   </tr>
 </table>
@@ -61,9 +83,9 @@ Steam Deck의 빠른 접근 메뉴에서 **FSR 4.1.2**를 설치하고 게임별
 
 ## 설치와 첫 실행
 
-1. [Decky Loader](https://decky.xyz/)를 설치한 스팀덱에 릴리스의 **`Decky-Proton-FSR-v0.1.0.zip`** 파일을 저장합니다. 압축은 그대로 두세요. GitHub의 `Source code` 파일은 개발용입니다.
+1. [Decky Loader](https://decky.xyz/)를 설치한 스팀덱에 [Decky-Proton-FSR-v0.1.1.zip](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.1/Decky-Proton-FSR-v0.1.1.zip)을 저장합니다. 압축은 그대로 두세요. GitHub의 `Source code` 파일은 개발용입니다.
 2. Decky 설정 → 일반에서 개발자 모드를 켠 뒤 개발자 → **Install Plugin from ZIP File**에서 ZIP을 선택합니다.
-3. 빠른 접근 메뉴 → Decky Proton FSR → **관리**에서 **공용 DLL 설치**를 누릅니다. 조합 탭에서도 설치할 수 있습니다. 이때 인터넷 연결이 필요합니다.
+3. 성능 표시만 사용하려면 **오버레이 → 내장 오버레이 켜기**를 누른 뒤 [표시 단계를 설정](OVERLAY.md)하면 됩니다. FSR 4.1.2도 사용하려면 **관리 → 공용 DLL 설치**를 누르세요. 인터넷 연결이 필요하며, 기존 DLL이 정상으로 표시되면 다시 설치할 필요가 없습니다.
 4. Steam 게임 속성 → 호환에서 [Proton-CachyOS 11.0-20261203 SLR](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261203-slr), [DWProton 11.0-19](https://github.com/dawn-winery/dwproton-mirror/releases/tag/dwproton-11.0-19), [GE-Proton11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19) 등 DLL 경로와 모델 선택을 지원하는 빌드를 선택합니다. 플러그인은 호환 도구를 자동 변경하지 않습니다.
 5. **게임**에서 설치한 게임을 고릅니다. 실행 중인 게임이나 열어 둔 라이브러리 상세 화면을 인식하면 우선 선택합니다. **조합**에서 원하는 항목을 켜고 **게임에 적용**을 누릅니다. 현재 옵션과 바뀔 옵션을 비교한 뒤 승인합니다.
 6. 게임에서 FSR을 켭니다. 시작 옵션은 다음 실행부터 반영됩니다. 검은 신화 오공은 화질에서 FSR4를 고르고 저장한 뒤 재실행해야 합니다. 스텔라 블레이드는 FSR 3으로 표시될 수 있습니다. 버전 표시를 켜고 실제 플레이 화면에서 `FSR4L-i8 Upscale 4.1.2`를 확인하세요.
@@ -129,6 +151,10 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 
 ## 복원과 제거
 
+오버레이만 원래대로 돌리려면 **오버레이 → 내장 오버레이 끄기**를 누릅니다. 시작 옵션과 DLL을 정리하려면 다음 순서로 진행하세요.
+
+**관리 → 이 DLL을 사용한 게임**에는 플러그인에 적용 기록이 남은 현재 계정의 설치 게임만 표시됩니다. 직접 붙여 넣은 명령, 다른 계정, 삭제한 게임의 설정도 따로 확인하세요.
+
 1. 게임을 닫고 **게임 → 백업 있음**에서 적용했던 게임을 고릅니다. **원래 시작 옵션 복원**을 눌러 원본을 확인합니다. 복사 후 수동으로 붙여 넣은 옵션은 Steam 속성에서 직접 되돌립니다.
 2. **관리 → 공용 DLL 삭제**를 누릅니다. 설치한 경로의 파일이 설치 기록과 해시까지 일치할 때만 삭제합니다. 다른 파일, 게임 디렉터리, Proton 설치본과 접두 환경 내 사본은 직접 수정하지 않습니다. 게임별 사본은 Proton이 다음 실행 때 해당 옵션에 따라 관리합니다.
 3. 플러그인까지 제거하려면 마지막으로 Decky 설정에서 Decky Proton FSR을 제거합니다.
@@ -139,12 +165,11 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 
 ```sh
 npm ci
-npm run package
-node scripts/preview.mjs
+npm run verify
 ```
 
 `npm run package`는 빌드와 자동 테스트를 실행하고 `dist/`에 설치 ZIP과 SHA-256 체크섬을 만듭니다. 기본 검사는 모의 다운로드를 사용합니다. 실제 다운로드와 임시 폴더에서의 설치·삭제까지 확인하려면 빌드 후 `python scripts/package_plugin.py --live`를 실행하세요.
 
-마지막 명령은 로컬 Chrome 또는 Chromium을 사용해 모의 Steam 및 Decky 환경에서 화면과 동작을 점검합니다. 필요하면 브라우저 경로를 `CHROME_PATH`로 지정합니다. 게임별 성능, 모든 GPU에서의 모델 실행, 실제 기기에서의 플러그인 로딩은 이 테스트 범위에 포함되지 않습니다.
+`npm run verify`는 패키지를 만든 뒤 로컬 Chrome 또는 Chromium으로 모의 Steam 및 Decky 화면과 동작을 점검합니다. 화면에서 생성한 오버레이 설정을 설치 ZIP에 포함된 백엔드에 전달해 5단계 설정 저장과 복원도 확인합니다. 필요하면 브라우저 경로를 `CHROME_PATH`로 지정합니다. 게임별 성능, 모든 GPU에서의 모델 실행, 실제 기기에서의 플러그인 로딩은 이 테스트 범위에 포함되지 않습니다.
 
 AMD DLL SHA-256 · `c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b03e483e3`

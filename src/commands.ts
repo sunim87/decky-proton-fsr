@@ -136,33 +136,36 @@ export function parts(input: Settings, status: Status) {
   return { flags, wrapper, standalone: [...flags, wrapper, command].filter(Boolean).join(" ") };
 }
 
-type Word = { raw: string; value: string };
+type Word = { raw: string; value: string; expandable: boolean };
 // Parse just enough shell syntax to identify assignments and wrappers. Retain
 // quoted strings and escapes byte for byte. Never evaluate the option string.
 function tokenize(source: string): Word[] {
   const words: Word[] = [];
   let raw = "",
     value = "",
+    expandable = false,
     q = "";
   const fail = () => {
     throw Error("복잡한 셸 명령은 자동으로 변경하지 않습니다. 복사 후 직접 합쳐 주세요.");
   };
   const emit = () => {
-    if (raw) words.push({ raw, value });
+    if (raw) words.push({ raw, value, expandable });
     raw = "";
     value = "";
+    expandable = false;
   };
   for (let i = 0; i < source.length; i++) {
     const c = source[i];
     if (/[\r\n\0]/.test(c)) fail();
-    if (!q && /\s/.test(c)) {
+    if (!q && (c === " " || c === "\t")) {
       emit();
       continue;
     }
     raw += c;
     if (c === "\\" && q !== "'") {
-      if (++i === source.length || /[\n\r]/.test(source[i])) fail();
+      if (++i === source.length || /[\n\r\0]/.test(source[i])) fail();
       raw += source[i];
+      if (q === '"' && !/[$\x60"\\]/.test(source[i])) value += "\\";
       value += source[i];
       continue;
     }
@@ -174,8 +177,17 @@ function tokenize(source: string): Word[] {
       q = c;
       continue;
     }
+    // Normalize the braced HOME spelling for comparisons, never expand it.
+    if (q !== "'" && c === "$" && source.startsWith("{HOME}", i + 1)) {
+      raw += "{HOME}";
+      value += "$HOME";
+      expandable = true;
+      i += "{HOME}".length;
+      continue;
+    }
     if (q !== "'" && (c.charCodeAt(0) === 96 || (c === "$" && /[({]/.test(source[i + 1] || "")))) fail();
     if (!q && /[;&|<>()#]/.test(c)) fail();
+    if ((q !== "'" && c === "$") || (!q && /[*?~]/.test(c))) expandable = true;
     value += c;
   }
   if (q) fail();
@@ -190,6 +202,9 @@ const keyOf = (w: Word) => /^([A-Za-z_]\w*)=/.exec(w.value)?.[1] ?? "";
 // A copied Steam option can point to a different user's home on the previous device.
 const homePrefix = /^\/(?:var\/)?home\/(?!\.{1,2}\/)[^/]+(?=\/)/;
 function rendererOf(value: string, status: Status, replace: boolean) {
+  // A redundant slash or /./ does not change a Linux path. Do not resolve
+  // /../ through a directory that could be a symlink on the user's device.
+  value = value.replace(/\/(?:\.?\/)+/g, "/");
   const home = status.makopath.replace(/\/\.local\/bin\/mako-run$/, "");
   const dirs = [home, "~", "$HOME"];
   const copied = replace && homePrefix.exec(value)?.[0];
@@ -204,6 +219,7 @@ function rendererOf(value: string, status: Status, replace: boolean) {
     if (["/.local/bin/mako-run", "/.local/bin/mako-launch"].some((s) => value === dir + s)) return "mako";
   }
   if (["mako-run", "mako-launch", status.makopath].includes(value)) return "mako";
+  if (value === "lsfg" || value === "lsfg-vk-experimental") return "lsfg";
   return "";
 }
 export interface Plan {
@@ -217,7 +233,23 @@ export function combine(base: string, input: Settings, status: Status): Plan {
   const words = tokenize(base);
   const managed = status.lsfgProfile === true;
   const replaceRenderer = managed || s.renderer !== "keep";
-  const renderer = (value: string) => rendererOf(value, status, replaceRenderer);
+  const checkRenderer = replaceRenderer || (s.fsr && s.mlfg);
+  const renderer = (value: string) => rendererOf(value, status, checkRenderer);
+  const conflictsWithFsr = (key: string) =>
+    s.fsr && (key === "PROTONFIXES_DISABLE_UPSCALERS" || key === "PROTON_USE_OPTISCALER");
+  const conflictsWithMlfg = (key: string) =>
+    s.fsr && s.mlfg && lsKeys.test(key) && !key.startsWith("DISABLE_");
+  // Switching to MAKO must not accidentally re-enable an explicitly disabled LSFG layer.
+  const lsfgOptOut = (key: string, value?: string) =>
+    (key === "ENABLE_LSFG" && value === "0") ||
+    ((key === "DISABLE_LSFG" || key === "DISABLE_LSFGVK") && value === "1");
+  const replacesKey = (key: string, value?: string) =>
+    (s.fsr && (fsrKeys.test(key) || fgKeys.test(key))) ||
+    // Preserve explicit opt-outs such as DISABLE_LSFGVK=1.
+    (managed && key.startsWith("LSFGVK_") && lsKeys.test(key)) ||
+    (s.renderer !== "keep" && (fgKeys.test(key) || lsKeys.test(key)) &&
+      !(s.renderer === "mako" && lsfgOptOut(key, value))) ||
+    (s.renderer === "manual" && s.wsi && key === "ENABLE_GAMESCOPE_WSI");
   const count = base.toLowerCase().split(command).length - 1;
   const at = words.findIndex((t) => t.raw === command);
   if (count > 1 || (count === 1 && at < 0))
@@ -225,15 +257,72 @@ export function combine(base: string, input: Settings, status: Status): Plan {
   if (
     at < 0 &&
     words.length &&
-    (keyOf(words[0]) || renderer(words[0].value) || words.some((t) => /[$*?~]/.test(t.raw)))
+    (keyOf(words[0]) || renderer(words[0].value) || words.some((t) => t.expandable))
   )
     throw Error("기존 명령어에서 %command% 위치를 확인할 수 없습니다. Steam에서 먼저 위치를 지정해 주세요.");
-  const prefix = at < 0 ? [] : words.slice(0, at);
+  const prefix: Word[] = [];
+  for (let i = 0; i < at; i++) {
+    const word = words[i];
+    // Keep all three words together. The value may itself look like ~/.lsfg,
+    // an assignment, or the "env" program. Write only the original spelling.
+    if (word.value === "--setenv" && i + 2 < at && /^[A-Za-z_]\w*$/.test(words[i + 1].value)) {
+      const key = words[++i], arg = words[++i];
+      prefix.push({
+        raw: [word.raw, key.raw, arg.raw].join(" "),
+        value: "--setenv=" + key.value + "=" + arg.value,
+        expandable: arg.expandable,
+      });
+    } else prefix.push(word);
+  }
   const args = at < 0 ? words : words.slice(at + 1);
-  const isEnv = (t?: Word) => !!t && /(^|\/)env$/.test(t.value);
+  // A directory or argv[0] supplied to env may look like a command itself.
+  const envOperands = new Set<Word>();
+  const envSwitches = new Set<Word>();
+  const executable = (t: Word) => !envOperands.has(t) && !keyOf(t) && !t.value.startsWith("-");
+  const isEnv = (t?: Word) => !!t && executable(t) && /(^|\/)env$/.test(t.value);
+  // Options such as gamescope -S belong to the nested command, not to env.
+  const unsafeEnv = ["--ignore-environment", "--unset", "--split-string"];
+  for (const [i, word] of prefix.entries()) {
+    if (!isEnv(word)) continue;
+    for (let j = i + 1; j < prefix.length; j++) {
+      const option = prefix[j].value;
+      if (!option.startsWith("-")) break;
+      // GNU env accepts abbreviated long options and treats a lone '-' as
+      // an environment reset even immediately after its '--' delimiter.
+      const name = option.split("=", 1)[0];
+      const reset = option === "-" || (option === "--" && prefix[j + 1]?.value === "-");
+      if (reset || /^-v*[iuS]/.test(option) || (name.length > 2 && unsafeEnv.some(flag => flag.startsWith(name))))
+        throw Error("기존 env 옵션을 자동으로 바꿀 수 없습니다.");
+      if (option === "--") break;
+      if (/^(?:-v*[Ca]|--chdir|--argv0)$/.test(option) && j + 1 < prefix.length)
+        envOperands.add(prefix[++j]);
+      else if (/^(?:-v+|--debug|-v*[Ca].+)$/.test(option)) envSwitches.add(prefix[j]);
+    }
+  }
+  const followsOption = (i: number) => {
+    const prev = prefix[i - 1]?.value;
+    if (!prev?.startsWith("-") || prev === "--" || /^--[^=]+=/.test(prev)) return false;
+    // A wrapper inserted after an unambiguous switch must still be replaceable.
+    // Keep rejecting possible path arguments of unknown tools.
+    if (prev === "--dlsym" && /^(?:.*\/)?mangohud$/.test(prefix[i - 2]?.value)) return false;
+    if (envOperands.has(prefix[i - 1]) || envSwitches.has(prefix[i - 1])) return false;
+    if (/^(?:-[fbe]+|--(?:fullscreen|borderless|hdr-enabled|mangoapp|adaptive-sync|expose-wayland|force-grab-cursor|immediate-flips))$/.test(prev)) {
+      for (let j = i - 2; j >= 0; j--) {
+        const token = prefix[j].value;
+        if (executable(prefix[j]) && /^(?:.*\/)?gamescope$/.test(token)) return false;
+        if (j > 0 && /^(?:-S|-F|--scaler|--filter|--backend|--env)$/.test(prefix[j - 1].value)) {
+          j--;
+          continue;
+        }
+        if (token === "--" || !/^(?:-|[0-9]+(?:\.[0-9]+)?$)/.test(token)) break;
+      }
+    }
+    return true;
+  };
   const tailEnv = (list: Word[]) => {
     let index = list.length - 1;
     while (index >= 0 && keyOf(list[index])) index--;
+    if (list[index]?.value === "--" && isEnv(list[index - 1])) index--;
     return isEnv(list[index]) ? index : list.length;
   };
   // Old options may already end with both launchers. Only collapse a contiguous
@@ -243,47 +332,47 @@ export function combine(base: string, input: Settings, status: Status): Plan {
   const removed = new Set<string>();
   const kept: Word[] = [];
   for (const [i, w] of prefix.entries()) {
+    if (envOperands.has(w)) {
+      kept.push(w);
+      continue;
+    }
     const k = keyOf(w);
+    const prev = prefix[i - 1]?.value;
+    // A wrapper can set the same key after Steam expands our prefix. Don't
+    // silently remove its argument or assume the generated value will win.
+    const option = /^(?:--(?:env|setenv)=|-e=?)([A-Za-z_]\w*)=(.*)$/.exec(w.value);
+    const embedded = option?.[1] ?? (prev === "--setenv" && !k ? w.value : undefined);
+    if (
+      embedded &&
+      (replacesKey(embedded, option?.[2]) ||
+        (option?.[2] !== "0" && (conflictsWithFsr(embedded) || conflictsWithMlfg(embedded))))
+    )
+      throw Error("래퍼가 설정한 " + embedded + " 옵션이 있습니다. 직접 확인해 주세요.");
     // Proton treats strings such as "false" and "off" as true.
-    const enabled = k && w.value.slice(k.length + 1) !== "0";
-    if (s.fsr && enabled && (k === "PROTONFIXES_DISABLE_UPSCALERS" || k === "PROTON_USE_OPTISCALER"))
+    const value = k ? w.value.slice(k.length + 1) : undefined;
+    const enabled = k && value !== "0";
+    if (enabled && conflictsWithFsr(k))
       throw Error(k + " 설정과 FSR 업그레이드가 충돌합니다. Steam에서 먼저 확인해 주세요.");
     const r = renderer(w.value);
     if (r && replaceRenderer) {
-      const prev = prefix[i - 1]?.value;
-      if (
-        i < wrapperStart ||
-        ["-u", "-e", "--env"].includes(prev) ||
-        (homePrefix.test(w.value) && prev?.startsWith("-") && prev !== "--")
-      )
+      if (i < wrapperStart || followsOption(i))
         throw Error("기존 래퍼에 추가 인수가 있어 자동 교체가 어렵습니다.");
       removed.add(r === "mako" ? "MAKO" : "LSFG");
       continue;
     }
-    if (
-      (s.fsr && (fsrKeys.test(k) || fgKeys.test(k))) ||
-      // Preserve explicit opt-outs such as DISABLE_LSFGVK=1.
-      (managed && k.startsWith("LSFGVK_") && lsKeys.test(k)) ||
-      (s.renderer !== "keep" && (fgKeys.test(k) || lsKeys.test(k))) ||
-      (s.renderer === "manual" && s.wsi && k === "ENABLE_GAMESCOPE_WSI")
-    ) {
-      if (["-e", "--env", "--setenv"].includes(prefix[i - 1]?.value))
+    if (replacesKey(k, value)) {
+      if (followsOption(i))
         throw Error("래퍼가 설정한 " + k + " 옵션이 있습니다. 직접 확인해 주세요.");
       removed.add(k);
       continue;
     }
-    if (s.fsr && s.mlfg && (r || (enabled && lsKeys.test(k))))
+    if ((s.fsr && s.mlfg && r) || (enabled && conflictsWithMlfg(k)))
       throw Error("기존 MAKO 또는 LSFG 옵션과 MLFG가 겹칩니다. MLFG를 꺼 주세요.");
     kept.push(w);
   }
   // Avoid injecting a command between env and its options, or into a nested shell.
-  if (kept.some((w) => /^(?:.*\/)?(?:sh|bash|fish|zsh|dash|flatpak|lutris|heroic|eval|exec)$/.test(w.value)))
+  if (kept.some((w) => executable(w) && /^(?:.*\/)?(?:sh|bash|fish|zsh|dash|flatpak|lutris|heroic|eval|exec)$/.test(w.value)))
     throw Error("별도 런처나 셸을 사용하는 게임은 복사 후 런처에서 직접 설정해 주세요.");
-  if (
-    prefix.some((w) => /(^|\/)env$/.test(w.value)) &&
-    prefix.some((w) => /^(?:-|-[iu].*|--ignore-environment|--unset(?:=.*)?)$/.test(w.value))
-  )
-    throw Error("기존 env 옵션을 자동으로 바꿀 수 없습니다.");
   const insert = s.renderer === "mako" ? tailEnv(kept) : kept.length;
   const wrappers = kept.map((w) => w.raw);
   if (wrapper) wrappers.splice(insert, 0, wrapper);

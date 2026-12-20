@@ -1,3 +1,10 @@
+import { gamepadSliderClasses } from "@decky/ui";
+
+// Steam ships both semantic and generated track classes, depending on the client.
+const track = gamepadSliderClasses?.SliderTrack?.split(/\s+/).find(Boolean);
+const colorTrack = ':is(.SliderTrack,[class*="gamepadslider_SliderTrack_"]' +
+  (track ? ',[class~="' + CSS.escape(track) + '"]' : '') + ')';
+
 export const css = `
 .dfsr{color:#f1f6fc;font:normal 14px/1.4 "Motiva Sans","Malgun Gothic",sans-serif;letter-spacing:-.12px;text-align:left;padding:0 10px 22px;--mint:#61e4d5;--dim:#a4b9c9;--border:#ffffff15;--base:#101d29;--blue:#7fd9f7}
 .dfsr *{box-sizing:border-box}
@@ -55,4 +62,36 @@ export const css = `
 .dfsr .warntext{color:#ffcf8d}
 .dfsr .b.mini{width:auto;min-height:30px;padding:0 8px!important;flex:none;font-size:12px!important}
 .dfsr .hiddenFocus{scroll-margin-block:50px}
+.dfsr .b.line.hudOption{height:auto!important;padding:8px 4px!important;min-height:40px;overflow-wrap:anywhere}
+.dfsr .b.hudExpand{min-height:30px;font-size:12px!important;background:#203746!important;color:var(--blue)!important}
+.dfsr .hudOption .detail{margin-top:3px;white-space:normal}
+.dfsr .hudLevels{margin:0}
+.dfsr .hudLevels + .line .detail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dfsr .hudLabel{font-size:12px;color:var(--dim);font-weight:600;margin:2px 0 7px;font-variant-numeric:tabular-nums}
+.dfsr .hudPager{scroll-margin-block:28px}
+.dfsr .b.hudKey{width:42px;flex:none;min-height:31px;border-radius:11px 11px 5px 5px!important;border-bottom:3px solid #496479!important}
+.dfsr .b.hudTitle{flex:1;font-size:15px!important}
+.dfsr .b.hudTitle:disabled{opacity:1}
+.dfsr .hudTrack{display:flex;gap:3px;margin:9px 1px 1px}
+.dfsr .hudTrack i{height:3px;flex:1;background:#304757;border-radius:4px}
+.dfsr .hudTrack .current{background:var(--mint)}
+.dfsr .hudGrid{gap:5px}
+.dfsr .hudGrid .b{min-height:33px}
+.dfsr .hudFields{border-top:1px solid var(--border);padding-top:4px;min-width:0}
+/* Steam reserves 270px on a parent of each slider, even in a narrower card. */
+.dfsr .hudFields div:has([role="slider"]){min-width:0!important}
+.dfsr .hudColor{margin:8px 0 3px;min-width:0}
+.dfsr .hudColorPreview{display:flex;align-items:center;gap:7px;background:#0a1621;border:1px solid var(--border);border-radius:7px;padding:7px 8px}
+.dfsr .hudSwatch{display:block;flex:none;width:20px;height:20px;border-radius:5px;border:1px solid #d6e9f4;box-shadow:inset 0 0 0 1px #121c2680}
+.dfsr .hudHex{color:#f1f6fc;font:600 13px/1.3 "Cascadia Code",monospace;letter-spacing:.1px}
+.dfsr .hudColorHint{margin-left:auto;color:var(--dim);font-size:11px;line-height:1.35;word-break:keep-all}
+.dfsr .hudColorLabel{display:flex;flex:1;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:500;line-height:18px}
+.dfsr .hudColorLabel>span{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.dfsr .hudColor [data-hud-channel="hue"]{--hud-ramp:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}
+.dfsr .hudColor [data-hud-channel="saturation"]{--hud-ramp:linear-gradient(to right,hsl(var(--hud-hue),0%,var(--hud-guide)),hsl(var(--hud-hue),100%,var(--hud-guide)))}
+.dfsr .hudColor [data-hud-channel="lightness"]{--hud-ramp:linear-gradient(to right,#000,hsl(var(--hud-hue),var(--hud-sat),50%),#fff)}
+.dfsr .hudColor [data-hud-channel] ${colorTrack}{
+  background:var(--hud-ramp)!important;--left-track-color:transparent!important;--colored-toggles-main-color:transparent!important;
+  box-shadow:0 0 0 1px #b6cee485; border-radius:5px
+}
 `;
