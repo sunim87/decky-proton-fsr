@@ -7,7 +7,7 @@ Steam Deck 게임 모드에서 **FSR 4.1.2와 프레임 생성, OptiScaler, 이�
 | 원하는 작업 | 시작 위치 |
 | --- | --- |
 | FSR 모델 선택, MAKO·LSFG-VK 설정 | [조합](#combo) |
-| OptiScaler 설치, 젠레스 존 제로 DX12 실행 | [옵티](#opti) |
+| OptiScaler 설치 | [옵티](#opti) |
 | 최적화 모드 다운로드 및 설치 | [이클립스](#eclipse) |
 | FPS·전력·온도 표시와 게임별 단계 저장 | [오버레이](#overlay) |
 | 공용 DLL 설치, 게임별 적용 내역 확인 및 복구 | [오른쪽 위 톱니바퀴](#manage) |
@@ -116,14 +116,6 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 5. 게임을 실행하고 호환성 안내에 맞는 업스케일러를 켭니다. 실제 플레이 화면에서 기본 단축키 **Insert**로 OptiScaler를 열어 입력 방식, 활성 모델과 해상도를 확인하세요.
 
 > 온라인 게임은 모드나 외부 DLL 사용에 따른 계정 제재 위험이 있습니다. 설치 전에 게임 운영 정책과 호환성 안내를 확인하세요.
-
-### 젠레스 존 제로 · Steam판
-
-먼저 HoYoPlay에서 게임 본체 설치와 업데이트를 완료하세요. 자동 설치는 `games/ZenlessZoneZero Game/ZenlessZoneZero.exe`를 확인한 뒤 본체 폴더에 `d3d12.dll`을 설치합니다.
-
-**Steam 시작 옵션 설정**을 켜면 런처를 건너뛰고 게임 본체에 `-use-d3d12`를 전달합니다. DXVK 설정은 환경 변수로 전달하므로 기존 `dxvk.conf` 파일을 수정할 필요가 없습니다.
-
-게임 안에서 **FSR**을 켠 뒤 필드에서 **Insert**를 누르세요. Steam Deck에서 확인한 조합은 `Input: FFX-DX12`, `FSR 4.1.2`, `Active: INT8 Lite`입니다. 메뉴만 열리고 입력이나 활성 모델이 나타나지 않으면 실제 플레이에 진입했는지 확인하세요. 게임 업데이트가 필요하면 런처를 다시 이용하세요.
 
 <a id="eclipse"></a>
 ## 이클립스 · 최적화 모드
