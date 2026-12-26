@@ -1,12 +1,12 @@
 {
   "name": "decky-proton-fsr",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Steam Deck에서 FSR 4.1.2 DLL과 게임별 시작 옵션을 관리합니다.",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && rollup -c",
-    "test": "node scripts/test.mjs && python -m unittest discover -s tests",
+    "test": "node scripts/test.mjs && python -m unittest discover -s tests && python -m unittest discover -s eclipse_mod/tests",
     "preview": "node scripts/preview.mjs",
     "verify": "npm run package && npm run preview && python scripts/verify_overlay.py",
     "format": "prettier --write --print-width 110 src tests/*.ts tests/*.tsx scripts/*.mjs",

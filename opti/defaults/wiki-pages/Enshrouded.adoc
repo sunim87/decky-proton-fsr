@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`winmm.dll`, `dbghelp.dll`, `version.dll`
+
+|**OS**
+|W11 24H2, Linux
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS (Intel only), +++<s>FSR3</s>+++
+
+|**FG Inputs**
+|None
+
+|**Known Issues**
+a|
+* FSR3.1 output shimmers a lot due to not supporting Velocity Texture Format.
+* FSR3 inputs don't work.
+* On Linux you may need to use https://github.com/aron-w/optiscaler-nvlowlatencyvk-proxy[nvlowlatencyvk-proxy] to load OptiScaler.dll 
+
+|**Notes**
+a|
+* Vulkan only game
+* If winmm.dll isn't working, try with `dbghelp.dll` or `version.dll`
+
+|**Reported By**
+| Velo, Willow, Lucen
+|=== 

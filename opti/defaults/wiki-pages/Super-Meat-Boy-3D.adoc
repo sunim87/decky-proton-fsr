@@ -1,0 +1,43 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS - _check below_
+
+|**FG Inputs**
+a| 
+* DLSSG via SL
+* Nukems
+
+|**Known Issues**
+a|
+* -
+
+|**Notes**
+a|
+* DLSS and DLSS-FG are hidden by default, but they can be force activated through **Engine.ini**
+** *Anti-Aliasing Method* should be set to *TSR* in game settings
+** Add below commands to *Engine.ini* in `%localappdata%\SMB\Saved\Config\Windows` - if missing, then *create Engine.ini* and make it *read-only*
+
+```ini
+[SystemSettings]
+r.ngx.dlss.enable=1
+r.Streamline.InitializePlugin=1
+r.Streamline.DLSSG.Enable=1
+t.Streamline.Reflex.Enable=1
+```
+
+|**Reported By**
+|TheRazerMD
+|=== 

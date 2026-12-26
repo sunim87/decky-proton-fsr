@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR3.1 (check below)
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Requires `EnableFsr3Inputs=false` in **OptiScaler.ini**, otherwise crashes when switching to FSR inputs
+* FSR 3.1 inputs additionally require https://github.com/optiscaler/OptiScaler/wiki/Unreal-Engine-Tweaks#when-using-fsr31-inputs-game-is-crashing[this 3.1 inputs crashing fix], otherwise they won't work with Opti  
+
+|**Notes**
+a|
+* Recommended to use XeSS inputs if you want to avoid spoofing, or expose DLSS inputs without spoofing with OptiPatcher
+
+|**Reported By**
+|TheRazerMD
+|=== 

@@ -1,0 +1,45 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|-
+
+|**Upscaler Inputs**
+|DLSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* Nukems
+* DLSSG via SL -> FSR-FG or XeFG
+
+|**Known Issues**
+a|
+* Using `Output Scaling` (with DLSS) might cause graphical corruption after cutscenes
+* Spoofing to Nvidia may cause increased stutters or even crashes - use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS without spoofing
+* Game seems to *feed low health screen effects into the FG HUDless* and effectively stop interpolation
+** Using this mod should help - https://www.nexusmods.com/finalfantasy7rebirth/mods/224[Remove Low Health Screen Effect]
+
+|**Notes**
+a|
+* *Game update 1.004 added Streamline and DLSS FG which finally solved the HUD coping - use DLSSG SL or Nukems for proper FG*
+* Game update also broke UE reporting which causes *Xmas artifacts/dark glitches* - requires setting `ColorResourceBarrier=4` in OptiScaler.ini
+
+---
+
+* +++<s>OptiFG (Upscaler) -> XeFG should work more or less well if you want FG (XeFG interpolates HUD, but won't be perfect)</s>+++ - *now irrelevant*
+* GPUs without DirectX 12 Ultimate support should set `D3DFeatureLevel=true` in `OptiScaler.ini` - **only works for GTX 1600 series**, GTX 1000 series are not supported at all
+
+|**Reported By**
+|mbvtouched, TheRazerMD
+|=== 

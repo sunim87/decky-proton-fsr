@@ -1,0 +1,32 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9-final
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11
+
+|**GPU**
+|RX 6750XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+* Switching to FSR4 INT8 (not sure about standard FP8) causes a crash - seems to be related to Fakenvapi somehow?
+** Deleting `fakenvapi.dll` seems to solve the crash
+
+|**Notes**
+a|
+* -
+
+|**Reported By**
+|mobot
+|=== 

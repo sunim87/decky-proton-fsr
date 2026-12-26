@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 6950 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|OptiFG, Nukem's DLSSG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* Nukem's DLSSG has HUD ghosting as game doesn't provide the necessary resources. Recommended to use OptiFG and enable HUDFix instead.
+
+|**Notes**
+|-
+
+|**Reported By**
+|TheRazerMD
+|=== 

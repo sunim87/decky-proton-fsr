@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 6950 XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* Upscale ratio override 1.0 disables the upscaler - use 1.01 instead
+* *https://github.com/optiscaler/fakenvapi[Fakenvapi]*'s Anti-Lag 2 injection is hit or miss. Forcing LatencyFlex might be better.
+
+|**Notes**
+a|
+* FSR2 inputs are disabled due to instant crashes. Use DLSS or XeSS.
+* Spoofing is off by default as it disables raytracing, but all inputs can still be used without it.
+
+|**Reported By**
+|TheRazerMD, Bayu
+|=== 

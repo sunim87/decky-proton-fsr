@@ -1,0 +1,67 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5-pre3
+
+|**Filename**
+|`version.dll`, `winhttp.dll`, `winmm.dll`, `d3d12.dll` (read notes)
+
+|**OS**
+|W11 25H2, CachyOS
+
+|**GPU**
+|RX 9070 XT, RTX 3090, Intel Arc 140V
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+|DLSSG via Streamline, FSR 3.1 FG
+
+|**Known Issues**
+a|
+
+*STEAM version*
+
+* *_Correct folder_* - `steamapps\common\Neverness to Everness\Client\WindowsNoEditor\HT\Binaries\Win64`
+* Useable filenames - `version.dll`, `winmm.dll`, `winhttp.dll`
+** _Also works for unsigned builds_
+
+---
+
+* OptiFG results in a *white screen*.
+
+---
+
+* **FSR3.1 inputs crash by default. Fix it by removing all text from `%LOCALAPPDATA%\HT\Saved_Global\Config\Windows\Engine.ini`, pasting the following lines and making it read-only:**
+```ini
+[SystemSettings]
+r.FidelityFX.FSR3.UseNativeDX12=1
+r.FidelityFX.FSR3.UseRHI=0
+```
+
+---
+
+
+* Intel ARC Mobile GPUs cannot spoof in DX12, so they must either use DX12 with FSR3.1 inputs (set `Dxgi=false` in `OptiScaler.ini`) or use DX11 with DLSS inputs (set `Dxgi=auto`).
+
+---
+
+* **To install on Linux:**
+1. Use https://dawn.wine/dawn-winery/dwproton[dwproton].
+2. Install OptiScaler as `d3d12.dll` (or `version.dll`)
+3. (optional if using `version.dll` or don't want to spoof) Create a `dxvk.conf` file in the game folder with https://github.com/optiscaler/OptiScaler/raw/refs/heads/master/dxvk.conf[these options].
+
+|**Notes**
+a|
+* _Forced arbitrary limitations everywhere_
+* `d3d12.dll` doesn't enable spoofing using OptiScaler.
+* Reflex is unlocked without spoofing by setting `UseNtDllHooks=false`.
+* To enable RT/PT on non-supported cards, set `Dxgi=true` and if your card has less than 12 GB of VRAM, also set `DxgiVRAM=12`.
+** Spoofing can be disabled after enabling RT/PT by setting `Dxgi=false`.
+* FSR3.1 is still used after selecting FSR3 in-game.
+* The game’s `Engine.ini` file is encrypted, but you don’t need to decrypt it.
+
+|**Reported By**
+|biri, Powder, Asty, azunyan, onehoon, Um, Snow, ID9442
+|=== 

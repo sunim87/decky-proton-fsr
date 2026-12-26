@@ -1,0 +1,79 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`winmm.dll`, `dxgi.dll`, `OptiScaler.asi`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 6950XT, 9070XT, RTX 5070 Ti
+
+|**Upscaler Inputs**
+|FSR3.1, XeSS, DLSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* Nukems
+* Native FSR3.1 FG - replace upscaler with DLSS/XeSS if needed
+
+|**Known Issues**
+a|
+* If *stuttering* with *Nukems FG enabled*, then set *Reflex - Force Disabled* in Opti Overlay
+** On AMD, AL2 tries injecting into FG unsuccessfully, hence causing the stutters
+
+---
+
+* RTSS overlay might conflict with Optiscaler - when RTSS active, Opti overlay is invisible, when you hide RTSS, Opti overlay works fine
+* While FSR FG is turned ON, RTSS overlay causes crashes - https://forums.guru3d.com/threads/doom-the-dark-ages-and-overlay-compatibility.456384/[workaround]
+* While FSR FG is turned ON, OptiScaler overlay causes crashes - set `OverlayMenu=false` or use Nukems instead.
+
+|**Notes**
+|-
+
+|**Reported By**
+|TheRazerMD, san9
+|=== 
+
+---
+---
+---
+
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|`v0.7.0-pre715`
+
+|**Filename**
+|`OptiScaler.asi`
+
+|**OS**
+|`Windows 11 24H2`
+
+|**GPU**
+|`Nvidia`
+
+|**Upscaler Inputs**
+|`DLSS`
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+|Menu will be invisible when opened. DLSS disabled in menu when using OptiScaler, but still works when selecting FSR/XeSS in-game (confirmed with overlay). DLSSG to FSR3 works separately when not using OptiScaler.
+
+|**Notes**
+|Using ASI method because of https://www.nexusmods.com/indianajonesandthegreatcircle/mods/56[GreatCircleFix], which uses ASI loader. UWP version used.
+
+|**Reported By**
+|Youqi
+|=== 

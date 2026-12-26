@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`, `version.dll`, `dbghelp.dll`, `winmm.dll`
+
+|**OS**
+|Windows 11 24H2
+
+|**GPU**
+|AMD Radeon 6950XT, 9070XT
+
+|**Upscaler Inputs**
+|DLSS, +++<s>FSR2</s>+++
+
+|**FG-Settings**
+a|
+* FSR FG via Nukems
+* DLSSG via Streamline input, FSR FG or XeFG output
+
+|**Known Issues**
+a|
+* Overlay may not work consistently in fullscreen mode - use fullscreen windowed for best compatibility.
+* Mouse in overlay could be locked, either go to the game menu or use keyboard to navigate through OptiScaler overlay.
+* Subtitles and other text in cutscenes may appear blurry when using Nukem mod.  
+
+|**Notes**
+a|
+* For *EA Launcher* version, try using Opti as `winmm.dll`
+* Spoofing causes ~15% performance overhead, recommended to use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS inputs without spoofing
+* Linux requires `dxvk.conf` spoofing for whatever reason - https://github.com/optiscaler/OptiScaler/blob/master/Spoofing.md#linux[link]
+
+
+|**Reported By**
+|TheRazerMD, san9
+|=== 

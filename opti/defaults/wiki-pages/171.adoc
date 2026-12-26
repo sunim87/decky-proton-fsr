@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.7.7-pre12
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|-
+
+|**GPU**
+|AMD/Intel
+
+|**Upscaler Inputs**
+|DLSS, FSR3 (check below)
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Settings**
+|-
+
+|**Known Issues**
+|-
+
+|**Notes**
+a|
+* FSR3 inputs are disabled by default due to startup crashes. Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.
+** To still use FSR3 inputs:
+1. In the game's Engine.ini file (create it if it doesn't exist), add https://github.com/optiscaler/OptiScaler/wiki/Unreal-Engine-Tweaks#when-using-fsr31-inputs-and-the-game-is-crashing[these commands], and make it read-only.
+2. In OptiScaler.ini, Set `EnableFsr3Inputs=true`.
+
+|**Reported By**
+|-
+|=== 

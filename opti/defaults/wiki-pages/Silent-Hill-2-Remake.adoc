@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11 24H2
+
+|**GPU**
+|AMD Radeon 6950XT, 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG-Settings**
+a|
+* DLSSG via SL
+* Nukems
+
+|**Known Issues**
+a|
+* FSR3.1 inputs may crash on new game and work afterwards
+** Recommended to use DLSS or XeSS inputs
+
+|**Notes**
+|-
+
+|**Reported By**
+|TheRazerMD
+|=== 

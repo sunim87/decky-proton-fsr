@@ -1,0 +1,32 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via SL
+
+|**Known Issues**
+a|
+* Vsync needs to be disabled in game settings before enabling FG, otherwise the game says Vsync OFF, but that's a visual bug
+
+|**Notes**
+a|
+* Forced tonemapper sharpening
+* Cutscenes may be bugged with FG enabled - game issue
+
+|**Reported By**
+|TheRazerMD, Boss
+|=== 

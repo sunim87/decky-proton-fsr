@@ -1,0 +1,49 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11
+
+|**GPU**
+|9070XT, 5070Ti
+
+|**Upscaler Inputs**
+|DLSS, XeSS, +++<s>FSR2</s>+++
+
+|**FG-Settings**
+a|
+* Remastered version updated to Streamline 2, so DLSSG via SL and via Nvngx should work fine, no longer limited to OptiFG or Nukems
+* DLSSG via SL
+* DLSSG via Nvngx
+
+|**Known Issues**
+a|
+* DLSS Upscaler Inputs might cause flickering, switch to XeSS in the game options
+* If you can't see DLSS/DLSS-FG, then first verify that Anti-Lag 2/FSR Latency Reduction 2.0 was disabled
+
+|**Notes**
+a|
+* Run in DirectX 12 mode.
+* Install OptiScaler in the folder `The Witcher 3\bin\x64_dx12`.
+
+|**Reported By**
+|san9, TheRazerMD
+|=== 
+
+---
+---
+---
+
+### For the old non-Remastered edition
+
+* *OptiFG -> XeFG/FSR4-FG* + *HUDfix* active with limit 1 + *Resource Blocking* enabled (under Advanced OptiFG settings)
+** OptiFG also requires default Gamma/Brightness
+*** _With XeSS 3 FG, HUDfix isn't even needed anymore_
+* *FSR FG via Nukems*
+* If you're trying to use OptiFG for XeFG, it requires using *default Gamma/Brightness*
+** This means HUDfix probably won't work for HDR users

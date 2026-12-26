@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* If game is crashing during startup, try disabling the *Epic Games Store overlay* by:
+  ** Setting `DisableOverlays=true` at `OptiScaler.ini`
++
+or
+  ** Renaming these two files located at `C:\Program Files (x86)\Epic Games\Launcher\Portal\Extras\Overlay` to any other name: +
+`EOSOverlayRenderer-Win64-Shipping.exe` +
+`EOSOverlayRenderer-Win32-Shipping.exe` +
+* To reduce *ghosting*, you need to disable *lens distortion* in the game's configuration file located at `%LOCALAPPDATA%\Remedy\AlanWake2\renderer.ini` by setting the following `"m_bLensDistortion": false,`
+
+|**Notes**
+a|
+* FSR2 cannot be hooked, DLSS inputs are required.
+
+|**Reported By**
+|TheRazerMD
+|=== 

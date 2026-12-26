@@ -1,0 +1,69 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|_Check below for methods_
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS with Luma Framework
+
+|**FG-Settings**
+|N/A
+
+|**Known Issues**
+a|
+* *_Always check https://github.com/Filoppi/Luma-Framework/wiki[Luma] page if anything special is needed!_*
+* Might have to set *Vsync OFF* under Vsync Settings in Opti Overlay if there's a Vsync(-like) FPS cap 
+** _Seems to be caused by Reshade/Luma_
+* If crashing or seeing the non-DX11 device error, *Linux* users and *Win 10 + FSR4* users might require setting `DontCreateD3D12DeviceForLuma=true` in *OptiScaler.ini*
+
+|**Notes**
+a|
+
+* **REQUIREMENT per mod page!!!** 
+** In-game options - *SMAA T2X* and *MSAA OFF*
+
+---
+
+* *Open Luma/Reshade overlay* with `Home` and set `Upscaler/Super Resolution` to *DLSS*
+
+---
+
+* *HOW TO GET OPTISCALER WORKING WITH LUMA*  
+* Download **Watch_Dogs 2 Luma mod** - https://github.com/Filoppi/Luma-Framework/releases[Github link] - look for `Luma-Watch_Dogs_2.zip` under Assets 
+* Extract *Watch_Dogs 2 Luma mod* and *OptiScaler files* to the game exe folder
+
+---
+
+* *METHOD 1*
+** Rename *Luma's* `dxgi.dll` to `*d3d11.dll*`
+** Either install *OptiScaler* as `*dxgi.dll*` or manually rename `OptiScaler.dll` to `*dxgi.dll*`
+
+* *Another option* - Keep Luma as `dxgi.dll`, use Opti as `version.dll`
+
+---
+---
+---
+
+This one seems to have issues with the mod atm
+
+* *METHOD 2 - loading Luma (ReShade) through OptiScaler*
+* **_Most reliable approach for Luma UE_**
+* _Useful if other methods crash on e.g. non-Steam versions, or try using Win 10 + FSR4 + AgilitySDK Update_
+** Rename *Luma UE's* `dxgi.dll` to `*ReShade64.dll*`
+** Either install *OptiScaler* as `*dxgi.dll*` or manually rename `OptiScaler.dll` to `*dxgi.dll*`
+** In `OptiScaler.ini`, set `*LoadReshade=true*`
+** _https://github.com/user-attachments/assets/7a9e1173-b769-4b99-9a36-787f8024a4d2[Folder structure] example_
+
+|**Reported By**
+|TheRazerMD, Bayu
+|=== 
+

@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR 3, XeSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* FSR 3.0 inputs crash - if you want to use them, then requires https://github.com/optiscaler/OptiScaler/wiki/Unreal-Engine-Tweaks#when-using-fsr3-inputs-game-is-crashing[FSR 3.0 inputs crashing fix], otherwise crash when selecting
+
+|**Notes**
+a|
+
+
+|**Reported By**
+|TheRazerMD
+|=== 

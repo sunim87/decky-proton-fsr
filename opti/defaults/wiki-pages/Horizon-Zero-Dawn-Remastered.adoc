@@ -1,0 +1,40 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `version.dll`, `winmm.dll`
+
+|**OS**
+|Windows 11
+
+|**GPU**
+|AMD
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**Settings**
+a|
+* `Dxgi = false` for Intel/AMD as Spoofing is unnecessary. 
+** DLSS-FG is unlocked without Dxgi spoofing.
+** DLSS is locked without spoofing, but FSR/XeSS upscaling inputs work just fine, use them instead.
+
+|**FG-Settings**
+a|
+* DLSSG via SL source -> XeFG/FSR-FG output
+* Game has native FSR 3.1 FG too
+
+|**Known Issues**
+a|
+
+|**Notes**
+a|
+* _Below commands might be useful for other Nixxes games too_
+* *Reflex* can be unlocked with the following launch commands
+** `-unlockReflexOptions` or `-unlockreflexoptions`
+
+|**Reported By**
+|san9, TheRazerMD
+|=== 

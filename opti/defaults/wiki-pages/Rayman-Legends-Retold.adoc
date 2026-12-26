@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|Opti v10 Nightly 1204
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, +++<s>FSR3</s>+++
+
+|**FG Inputs**
+|DLSSG via SL
+
+|**Known Issues**
+a|
+* Custom FSR3 inputs are not supported and will crash
+** Requires setting `EnableFsr2Inputs=false` and `EnableFsr3Inputs=false` in **OptiScaler.ini**
+*** **_Autoapplied since Opti v10 Nightly 1205_**
+
+|**Notes**
+a|
+* DLSS and DLSS-FG are available without spoofing
+** Set `Dxgi=false` in OptiScaler.ini
+*** **_Autoapplied since Opti v10 Nightly 1205_**
+* Game is locked to 60 fps, with FG to 120 fps
+
+|**Reported By**
+|FakeMichau, TheRazerMD
+|=== 

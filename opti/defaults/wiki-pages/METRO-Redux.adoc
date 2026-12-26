@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`d3d12.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+* Requires using OptiScaler as `d3d12.dll`, otherwise crash on boot
+* Upscaler time is broken due to the game using an internal DX12 interop
+** Also affects OptiFG
+* Opti 0.9 requires `ManualInputPolling=true` in OptiScaler.ini to show Opti overlay
+** _Autoapplied in **Opti 0.9.5+**_
+
+|**Notes**
+a|
+* Spoofing not required to access DLSS inputs - set `Dxgi=false` in OptiScaler.ini
+** _Autoapplied in **Opti 0.9.5+**_
+* If the upscaler isn't active (Metro 2033 Redux), requires retoggling upscaler in game settings
+** _Seems to be a game bug, Last Light Redux works fine from testing_
+
+|**Reported By**
+|TheRazerMD
+|=== 

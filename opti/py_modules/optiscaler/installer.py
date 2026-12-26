@@ -1,0 +1,1984 @@
+"""Install, detect and remove OptiScaler inside a game directory.
+
+Mirrors what the official setup_linux.sh does — copy the release next to the
+game executable and rename OptiScaler.dll to a proxy filename the game already
+loads — but records a manifest and stashes every displaced file in a visible
+backup folder, so an uninstall can put the game back exactly as it was.
+"""
+
+import hashlib
+import json
+from contextlib import contextmanager
+import os
+import shutil
+import time
+import tempfile
+import stat
+from functools import lru_cache
+from pathlib import Path
+
+from . import fsr4build, live, schema, sdk_runtime, ref_menu
+from .inifile import IniConflict, IniFile
+from .payload import sha256
+from .constants import (
+    OPTIPATCHER_NAME,
+    OPTIPATCHER_SHA256,
+    BACKUP_DIR,
+    FFX_UPSCALER_DLL,
+    FSR4_MIN_SDK_VERSION,
+    DEFAULT_PROXY,
+    FSR4_SOURCE_HINTS,
+    FSR4_SUPPORT_FILES,
+    INI_NAME,
+    LAUNCH_RECORD_NAME,
+    LOG_NAME,
+    MANIFEST_NAME,
+    OPTISCALER_VERSION,
+    PAYLOAD_DIRS,
+    PAYLOAD_FILES,
+    PROXY_FILENAMES,
+    REFRAMEWORK_DLL,
+    REFRAMEWORK_NIGHTLY_DLL_SHA256,
+    REFRAMEWORK_NIGHTLY_REVISION,
+    REFRAMEWORK_PD_PLUGIN,
+    RUNTIME_ARTIFACTS,
+)
+
+# Suffix used by v0.1 of this plugin, still restored on uninstall.
+LEGACY_BACKUP_SUFFIX = ".decky-optiscaler.bak"
+DLL_MARKER = b"OptiScaler"
+MIN_OPTISCALER_SIZE = 4 * 1024 * 1024
+PATCHER_REL = f"{live.PLUGIN_SUBDIR}/{OPTIPATCHER_NAME}"
+CLEANUP_ARTIFACTS = (*RUNTIME_ARTIFACTS, "remove_optiscaler.sh")
+
+
+def _nonempty_file(path):
+    try:
+        info = path.stat()
+        return stat.S_ISREG(info.st_mode) and info.st_size > 0
+    except OSError:
+        return False
+
+
+def _looks_like_optiscaler(path):
+    """True if a proxy-named file is really an OptiScaler build."""
+    try:
+        if path.stat().st_size < MIN_OPTISCALER_SIZE:
+            return False
+        with open(path, "rb") as handle:
+            tail = b""
+            while chunk := handle.read(1 << 20):
+                if DLL_MARKER in chunk or DLL_MARKER in tail + chunk[:len(DLL_MARKER) - 1]:
+                    return True
+                tail = chunk[1 - len(DLL_MARKER):]
+            return False
+    except OSError:
+        return False
+
+
+def _manifest_object(pairs):
+    # Duplicate keys would silently orphan the earlier list of original files.
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        raise ValueError("Duplicate OptiScaler manifest key")
+    return data
+
+
+def install_revision(target_dir):
+    """Identify an install across confirmations, even after an in-place repair.
+
+    Keep INI edits and Steam backup writes independent of the install identity.
+    Folder timestamps also change whenever a log is written or a file is saved.
+    """
+    target = Path(target_dir).resolve()
+    folder = target.stat()
+    identity = [str(target), folder.st_dev, folder.st_ino]
+    for name in (*PROXY_FILENAMES, REFRAMEWORK_DLL, MANIFEST_NAME):
+        path = target / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        identity.append((name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_mode))
+        if name == MANIFEST_NAME and stat.S_ISREG(info.st_mode):
+            identity.append(sha256(path))
+    return hashlib.sha256(json.dumps(identity).encode("ascii")).hexdigest()
+
+
+def read_manifest(target_dir):
+    path = Path(target_dir) / MANIFEST_NAME
+    if not path.is_file():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_manifest_object)
+    except (OSError, ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _replacement_manifest(target):
+    """Only full replacement/removal can reconcile an omitted proxy.
+
+    Other operations, especially restoring an SDK or applying a profile,
+    must always see the recorded list and require complete ownership.
+    """
+    manifest = read_manifest(target)
+    _check_install_record(target, manifest)
+    if not manifest or manifest.get("sdk24"):
+        return manifest
+    proxy = manifest.get("filename")
+    files = manifest["files"]
+    if not proxy or any(p in files for p in PROXY_FILENAMES):
+        return manifest
+    dll = target / proxy
+    # _check_install_record already validated the location of each backup.
+    # If the proxy vanished, restore its displaced original on the switch.
+    saved = manifest.get("backups", {}).get(proxy)
+    if saved and not (backup_dir(target) / saved).is_file():
+        raise ValueError(f"설치 기록과 원본 백업의 파일 형식이 다릅니다. {proxy}")
+    if not dll.exists() and not dll.is_symlink():
+        return dict(manifest, files=[*files, proxy]) if saved else manifest
+    hashes = manifest.get("payload_sha256")
+    if (not isinstance(hashes, dict) or not isinstance(hashes.get(proxy), str)
+            or dll.is_symlink() or not _nonempty_file(dll) or sha256(dll) != hashes[proxy]):
+        raise ValueError("설치 기록의 관리 목록에서 프록시를 확인할 수 없어 파일을 변경하지 않았습니다.")
+    return dict(manifest, files=[*files, proxy])
+
+
+def _check_install_record(target, manifest):
+    """Do not treat unreadable tracking data as an untracked install."""
+    root = target.resolve()
+    stash = backup_dir(target)
+    if (stash.is_symlink() or stash.resolve() != root / BACKUP_DIR
+            or (stash.exists() and not stash.is_dir())):
+        raise ValueError("OptiScaler 원본 백업 경로를 확인하세요.")
+    if not (target / MANIFEST_NAME).exists():
+        return
+    if not manifest or manifest.get("plugin") != "decky-optiscaler":
+        raise ValueError("OptiScaler 설치 기록을 읽을 수 없어 게임 파일 변경을 중단했습니다.")
+
+    if not manifest.get("files") and not manifest.get("sdk24"):
+        raise ValueError("OptiScaler 설치 기록에 파일 목록이 없어 게임 파일 변경을 중단했습니다.")
+    if "filename" in manifest and manifest["filename"] not in PROXY_FILENAMES:
+        raise ValueError("OptiScaler 설치 기록의 프록시 파일 이름을 확인하세요.")
+
+    def check_path(name):
+        if not isinstance(name, str) or not name:
+            raise ValueError("Invalid OptiScaler manifest filename")
+        relative = Path(name)
+        if (relative.is_absolute() or ".." in relative.parts or not relative.parts
+                or (root / relative).resolve() != root / relative):
+            raise ValueError(f"Invalid OptiScaler manifest path: {name}")
+
+    for field in ("files", "dirs"):
+        names = manifest.get(field, [])
+        if not isinstance(names, list):
+            raise ValueError(f"Invalid OptiScaler manifest: {field}")
+        for name in names:
+            check_path(name)
+    proxies = set(PROXY_FILENAMES).intersection(manifest.get("files", []))
+    if proxies and "filename" in manifest and proxies != {manifest["filename"]}:
+        raise ValueError(f"설치 기록과 관리 파일 목록의 프록시가 다릅니다. {manifest['filename']}")
+    backups = manifest.get("backups", {})
+    if not isinstance(backups, dict) or len(set(str(v) for v in backups.values())) != len(backups):
+        raise ValueError("OptiScaler 원본 백업 목록을 확인하세요.")
+    for name, saved in backups.items():
+        check_path(name)
+        if saved != Path(name).name or (stash / saved).is_symlink():
+            raise ValueError(f"OptiScaler 원본 백업 경로를 확인하세요. {name}")
+        if not (stash / saved).exists():
+            raise FileNotFoundError(f"원본 백업을 찾을 수 없어 변경을 중단했습니다. {stash / saved}")
+        if ((name in manifest.get("files", []) and not (stash / saved).is_file())
+                or (name in manifest.get("dirs", []) and not (stash / saved).is_dir())):
+            raise ValueError(f"설치 기록과 원본 백업의 파일 형식이 다릅니다. {name}")
+
+
+def backup_dir(target_dir):
+    return Path(target_dir) / BACKUP_DIR
+
+
+def launch_record_path(target_dir):
+    return Path(target_dir) / LAUNCH_RECORD_NAME
+
+
+def read_launch_record(target_dir):
+    """The Steam launch options this game had before OptiScaler went in.
+
+    ``recorded`` is what separates "there was nothing there" from "nobody
+    looked": an empty string is a real answer and the reason uninstalling can
+    offer to clear the launch options outright, while a missing file means the
+    install predates this record or Steam would not say, and only the override
+    this plugin added can safely be taken back out.
+    """
+    path = launch_record_path(target_dir)
+    if path.is_symlink() or not path.is_file():
+        return {"recorded": False, "value": ""}
+    try:
+        return {"recorded": True, "value": path.read_bytes().decode("utf-8")}
+    except (OSError, UnicodeError):
+        return {"recorded": False, "value": ""}
+
+
+def record_launch_options(target_dir, options, logger=None):
+    """Keep the pre-install launch options, once.
+
+    Write-once for the same reason ``_stash`` keeps the oldest backup: the value
+    worth putting back is the one from before this plugin first touched the
+    game, and a reinstall — or turning the launch-options step off and on again
+    — must not overwrite it with the override we ourselves wrote.
+    """
+    path = launch_record_path(target_dir)
+    if path.exists() or path.is_symlink():
+        record = read_launch_record(target_dir)
+        if not record["recorded"] or path.is_symlink():
+            raise ValueError("기존 실행 옵션 백업을 읽을 수 없습니다.")
+        return {**record, "written": False}
+    # An empty file means Steam really had no options. Never leave a failed
+    # first write behind as a valid, write-once backup on a later attempt.
+    data = (options or "").encode("utf-8")
+    handle = path.open("xb")
+    try:
+        with handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    if logger:
+        logger.info("recorded previous launch options for %s", target_dir)
+    return {"recorded": True, "value": options or "", "written": True}
+
+
+def forget_launch_options(target_dir):
+    """Drop the record. Called by uninstall: it belongs to one install."""
+    path = launch_record_path(target_dir)
+    existed = path.is_file()
+    path.unlink(missing_ok=True)
+    return existed
+
+
+def _require_config(path):
+    """An optional component must not turn a broken file into a partial configuration."""
+    ini = IniFile(path)
+    if not ini.has_settings():
+        raise ValueError(ini.read_error or "OptiScaler.ini에서 설정을 읽을 수 없습니다. 설정을 초기화하거나 수동 설치에서 ‘기존 OptiScaler.ini 유지’를 꺼 주세요.")
+    return ini
+
+
+def detect(target_dir, *, include_fsr4=True):
+    """Report whether (and how) OptiScaler is installed in a directory."""
+    target = Path(target_dir)
+    result = {
+        "path": str(target),
+        "installed": False,
+        "filename": None,
+        "managed": False,
+        "version": None,
+        "installed_at": None,
+        "ini_present": False,
+        "ini_path": None,
+        "log_present": False,
+        "log_path": None,
+        "candidates": [],
+        "extra_proxies": [],
+        "backup_dir": str(backup_dir(target)),
+        "backed_up": [],
+        "launch_record": {"recorded": False, "value": ""},
+        "fsr4": {},
+        # REFramework, for the RE Engine games that need it. Reported from the
+        # folder rather than from the manifest so a copy the user put there
+        # themselves counts — the step is "is REF present", not "did we install
+        # REF", and re-installing over somebody's own working REF would be a
+        # worse answer than leaving it alone.
+        "reframework": {"installed": False, "revision": None, "managed": False},
+    }
+    if not target.is_dir():
+        return result
+
+    result["launch_record"] = read_launch_record(target)
+
+    ini = target / INI_NAME
+    if _nonempty_file(ini):
+        try:
+            result["ini_present"] = IniFile(ini).has_settings()
+        except OSError:
+            result["ini_present"] = False
+        result["ini_invalid"] = not result["ini_present"]
+    result["ini_path"] = str(ini)
+    log = target / LOG_NAME
+    result["log_present"] = log.is_file()
+    result["log_path"] = str(log)
+    # A library row shows the proxy and configuration health. Inspecting the
+    # SDK there would read a large DLL for every game, even native installs.
+    if include_fsr4:
+        result["fsr4"] = fsr4_status(target)
+
+    result["reframework"] = {
+        "installed": _nonempty_file(target / REFRAMEWORK_DLL),
+        # Which build went in is only knowable from what we recorded: the
+        # stamp file is deliberately not installed next to the game.
+        "revision": None,
+        "managed": False,
+    }
+
+    stash = backup_dir(target)
+    if stash.is_dir():
+        result["backed_up"] = sorted(p.name for p in stash.iterdir())
+
+    present = [name for name in PROXY_FILENAMES if (target / name).is_file()]
+    result["candidates"] = present
+
+    manifest = read_manifest(target)
+    if _managed_record(manifest) and manifest.get("filename") in PROXY_FILENAMES:
+        name = manifest["filename"]
+        if _nonempty_file(target / name):
+            result.update(
+                installed=True,
+                filename=name,
+                managed=True,
+                version=manifest.get("optiscaler_version"),
+                installed_at=manifest.get("installed_at"),
+            )
+            result["reframework"]["managed"] = bool(manifest.get("reframework"))
+            if result["reframework"]["installed"]:
+                result["reframework"]["revision"] = manifest.get("reframework_revision")
+            result["extra_proxies"] = [p for p in present if p != name
+                                       and _looks_like_optiscaler(target / p)]
+            return result
+
+    # Installed by hand or by another tool: identify by content.
+    for name in present:
+        if _looks_like_optiscaler(target / name):
+            result.update(installed=True, filename=name, managed=False)
+            result["extra_proxies"] = [
+                p for p in present if p != name and _looks_like_optiscaler(target / p)
+            ]
+            break
+    if not result["installed"] and (target / MANIFEST_NAME).is_file():
+        result["incomplete_install"] = True
+    return result
+
+
+def _managed_record(manifest):
+    return bool(manifest and manifest.get("plugin") == "decky-optiscaler"
+                and isinstance(manifest.get("files"), list))
+
+
+def _recorded_payload_file(manifest, name):
+    # A game update can temporarily remove the executable. The SDK location
+    # recorded at installation must still win over a native game DLL.
+    if name in sdk_runtime.FILES and _managed_record(manifest):
+        private = f"{sdk_runtime.ONIMUSHA_SDK_DIR}/{name}"
+        if private in manifest["files"]:
+            return private
+    return name
+
+
+def _check_sdk_layout(target, manifest):
+    if (_recorded_payload_file(manifest, FFX_UPSCALER_DLL) != FFX_UPSCALER_DLL
+            and not sdk_runtime.onimusha(target)):
+        raise ValueError("귀무자 실행 파일이 없습니다. 게임 업데이트가 끝난 뒤 다시 시도하세요.")
+
+
+def sdk_revision(target_dir):
+    """Track only the installed SDK, INI and install identity across a confirmation."""
+    target = Path(target_dir)
+    folder = installed_upscaler(target).parent
+    identity = [install_revision(target), str(folder.resolve())]
+    for path in [target / INI_NAME, *(folder / name for name in sdk_runtime.FILES)]:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            identity.append((path.name, None))
+            continue
+        marker = (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        # SteamOS has inode change time. Use a content check on filesystems
+        # without it, where equal-length writes can keep the same modified time.
+        if stat.S_ISREG(info.st_mode) and (os.name == "nt" or not info.st_ino):
+            marker += (sha256(path),)
+        identity.append((path.name, marker))
+    return hashlib.sha256(json.dumps(identity).encode("ascii")).hexdigest()
+
+
+def check_sdk_revision(target_dir, expected):
+    current = sdk_revision(target_dir)
+    if expected is not None and current != expected:
+        raise ValueError("설치 파일이나 설정이 변경되었습니다. 설치된 파일을 다시 검사한 뒤 시도하세요.")
+    return current
+
+
+def installed_upscaler(target_dir):
+    return Path(target_dir) / _recorded_payload_file(read_manifest(target_dir), FFX_UPSCALER_DLL)
+
+
+def ffx_upscaler_info(target_dir):
+    """The FidelityFX upscaler library actually sitting in the game folder.
+
+    This is the version OptiScaler's overlay prints in its FFX Settings box, and
+    it is what decides whether FSR 4 is even on offer - so it belongs in front
+    of the user rather than behind a verify step.
+    """
+    dll = installed_upscaler(target_dir)
+    version = pe_file_version(dll) if dll.is_file() else None
+    return {
+        "present": dll.is_file(),
+        "name": Path(FFX_UPSCALER_DLL).name,
+        "version": ".".join(str(n) for n in version) if version else None,
+        # The tuple as well, because callers compare it against the floor FSR 4
+        # starts at and against the 4.1.1 the INT8 override needs — and parsing
+        # the string back into numbers in each of them is a chance for them to
+        # disagree.
+        "version_tuple": list(version) if version else None,
+        # OptiScaler treats an SDK at or above 4.0.2 as providing FSR 4.
+        "fsr4_capable": bool(version and version[:3] >= FSR4_MIN_SDK_VERSION[:3]),
+    }
+
+
+def fsr4_status(target_dir):
+    """Which FSR4 support DLLs are present next to the game executable."""
+    target = Path(target_dir)
+    present = {name: _nonempty_file(target / name) for name in FSR4_SUPPORT_FILES}
+    ffx = ffx_upscaler_info(target_dir)
+    return {
+        "files": present,
+        "ready": present.get("amdxcffx64.dll", False),
+        "required": FSR4_SUPPORT_FILES,
+        "ffx": ffx,
+        # Which upscaler build this actually is. Read out of the bytes rather
+        # than the manifest, so a game that had a build dropped into it by hand
+        # — or by another tool — is reported the same way one installed from
+        # here is, and reported as *unknown* rather than as the released one when
+        # the hash matches nothing (see fsr4build.identify).
+        "build": fsr4build.identify(installed_upscaler(target)),
+    }
+
+
+def _driver_import_names(source, target):
+    """Use the same checks for the list and the copy, including a later helper update."""
+    names = [name for name in FSR4_SUPPORT_FILES if (source / name).is_file()]
+    if not names:
+        return []
+    if target is not None and source.resolve() == target.resolve():
+        raise ValueError("대상 폴더와 다른 경로에서 DLL을 선택하세요.")
+    for name in names:
+        if not _nonempty_file(source / name):
+            raise ValueError(f"설치할 파일이 비어 있습니다. {name}")
+    # amdxc64.dll is a companion, not the FSR 4 driver. Importing just
+    # the companion is useful when the driver is already in the game.
+    if "amdxcffx64.dll" not in names and (target is None or not _nonempty_file(target / "amdxcffx64.dll")):
+        raise ValueError("드라이버 FSR 4를 사용하려면 amdxcffx64.dll 파일이 필요합니다.")
+    return names
+
+
+def _driver_import_revision(source, target):
+    """Bind the displayed choice to both folders, without hashing large DLLs on every game open."""
+    files = []
+    for folder in (source, target):
+        if folder is None:
+            continue
+        files.append(str(folder.resolve()))
+        for name in FSR4_SUPPORT_FILES:
+            try:
+                info = (folder / name).stat()
+            except FileNotFoundError:
+                files.append(None)
+                continue
+            files.append((name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+    return hashlib.sha256(json.dumps(files).encode("ascii")).hexdigest()
+
+
+def find_fsr4_sources(home, target_dir=None):
+    """Folders offering usable driver files for the selected game."""
+    target = Path(target_dir) if target_dir else None
+    found = []
+    for hint in FSR4_SOURCE_HINTS:
+        candidate = Path(home) / hint
+        if not candidate.is_dir():
+            continue
+        try:
+            names = _driver_import_names(candidate, target)
+            if names:
+                found.append({"path": str(candidate), "files": names,
+                              "revision": _driver_import_revision(candidate, target)})
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return found
+
+
+def import_fsr4_files(target_dir, source_dir, logger=None, expected=None, check_paths=None):
+    """Copy user-supplied FSR4 DLLs in and register them for later removal."""
+    target = Path(target_dir)
+    source = Path(source_dir)
+    if not target.is_dir():
+        raise NotADirectoryError(f"install target does not exist: {target}")
+    if not source.is_dir():
+        raise NotADirectoryError(f"source folder does not exist: {source}")
+
+    # An older client can still call with no preview. A new selection must
+    # not pick up a second download that wasn't listed on its button.
+    if expected is not None:
+        if not isinstance(expected, dict) or not expected.get("sdk_revision") or not expected.get("revision"):
+            raise ValueError("게임 화면을 다시 열어 드라이버 파일을 확인하세요.")
+        check_sdk_revision(target, expected["sdk_revision"])
+        if expected["revision"] != _driver_import_revision(source, target):
+            raise ValueError("드라이버 파일이 변경되었습니다. 게임 화면을 다시 열어 확인하세요.")
+    names = _driver_import_names(source, target)
+    if expected is not None and names != expected.get("files"):
+        raise ValueError("가져올 파일 목록이 변경되었습니다. 게임 화면을 다시 열어 확인하세요.")
+    if not names:
+        raise FileNotFoundError(
+            f"no FSR4 support files ({', '.join(FSR4_SUPPORT_FILES)}) in {source}"
+        )
+
+    if check_paths is not None:
+        check_paths(target, [MANIFEST_NAME, *names])
+    _, _, preserved = _change_extra_files(target, {name: source / name for name in names}, logger)
+    return {"path": str(target), "imported": names, "source": str(source), **_preservation_info(preserved)}
+
+
+def require_stopped_install(target_dir, allow_sdk_trial=False):
+    """Require a managed install and reject DLL replacement while it is in use."""
+    target = Path(target_dir).resolve()
+    manifest = read_manifest(target)
+    _check_install_record(target, manifest)
+    if not allow_sdk_trial:
+        require_base_runtime(target, manifest)
+    if not manifest or manifest.get("plugin") != "decky-optiscaler":
+        raise ValueError("Install OptiScaler with this plugin first.")
+    require_game_stopped(target, "DLL을 변경하기 전에 게임을 종료하세요.")
+    return manifest
+
+
+def require_base_runtime(target, manifest=None):
+    """Do not partially overwrite a game still using the separate SDK trial."""
+    target = Path(target)
+    manifest = manifest if manifest is not None else read_manifest(target)
+    if (manifest or {}).get('sdk24') or (target / '.decky-sdk24-backup').exists():
+        raise ValueError('먼저 SDK 2.4 시험판 플러그인에서 적용 전 상태로 복원하세요. 이 버전은 해당 시험판 DLL을 부분 교체하지 않습니다.')
+
+
+def require_game_stopped(target_dir, message="REFramework를 변경하기 전에 게임을 종료하세요."):
+    """DLLs must not be overwritten while Wine has mapped them into a game."""
+    target = Path(target_dir).resolve()
+    if live.status(target).get("attached"):
+        raise RuntimeError(message)
+    # A game can be running without our ASI. Wine maps the DLL/executable into
+    # its process; check mappings too, including paths containing spaces.
+    for maps in Path("/proc").glob("[0-9]*/maps"):
+        try:
+            for line in maps.read_text(errors="replace").splitlines():
+                fields = line.split(maxsplit=5)
+                if len(fields) == 6 and fields[5].startswith(str(target) + "/"):
+                    raise RuntimeError(message)
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+
+
+def atomic_copy(source, destination, *, before_commit=None):
+    """Stage beside the destination so replacement is atomic on its filesystem."""
+    destination = Path(destination)
+    fd, name = tempfile.mkstemp(prefix=".decky-fsr4-", dir=destination.parent)
+    os.close(fd)
+    try:
+        shutil.copy2(source, name)
+        if before_commit is not None:
+            before_commit()
+        if os.name == 'nt' and destination.exists():
+            # Signed release files may carry the Windows read-only attribute.
+            os.chmod(destination, destination.stat().st_mode | stat.S_IWRITE)
+        os.replace(name, destination)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _sdk_destinations(target, manifest, names, update_ini):
+    """Use the same ownership and layout checks for the UI and actual switch."""
+    if not _managed_record(manifest):
+        raise ValueError("플러그인에서 OptiScaler를 먼저 설치하세요.")
+    _check_sdk_layout(target, manifest)
+    files = manifest["files"]
+    proxy = manifest.get("filename")
+    if proxy not in PROXY_FILENAMES or proxy not in files or not _nonempty_file(target / proxy):
+        raise ValueError("OptiScaler 프록시가 없거나 비어 있습니다. 플러그인에서 다시 설치하세요.")
+    if update_ini and (INI_NAME not in files or not _nonempty_file(target / INI_NAME)):
+        raise ValueError("OptiScaler.ini가 없거나 비어 있습니다. 플러그인에서 다시 설치하세요.")
+    if update_ini:
+        _require_config(target / INI_NAME)
+    folder = Path(_recorded_payload_file(manifest, FFX_UPSCALER_DLL)).parent
+    destinations = {name: (folder / name).as_posix() for name in names}
+    if any(rel not in files for rel in destinations.values()):
+        raise ValueError("설치 기록에 없는 SDK 파일은 교체할 수 없습니다. OptiScaler를 다시 설치하세요.")
+    if not (target / folder).is_dir() or any((target / rel).is_dir() for rel in destinations.values()):
+        raise ValueError("SDK 파일 경로와 설치 기록을 확인할 수 없습니다. OptiScaler를 다시 설치하세요.")
+    return destinations
+
+
+def _replace_fsr4(target, source, recorded, enable_int8=False, companions=None, revision=None):
+    manifest = require_stopped_install(target)
+    target = Path(target)
+    companions = companions or {}
+    destinations = _sdk_destinations(target, manifest, [FFX_UPSCALER_DLL, *companions], enable_int8)
+    upscaler = destinations[FFX_UPSCALER_DLL]
+    companions = {destinations[name]: src for name, src in companions.items()}
+    names = {upscaler, MANIFEST_NAME, *companions}
+    if enable_int8:
+        # Bind the preset to the INI inspected before the large SDK copies.
+        names.add(INI_NAME)
+        ini = _require_config(target / INI_NAME)
+    if revision is not None:
+        check_sdk_revision(target, revision)
+    # Restore via same-filesystem rename even if the final write filled the disk.
+    hashes = _tracked_hashes(manifest)
+    with _protect_replacements(target, manifest, names, None, replacing=names) as (staging, preserved):
+        atomic_copy(source, target / upscaler)
+        for name, companion in companions.items():
+            atomic_copy(companion, target / name)
+        if enable_int8:
+            # First-install compatibility options are not part of SDK repair.
+            defaults = sdk_runtime.defaults_for(target) if upscaler != FFX_UPSCALER_DLL else sdk_runtime.DEFAULTS
+            changes = {section: dict(defaults[section]) for section in sdk_runtime.DEFAULTS}
+            if recorded:
+                changes['FSR'].update(Fsr4Update='auto', Fsr4ForceEnableInt8='1')
+            for section, values in changes.items():
+                for key, value in values.items():
+                    meta = schema.option(section, key)
+                    if meta is None or not schema.valid(meta, value):
+                        raise ValueError(f"Invalid FSR 4 preset setting: {section}.{key}={value}")
+            ini.update(changes)
+            # IniFile.save stages an atomic replacement and checks the original
+            # immediately before publishing. The transaction retains the old inode.
+            ini.save()
+        hashes[upscaler] = sdk_runtime.digest(source)
+        hashes.update((name, sdk_runtime.digest(file)) for name, file in companions.items())
+        manifest["payload_sha256"] = hashes
+        manifest["fsr4_build"] = recorded
+        staged_manifest = staging / "new.json"
+        staged_manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        atomic_copy(staged_manifest, target / MANIFEST_NAME)
+        # Check the bytes that actually landed while all originals are still
+        # available for rollback, including every companion on SDK restore.
+        if recorded:
+            if sha256(target / upscaler) != recorded["sha256"]:
+                raise ValueError("FSR 4 DLL checksum mismatch after copy")
+        else:
+            sdk_runtime.validate_source((target / upscaler).parent)
+    return preserved
+
+
+def install_fsr4_build(target_dir, dll_path, build, logger=None, enable_int8=False, revision=None):
+    """Install a verified community DLL, optionally enabling the Deck preset."""
+    if not Path(dll_path).is_file() or sha256(dll_path) != build["file_sha256"]:
+        raise ValueError("FSR 4 DLL checksum mismatch")
+    recorded = {"id": build["id"], "label": build["label"],
+                "file": FFX_UPSCALER_DLL, "sha256": build["file_sha256"],
+                "reaches_fsr4_by": build["reaches_fsr4_by"]}
+    saved = _replace_fsr4(target_dir, dll_path, recorded, enable_int8, revision=revision)
+    return {"path": str(target_dir), "file": FFX_UPSCALER_DLL, "build": recorded, **_preservation_info(saved)}
+
+
+def restore_fsr4_build(target_dir, payload_root, logger=None, revision=None):
+    """Restore the verified SDK pair and Lite route; preserve frame generation."""
+    source = Path(payload_root) / FFX_UPSCALER_DLL
+    if not source.is_file() or sha256(source) != fsr4build.BUNDLED_BUILD["file_sha256"]:
+        raise ValueError("Bundled FSR 4 DLL checksum mismatch")
+    if not sdk_runtime.ready(payload_root):
+        raise ValueError("Bundled SDK 2.4 pair/defaults did not verify")
+    companions = {name: Path(payload_root) / name for name in sdk_runtime.FILES if name != FFX_UPSCALER_DLL}
+    saved = _replace_fsr4(target_dir, source, {}, True, companions, revision)
+    return {"path": str(target_dir), "restored": FFX_UPSCALER_DLL,
+            "build": fsr4build.identify(installed_upscaler(target_dir)), **_preservation_info(saved)}
+
+
+def add_files(target_dir, sources, logger=None, reframework_revision=None):
+    """Add REFramework to a managed install, retaining the original DLL."""
+    target = Path(target_dir)
+    paths = {Path(source).name: Path(source) for source in sources}
+    _, _, preserved = _change_extra_files(target, paths, logger, reframework_revision)
+    return {"ok": True, "path": str(target), "files": list(paths), "tracked": True, **_preservation_info(preserved)}
+
+
+def remove_files(target_dir, names, logger=None):
+    """Remove only managed extras and restore any displaced files."""
+    target = Path(target_dir)
+    removed, restored, preserved = _change_extra_files(target, dict.fromkeys(names), logger)
+    return {"ok": True, "removed": removed, "restored": restored, **_preservation_info(preserved)}
+
+
+def _change_extra_files(target, changes, logger, revision=None):
+    """Commit optional driver DLLs or REFramework as a single reversible change."""
+    manifest = require_stopped_install(target)
+    files = list(manifest.get("files", []))
+    backups = dict(manifest.get("backups", {}))
+    stash = backup_dir(target)
+    # Older reinstalls lost the missing DLL from the file list but retained
+    # its backup. Reclaim only an empty destination, never a new manual mod.
+    if (REFRAMEWORK_DLL in changes and REFRAMEWORK_DLL in backups
+            and REFRAMEWORK_DLL not in files and not (target / REFRAMEWORK_DLL).exists()):
+        files.append(REFRAMEWORK_DLL)
+    for name, source in changes.items():
+        destination = target / name
+        if (Path(name).name != name or destination.is_symlink()
+                or (destination.exists() and not destination.is_file())):
+            raise ValueError(f"설치 경로를 확인하세요. {name}")
+        if source is None:
+            if name not in files:
+                raise ValueError(f"직접 설치한 파일은 자동으로 제거하지 않습니다. {name}")
+        elif not source.is_file():
+            raise FileNotFoundError(f"missing {source}")
+        elif not _nonempty_file(source):
+            raise ValueError(f"설치할 파일이 비어 있습니다. {name}")
+        elif source.resolve() == destination.resolve():
+            raise ValueError("대상 폴더와 다른 경로에서 DLL을 선택하세요.")
+        elif name not in files and (stash / name).exists():
+            raise ValueError(f"이전 백업이 이미 있습니다. {stash / name}")
+
+    removed, restored = [], []
+    changed = {MANIFEST_NAME, *changes}
+    configure_menu = changes.get(REFRAMEWORK_DLL) is not None
+    if configure_menu:
+        if not _nonempty_file(target / INI_NAME):
+            raise ValueError("OptiScaler.ini를 먼저 복원하세요.")
+        ini = _require_config(target / INI_NAME)
+        for name in (INI_NAME, "re2_fw_config.txt"):
+            cfg = target / name
+            if cfg.is_symlink() or (cfg.exists() and not cfg.is_file()):
+                raise ValueError(f"설정 파일 경로를 확인하세요. {name}")
+            changed.add(name)
+            backup = name + ".before-decky-menu"
+            if not (target / backup).exists():
+                changed.add(backup)
+    for name, source in changes.items():
+        if ((source is None and name in backups)
+                or (source is not None and name not in files and (target / name).is_file())):
+            changed.add(Path(BACKUP_DIR) / name)
+
+    # Cleanup is part of the same operation as restoring a displaced file.
+    # A locked backup must leave a retryable manifest and a working plugin.
+    hashes = _tracked_hashes(manifest)
+    with _protect_replacements(target, manifest, changed, logger, replacing=changes) as (_, preserved):
+        for name, source in changes.items():
+            path = target / name
+            if source is None:
+                if name in backups:
+                    atomic_copy(stash / backups.pop(name), path)
+                    restored.append(name)
+                else:
+                    path.unlink(missing_ok=True)
+                files.remove(name)
+                removed.append(name)
+                hashes.pop(name, None)
+            else:
+                if name not in files:
+                    if path.is_file():
+                        stash.mkdir(exist_ok=True)
+                        atomic_copy(path, stash / name)
+                        backups[name] = name
+                    files.append(name)
+                atomic_copy(source, path)
+                hashes[name] = sdk_runtime.digest(path)
+        if REFRAMEWORK_DLL in changes:
+            if configure_menu:
+                ini.require_unchanged()
+                ref_menu.configure(target)
+            manifest.update(reframework=configure_menu, reframework_revision=revision)
+        manifest.update(files=files, backups=backups, payload_sha256=hashes)
+        _write_manifest(target, manifest)
+        for name in restored:
+            (stash / name).unlink()
+    if logger:
+        logger.info("changed extras %s in %s, restored %s", list(changes), target, restored)
+    return removed, restored, preserved
+
+
+def _write_manifest(target, manifest):
+    with tempfile.TemporaryDirectory(prefix=".decky-manifest-", dir=target) as staging:
+        path = Path(staging) / MANIFEST_NAME
+        path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        atomic_copy(path, target / MANIFEST_NAME)
+
+
+def set_optipatcher(target_dir, source, logger=None):
+    """Install a managed ASI or return the original file on disable."""
+    target = Path(target_dir)
+    manifest = require_stopped_install(target)
+    return _change_patcher(target, manifest, source, logger)
+
+
+def _remove_empty_plugin_folder(target):
+    try:
+        (target / live.PLUGIN_SUBDIR).rmdir()
+    except OSError:
+        pass  # It may be shared with another mod, or already gone.
+
+
+def _change_patcher(target, manifest, source, logger, *, standalone=True):
+    destination = target / PATCHER_REL
+    ini_path = target / INI_NAME
+    saved = backup_dir(target) / OPTIPATCHER_NAME
+    files = list(manifest["files"])
+    backups = dict(manifest.get("backups") or {})
+    managed = PATCHER_REL in files
+    enabling = source is not None
+    if not enabling and not managed:
+        if destination.exists():
+            raise ValueError("직접 설치한 OptiPatcher 파일은 자동으로 삭제할 수 없습니다.")
+        return {"ok": True, "installed": False, "restored": False}
+    if enabling and not Path(source).is_file():
+        raise FileNotFoundError(f"Missing OptiPatcher: {source}")
+    if enabling and not ini_path.is_file():
+        raise FileNotFoundError("OptiScaler.ini not found")
+    if enabling and not _nonempty_file(ini_path):
+        raise ValueError("OptiScaler.ini가 비어 있습니다. OptiScaler를 다시 설치하세요.")
+    if enabling:
+        ini = _require_config(ini_path)
+    if enabling and sha256(source) != OPTIPATCHER_SHA256:
+        raise ValueError("OptiPatcher checksum mismatch")
+    if not destination.resolve().is_relative_to(target.resolve()) or destination.is_symlink():
+        raise ValueError("OptiPatcher 경로를 확인하세요.")
+    restore = not enabling and PATCHER_REL in backups
+    if restore and not saved.is_file():
+        raise FileNotFoundError(f"Missing OptiPatcher backup: {saved}")
+    new_folder = (enabling or restore) and not destination.parent.exists()
+    owns_folder = new_folder or bool(manifest.get("plugins_created"))
+    displacing = enabling and not managed and destination.is_file()
+    if displacing and saved.exists():
+        raise ValueError("기존 OptiPatcher 백업을 먼저 확인하세요.")
+
+    changed = {PATCHER_REL, MANIFEST_NAME}
+    if enabling:
+        changed.add(INI_NAME)
+    if displacing or restore:
+        changed.add(Path(BACKUP_DIR) / OPTIPATCHER_NAME)
+    hashes = _tracked_hashes(manifest)
+    replacing = {PATCHER_REL} if standalone else set()
+    with _protect_replacements(target, manifest, changed, logger, replacing=replacing) as (_, preserved):
+        if displacing:
+            saved.parent.mkdir(exist_ok=True)
+            atomic_copy(destination, saved)
+            backups[PATCHER_REL] = saved.name
+        if enabling or restore:
+            destination.parent.mkdir(exist_ok=True)
+            atomic_copy(source if enabling else saved, destination)
+        else:
+            destination.unlink(missing_ok=True)
+        if enabling:
+            if ini.get("Plugins", "LoadAsiPlugins") != "true":
+                ini.set("Plugins", "LoadAsiPlugins", "true")
+            ini.save()  # Also checks a no-op against the file seen before the copy.
+            if not managed:
+                files.append(PATCHER_REL)
+            hashes[PATCHER_REL] = OPTIPATCHER_SHA256
+        else:
+            hashes.pop(PATCHER_REL, None)
+            files.remove(PATCHER_REL)
+            backups.pop(PATCHER_REL, None)
+        updated = dict(manifest, files=files, backups=backups, payload_sha256=hashes, optipatcher=enabling,
+                       plugins_created=enabling and owns_folder)
+        _write_manifest(target, updated)
+        if restore:
+            saved.unlink()
+    if not enabling and owns_folder:
+        _remove_empty_plugin_folder(target)
+    manifest.update(updated)
+    if logger:
+        logger.info("OptiPatcher managed=%s, restored=%s at %s", enabling, restore, target)
+    return {"ok": True, "installed": enabling, "restored": restore, **_preservation_info(preserved)}
+
+
+def _stash(target, path, logger=None):
+    """Move a file or directory into the backup folder; returns its name."""
+    stash = backup_dir(target)
+    stash.mkdir(parents=True, exist_ok=True)
+    destination = stash / path.name
+    if destination.exists() or destination.is_symlink():
+        raise ValueError(f"이전 백업이 이미 있습니다. {destination}")
+    shutil.move(str(path), str(destination))
+    if logger:
+        logger.info("backed up %s to %s/", path.name, BACKUP_DIR)
+    return path.name
+
+
+# The active 0.9.5 preset uses Fsr4ForceEnableInt8=3 with the bundled SDK.
+DECK_FSR4_PRESET = sdk_runtime.DEFAULTS
+
+#: Managed names a reinstall must leave alone even when the old manifest listed
+#: them: they belong to features that are still installed.
+STALE_KEEP = {REFRAMEWORK_DLL, REFRAMEWORK_PD_PLUGIN, MANIFEST_NAME, INI_NAME,
+              LAUNCH_RECORD_NAME, BACKUP_DIR}
+
+
+def _apply_deck_fsr4_preset(ini_path, logger=None):
+    """Write the FSR 4 Lite preset into an ini, keeping the file readable.
+
+    Only keys the generated schema knows are written, so a release whose ini
+    renamed something degrades to "the rest still applies" instead of a failed
+    install.
+    """
+    ini_path = Path(ini_path)
+    if not ini_path.is_file():
+        return
+    try:
+        ini = IniFile(ini_path)
+    except Exception:  # noqa: BLE001 - reported, then the placed copy stands
+        if logger:
+            logger.warning("could not read %s for the FSR 4 preset", ini_path)
+        return
+    accepted = {}
+    for section, values in sdk_runtime.defaults_for(ini_path.parent).items():
+        for key, value in values.items():
+            meta = schema.option(section, key)
+            if meta is not None and schema.valid(meta, value):
+                accepted.setdefault(section, {})[key] = value
+            elif logger:
+                logger.warning("FSR 4 preset key %s.%s unknown, skipped", section, key)
+    if not accepted:
+        return
+    ini.update(accepted)
+    ini.save()
+
+
+# Older 0.9.5 manifests recorded only the two directory names. These are the
+# complete members in that release. Never infer ownership from the game folder.
+_LEGACY_095_MEMBERS = {
+    "Licenses": ("DirectX_LICENSE.txt", "FidelityFX_v1_LICENSE.md",
+                 "FidelityFX_v2_LICENSE.md", "XeSS_LICENSE.txt"),
+    "D3D12_Optiscaler": ("D3D12Core.dll",),
+}
+
+
+# v0.0.26 shipped this ASI (f012ad9) before preserved_artifacts was
+# introduced in v0.0.27. This is a baseline only, never an install source.
+_LEGACY_026_PATCHER = "60662fc8e2aa1cc39be2e7af25bb7dfdc16e7e964ec1510ad132f474fa757658"
+
+
+# Extracted from the pinned Optiscaler_0.9.5-final.20261116.7z. The v0.0.40
+# installer recorded these paths without hashes. Do not attribute arbitrary
+# files to that release when the old inventory is incomplete.
+_LEGACY_095_HASHES = {
+    "OptiScaler.dll": "e2300905b2b7e6e14c8c4b02c0c555c4582fafc92a2e36e117ce027b7e259d59",
+    "Licenses/DirectX_LICENSE.txt": "5239850894610071566f7ecee0b751fde43c862032d92b99d7d0f596b3433ebd",
+    "Licenses/FidelityFX_v1_LICENSE.md": "a335c2bb2bd28184b9a30b6e35b0c7e4aa7826abd1c388fc2aa02405e9d04f03",
+    "Licenses/FidelityFX_v2_LICENSE.md": "f0da09d71ad5c82759a179e774535d4a829e5c96c49294167c1152402b2cb400",
+    "Licenses/XeSS_LICENSE.txt": "784be42c39a4a4d03cf85d88e15e59d75828fca773ce45b8dbfffbd7eaf208df",
+    "D3D12_Optiscaler/D3D12Core.dll": "07d286c306f8117321422affd9e6388c12d0fb4be1c7fc689d9e899324feeb24"
+}
+
+
+# Remaining sibling files from the same verified 0.9.5 archive. The v0.0.42
+# inventory only included hashes for the proxy and bundled subdirectories.
+_LEGACY_095_SUPPORT = {
+    "dlssg_to_fsr3_amd_is_better.dll": "806020c0444f7841a3a9f661295c16fc482e981e0666d0b9624bf6ccd19c4b5e",
+    "fakenvapi.dll": "373e73dc06e2d66e90083fde3bc99ef5c1ed0bef98d1f7eda56c8b073269c3f1",
+    "fakenvapi.ini": "a4bfa3ec7b4badd93ae5e1ad74a582238082d871f54f38f68e7d9fb6384ce772",
+    "libxell.dll": "d2030dcd694fda8f2ec7e044b13e6db8f0b56d4ba9113a5efad334e3f3ded8c7",
+    "libxess.dll": "251659dd84a3e84de67c886a4186e01f3eca49b00641906fe38bb6b807e5d5b7",
+    "libxess_dx11.dll": "c7cfe86f0c9d94e4fb3696d3cd5035e2bbb6a8b1b0572f8b7395a4cdfd0c625e",
+    "libxess_fg.dll": "ec5e0c65e075570c6ede72618bb666d0be0c2e10b2ea9762c0fe8cb8e375ab27"
+}
+
+
+def _recorded_files(manifest):
+    files = list(manifest.get("files", []))
+    if manifest.get("optiscaler_version") == "0.9.5":
+        for folder in manifest.get("dirs", []):
+            if folder in _LEGACY_095_MEMBERS and not any(n.startswith(folder + "/") for n in files):
+                files.extend(folder + "/" + member for member in _LEGACY_095_MEMBERS[folder])
+    return files
+
+
+def _cleanup_artifacts(manifest):
+    # Older manifests did not record which helpers were already in the game.
+    # Only an explicit inventory lets us distinguish newly generated files.
+    preserved = manifest.get("preserved_artifacts")
+    if not isinstance(preserved, list):
+        return ()
+    # A later nvngx.ini or remove_optiscaler.sh can belong to another mod.
+    # Only generated logs can be inferred without explicit file ownership.
+    return tuple(name for name in CLEANUP_ARTIFACTS if name.endswith(".log") and name not in preserved)
+
+
+def _remove_payload_dir(target, name, backups):
+    path = target / name
+    if not path.is_dir():
+        return False
+    # Only the recorded members belong to this installation. Legacy layouts
+    # can also contain other mods in directories no longer shipped with us.
+    extras = list(path.iterdir())
+    if extras:
+        if name not in backups:
+            return False
+        # Licenses is shared by many games and mods. Return non-overlapping
+        # additions with the original directory. The transaction snapshots
+        # both trees. Never mix binary or SDK directories.
+        original = backup_dir(target) / backups[name]
+        occupied = {item.name.casefold() for item in original.iterdir()} if name == "Licenses" else set()
+        for extra in extras:
+            key = extra.name.casefold()
+            if name != "Licenses" or key in occupied or extra.is_symlink():
+                raise ValueError(f"원본 폴더를 복원하기 전에 추가 파일을 다른 곳으로 옮겨 주세요. {extra}")
+            occupied.add(key)
+        for extra in extras:
+            extra.rename(original / extra.name)
+    path.rmdir()
+    return True
+
+
+def _drop_stale(old_files, old_dirs, keep_files, keep_dirs, target, backups,
+                logger=None):
+    """Remove what an older release put down and this layout no longer uses.
+
+    Only names the previous manifest recorded as ours are touched, so nothing
+    the game shipped is at risk. A name that had displaced a game file is moved
+    back instead of deleted, exactly like an uninstall would.
+    """
+    for name in sorted(old_files):
+        if name in keep_files or name in STALE_KEEP:
+            continue
+        path = target / name
+        if backups.pop(name, None):
+            stashed = backup_dir(target) / Path(name).name
+            if stashed.is_file():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                # Both entries are on the game filesystem. shutil.move may
+                # fall back to overwriting the existing inode, corrupting the
+                # hard-linked rollback copy when the proxy name changes.
+                os.replace(stashed, path)
+                if logger:
+                    logger.info("restored original %s while upgrading", name)
+            continue
+        if path.is_file():
+            path.unlink(missing_ok=True)
+            if logger:
+                logger.info("removed stale %s", name)
+    for name in sorted(old_dirs):
+        if name in keep_dirs:
+            continue
+        if _remove_payload_dir(target, name, backups) and logger:
+            logger.info("removed stale %s/", name)
+        # A directory omitted from the new layout no longer displaces the
+        # original. Return it now, like a DLL when switching proxies.
+        if name in backups:
+            _return_original(backup_dir(target) / backups[name], target / name)
+            del backups[name]
+
+
+def _snapshot_file(source, destination):
+    # The installer writes through atomic replacement or rename, so a hard
+    # link retains the old inode without copying the SDK. The optional live
+    # module still writes in-place, and Windows can change read-only flags.
+    if os.name != "nt" and Path(source).name != live.ASI_NAME:
+        try:
+            os.link(source, destination)
+            return
+        except OSError:
+            pass  # e.g. exFAT, or a game owned by another user
+    shutil.copy2(source, destination)
+
+
+@contextmanager
+def _recoverable_changes(target, names):
+    """Keep only the paths touched by one operation until the manifest commits."""
+    root = target.resolve()
+    paths = []
+    missing_parents = set()
+    for name in sorted({Path(n) for n in names}, key=lambda n: (len(n.parts), str(n))):
+        path = root / name
+        if (not name.parts or name.is_absolute() or ".." in name.parts
+                or path.is_symlink() or path.resolve() != path):
+            raise ValueError(f"설치 파일 경로를 확인하세요. {name}")
+        if any(parent in paths for parent in name.parents):
+            continue
+        paths.append(name)
+        missing_parents.update(root / parent for parent in name.parents if not (root / parent).exists())
+
+    stage = Path(tempfile.mkdtemp(prefix=".decky-", dir=root))
+    cleanup = True
+    try:
+        before = stage / "old"
+        previous = {}
+        for name in paths:
+            current, saved = root / name, before / name
+            if current.is_dir():
+                shutil.copytree(current, saved, symlinks=True, copy_function=_snapshot_file)
+            elif current.is_file():
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                previous[name] = current.stat()
+                _snapshot_file(current, saved)
+            elif current.exists():
+                raise ValueError(f"설치 파일 형식을 확인하세요. {name}")
+        try:
+            yield stage
+        except Exception as exc:
+            failed = []
+            for index, name in enumerate(paths):
+                current, saved = root / name, before / name
+                # Reverting a separately saved configuration would undo the very
+                # edit that stopped this transaction. Roll back all other files.
+                if isinstance(exc, IniConflict) and current == exc.path:
+                    continue
+                try:
+                    if current.exists():
+                        old = previous.get(name)
+                        if old:
+                            now = current.stat()
+                            if (os.path.samestat(old, now) and now.st_mtime_ns == old.st_mtime_ns
+                                    and now.st_size == old.st_size and now.st_mode == old.st_mode):
+                                continue
+                        # Never recursively delete a game directory to make room.
+                        os.replace(current, stage / str(index))
+                    if saved.exists():
+                        current.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(saved, current)
+                except OSError:
+                    failed.append(str(name))
+            for parent in sorted(missing_parents, key=lambda path: -len(path.parts)):
+                try:
+                    parent.rmdir()
+                except OSError:
+                    pass  # May already be gone, or contain unrelated data.
+            if failed:
+                cleanup = False
+                raise RuntimeError(f"일부 파일을 복구하지 못했습니다. {', '.join(failed)} · 복구 폴더 {stage}")
+            raise
+    finally:
+        if cleanup:
+            shutil.rmtree(stage, ignore_errors=True)
+
+
+def _tracked_hashes(manifest):
+    """Keep baselines for known, managed files. Never adopt a new file from disk."""
+    hashes = manifest.get("payload_sha256", {})
+    if not isinstance(hashes, dict):
+        raise ValueError("OptiScaler 설치 기록의 파일 확인 정보를 읽을 수 없습니다.")
+    files = set(_recorded_files(manifest))
+    known = dict(hashes)
+    proxy = manifest.get("filename")
+    if manifest.get("optiscaler_version") == "0.9.5" and proxy in PROXY_FILENAMES:
+        legacy = _LEGACY_095_HASHES.copy()
+        legacy[proxy] = legacy.pop("OptiScaler.dll")
+        # Older records list whole folders. Use the same pinned member
+        # list for change detection as for replacement and removal.
+        if legacy.keys() <= files:
+            # Only the complete pre-0.0.27 layout with no recorded hashes
+            # qualifies. An old ASI copied into a later install is an edit.
+            if (manifest.get("plugin") == "decky-optiscaler"
+                    and manifest.get("optipatcher") is True
+                    and INI_NAME in files and PATCHER_REL in files
+                    and _LEGACY_095_SUPPORT.keys() <= files
+                    and _LEGACY_095_MEMBERS.keys() <= set(manifest.get("dirs", []))
+                    and all(k not in manifest for k in
+                            ("preserved_artifacts", "plugins_created", "payload_sha256"))):
+                known[PATCHER_REL] = _LEGACY_026_PATCHER
+            legacy.update(_LEGACY_095_SUPPORT)
+            for name, (checksum, _) in sdk_runtime.FILES.items():
+                legacy[_recorded_payload_file(manifest, name)] = checksum
+            selected = manifest.get("fsr4_build")
+            if selected:
+                # Older plugin-selected community builds replace just this DLL.
+                key = _recorded_payload_file(manifest, FFX_UPSCALER_DLL)
+                legacy.pop(key, None)
+                build = fsr4build.find(selected.get("id")) if isinstance(selected, dict) else None
+                if build:
+                    legacy[key] = build["file_sha256"]
+            for name, digest in legacy.items():
+                known.setdefault(name, digest)
+        if manifest.get("optipatcher"):
+            known.setdefault(PATCHER_REL, OPTIPATCHER_SHA256)
+    if manifest.get("reframework_revision") == REFRAMEWORK_NIGHTLY_REVISION:
+        known.setdefault(REFRAMEWORK_DLL, REFRAMEWORK_NIGHTLY_DLL_SHA256)
+    return {name: digest for name, digest in known.items()
+            if name in files and name not in (INI_NAME, MANIFEST_NAME)}
+
+
+def _preservation_info(folder):
+    return {"preserved_folder": folder} if folder else {}
+
+
+@contextmanager
+def _protect_replacements(target, manifest, paths, logger, *, replacing=None):
+    """Preserve modified files only if this operation is about to replace or remove them."""
+    changed = []
+    for name, expected in _tracked_hashes(manifest).items():
+        if replacing is not None and name not in replacing:
+            continue
+        path = target / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_size and sdk_runtime.digest(path) != expected:
+            changed.append(name)
+    folder = _unused_backup_name(target, "decky-modified-files") if changed else None
+    if folder:
+        paths.add(folder)
+    with _recoverable_changes(target, paths) as stage:
+        if folder:
+            saved = target / folder
+            saved.mkdir()
+            for name in changed:
+                destination = saved / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                # Leave the active file in place until its replacement succeeds.
+                # A nested optional component can fail without aborting the base install.
+                shutil.copy2(target / name, destination)
+        yield stage, folder
+        if folder and logger:
+            logger.info("Preserved externally modified OptiScaler files in %s", saved)
+
+
+def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
+            logger=None, live_asi=None, optipatcher=None, reframework_files=None,
+            reframework_revision=None, *, check_paths=None):
+    """Copy OptiScaler into target_dir under the given proxy filename.
+
+    ``live_asi`` is the path to the compiled live-control plugin; when given it
+    is installed alongside OptiScaler so settings can be changed while playing.
+
+    ``optipatcher`` is the path to OptiPatcher.asi. It goes in the same plugin
+    folder and lets OptiScaler expose DLSS/DLSS-FG inputs in the games it has
+    patterns for, without DXGI spoofing.
+
+    ``reframework_files`` are the already-downloaded REFramework files for the
+    RE Engine games that cannot host OptiScaler without it. They go in through
+    the same ``place`` as everything else, on purpose: that is what puts them in
+    the manifest, stashes anything they displace, and takes them back out on
+    uninstall. A mod installed off to one side of that machinery is a mod this
+    plugin cannot promise to remove.
+    """
+    if filename not in PROXY_FILENAMES:
+        raise ValueError(f"unsupported filename: {filename}")
+
+    target = Path(target_dir)
+    payload = Path(payload_root)
+    if not target.is_dir():
+        raise NotADirectoryError(f"install target does not exist: {target}")
+    if not os.access(target, os.W_OK):
+        raise PermissionError(f"no write permission for {target}")
+    require_game_stopped(target, 'DLL을 교체하기 전에 게임을 종료하세요.')
+    source_dll = payload / "OptiScaler.dll"
+    if not _nonempty_file(source_dll):
+        raise FileNotFoundError(f"payload incomplete, missing {source_dll}")
+    if (not preserve_ini or not _nonempty_file(target / INI_NAME)) and not _nonempty_file(payload / INI_NAME):
+        raise FileNotFoundError(f"payload incomplete, missing {INI_NAME}")
+
+    old_manifest = _replacement_manifest(target) or {}
+    _check_sdk_layout(target, old_manifest)
+    previous = detect(target, include_fsr4=False)
+    ini_path = target / INI_NAME
+    if ini_path.is_symlink():
+        raise ValueError("OptiScaler.ini 원본 경로를 확인하세요.")
+    initial_ini = (_require_config(ini_path) if preserve_ini and _nonempty_file(ini_path)
+                   else IniFile(ini_path))
+    reframework_files = list(reframework_files or [])
+    paths = {filename, MANIFEST_NAME, INI_NAME, *old_manifest.get("files", []),
+             *old_manifest.get("dirs", []), *old_manifest.get("backups", {})}
+    paths.update(previous.get("extra_proxies", ()))
+    if previous.get("installed"):
+        paths.add(previous["filename"])
+    # An unmanaged legacy install saved the original beside the proxy. Keep
+    # that pair in the transaction, whether the user keeps or switches names.
+    legacy = {}
+    if previous.get("installed"):
+        # A managed proxy and a second legacy proxy can coexist. Only adopt
+        # the pair the current manifest does not already own or back up.
+        owned = {old_manifest.get("filename"), *old_manifest.get("files", ()),
+                 *old_manifest.get("backups", {})}
+        for name in (previous["filename"], *previous.get("extra_proxies", ())):
+            if name in owned:
+                continue
+            original = name + LEGACY_BACKUP_SUFFIX
+            if (target / original).is_file():
+                legacy[name] = original
+                paths.add(original)
+    paths.update(sdk_runtime.installed_file(target, n) for n in PAYLOAD_FILES if (payload / n).is_file())
+    paths.update(n for n in PAYLOAD_DIRS if (payload / n).is_dir())
+    paths.update(Path(source).name for source in reframework_files)
+    if sdk_runtime.onimusha(target):
+        paths.add(sdk_runtime.ONIMUSHA_SDK_DIR)
+    saved = set(old_manifest.get("backups", {}).values())
+    for name in paths:
+        # Only a pre-existing game file can become a new backup. Avoid
+        # copying unrelated (even very large) items that share the stash.
+        if (target / name).exists() and not (backup_dir(target) / Path(name).name).exists():
+            saved.add(Path(name).name)
+    paths.update(Path(BACKUP_DIR) / name for name in saved)
+    if old_manifest.get("sdk24") or (target / ".decky-sdk24-backup").exists():
+        from . import sdk24
+        paths.update([sdk24.BACKUP, *sdk24.FILES])
+    if reframework_files or (target / REFRAMEWORK_DLL).is_file():
+        paths.update(["re2_fw_config.txt", "re2_fw_config.txt.before-decky-menu",
+                      INI_NAME + ".before-decky-menu"])
+    disabled_live = {}
+    for rel in [f"{live.PLUGIN_SUBDIR}/{live.ASI_NAME}", f"OptiScaler/plugins/{live.ASI_NAME}"]:
+        if live_asi or (target / rel).is_file():
+            paths.add(rel)
+        if not live_asi and (target / rel).is_file():
+            disabled_live[rel] = _unused_backup_name(target, "decky-disabled-live-v15/" + rel)
+            paths.add(disabled_live[rel])
+    if optipatcher:
+        paths.update([PATCHER_REL, Path(BACKUP_DIR) / OPTIPATCHER_NAME])
+    # A proxy repair retains imported driver DLLs and the old framework if
+    # no replacement was downloaded. Do not copy or re-fingerprint those files.
+    retaining = {REFRAMEWORK_DLL, REFRAMEWORK_PD_PLUGIN, *FSR4_SUPPORT_FILES}
+    replacing = set(_recorded_files(old_manifest)) - retaining
+    replacing.update(Path(src).name for src in reframework_files if _nonempty_file(Path(src)))
+    if check_paths:
+        check_paths(target, paths.union(replacing, _cleanup_artifacts(old_manifest)))
+    with _protect_replacements(target, old_manifest, paths, logger, replacing=replacing) as (stage, preserved):
+        # Only publish a complete migration archive when the install succeeds.
+        archive = None
+        if old_manifest and old_manifest.get("optiscaler_version") != OPTISCALER_VERSION:
+            import zipfile
+            archive = stage / f"decky-before-v15-{time.time_ns()}.zip"
+            with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=1) as saved_zip:
+                for name in [*old_manifest.get("files", []), MANIFEST_NAME]:
+                    source = target / name
+                    if source.is_file() and source.resolve().is_relative_to(target.resolve()):
+                        saved_zip.write(source, name)
+        result = _install(target, payload, filename, preserve_ini, logger, live_asi, optipatcher,
+                          reframework_files, reframework_revision, old_manifest, previous, disabled_live, legacy, initial_ini)
+        if archive:
+            destination = target / archive.name
+            if destination.exists() or destination.is_symlink():
+                raise FileExistsError(f"이전 백업이 이미 있습니다. {destination}")
+            os.replace(archive, destination)
+        if preserved:
+            result["preserved_folder"] = preserved
+        return result
+
+
+def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatcher,
+             reframework_files, reframework_revision, old_manifest, previous, disabled_live, legacy, initial_ini):
+    source_dll = payload / "OptiScaler.dll"
+    ini_path = target / INI_NAME
+    if old_manifest.get("sdk24") or (target / ".decky-sdk24-backup").exists():
+        # Finish the legacy trial rollback before adopting the new default pair.
+        from . import sdk24
+        initial_ini.require_unchanged()
+        sdk24.restore(target)
+        initial_ini = IniFile(ini_path)
+        old_manifest = _replacement_manifest(target) or {}
+    require_base_runtime(target, old_manifest)
+    selected_build = (old_manifest.get("fsr4_build") or {}
+                      if old_manifest.get("optiscaler_version") == OPTISCALER_VERSION else {})
+    previous_upscaler = installed_upscaler(target)
+    if selected_build:
+        build = fsr4build.find(selected_build.get("id"))
+        if not build or not previous_upscaler.is_file() or sha256(
+                previous_upscaler) != build["file_sha256"]:
+            raise ValueError("Selected FSR 4 build is missing or changed. Enable it again or restore the bundled build first.")
+    old_files = set(_recorded_files(old_manifest))
+    old_dirs = set(old_manifest.get("dirs") or [])
+    backups = dict(old_manifest.get("backups") or {})
+    created = []
+    created_dirs = []
+    # What the game folder held before this install started. place() creates
+    # OptiScaler/ for the libraries, and without this the folder it just made
+    # would look like a pre-existing one and get stashed as if it were the
+    # game's own.
+    pre_existing = {entry.name for entry in target.iterdir()}
+
+    # Do not discard a current game file if an interrupted or external
+    # installation left an untracked file of the same name in our stash.
+    if backup_dir(target).is_dir():
+        replacing = {filename, INI_NAME, *PAYLOAD_DIRS, *PAYLOAD_FILES}
+        replacing.update(Path(path).name for path in reframework_files or [])
+        if sdk_runtime.onimusha(target):
+            replacing.difference_update(sdk_runtime.FILES)
+            replacing.add(sdk_runtime.ONIMUSHA_SDK_DIR)
+        for name in (replacing & pre_existing) - old_files - old_dirs - backups.keys():
+            saved = backup_dir(target) / name
+            if saved.exists() or saved.is_symlink():
+                raise ValueError(f"이전 백업이 이미 있습니다. {saved}")
+
+    # Capture a manual INI before either the defaults or the wiki modify it.
+    # Only the first installation owns this backup, including after repairs.
+    if ini_path.is_file() and INI_NAME not in old_files and INI_NAME not in backups:
+        saved = backup_dir(target) / INI_NAME
+        saved.parent.mkdir(exist_ok=True)
+        atomic_copy(ini_path, saved)
+        backups[INI_NAME] = saved.name
+
+    # Remove a previous install under a different filename so the game does not
+    # end up loading OptiScaler twice.
+    restored_proxies = set()
+    for name, original in legacy.items():
+        os.replace(target / original, target / name)
+        restored_proxies.add(name)
+    for stale in previous.get("candidates", []):
+        if stale == filename or stale in restored_proxies:
+            continue
+        stale_path = target / stale
+        if not _looks_like_optiscaler(stale_path):
+            continue
+        stale_path.unlink(missing_ok=True)
+        # If we displaced the game's own dll to install there, put it back now
+        # rather than leaving the game without it until uninstall.
+        if backups.pop(stale, None):
+            stashed = backup_dir(target) / stale
+            if stashed.is_file():
+                shutil.move(str(stashed), str(stale_path))
+                if logger:
+                    logger.info("restored original %s while moving proxy", stale)
+            # The name is the game's again, but the previous manifest still
+            # lists it as ours: without this the stale sweep below would delete
+            # the dll we just put back.
+            restored_proxies.add(stale)
+        elif logger:
+            logger.info("removed previous OptiScaler proxy %s", stale)
+
+    payload_hashes = {}
+
+    def place(src, dest_name):
+        dest = target / dest_name
+        if dest.is_dir():
+            raise ValueError(f"설치할 파일과 이름이 같은 폴더를 확인하세요. {dest_name}")
+        # Some games use a private subdirectory for the SDK.
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists() and dest_name in backups and dest_name not in old_files:
+            raise ValueError(f"원본 백업과 새 파일이 모두 있습니다. 설치 경로를 확인하세요. {dest_name}")
+        if dest.exists() and dest_name not in backups and dest_name not in created:
+            # Companion and REFramework libraries can contain the OptiScaler
+            # string too. Only a recognised proxy can be an untracked copy.
+            manual_proxy = (dest_name in PROXY_FILENAMES and dest_name not in restored_proxies
+                            and _looks_like_optiscaler(dest))
+            if dest_name not in old_files and not manual_proxy:
+                backups[dest_name] = _stash(target, dest, logger)
+        atomic_copy(src, dest)
+        payload_hashes[dest_name] = sdk_runtime.digest(src)
+        if dest_name not in created:
+            created.append(dest_name)
+
+    place(source_dll, filename)
+
+    initial_ini.require_unchanged()
+    ini_preserved = preserve_ini and _nonempty_file(ini_path)
+    upgrading = bool(old_manifest) and old_manifest.get("optiscaler_version") != OPTISCALER_VERSION
+    if not ini_preserved:
+        atomic_copy(payload / INI_NAME, ini_path)
+    created.append(INI_NAME)
+    if not ini_preserved or upgrading:
+        _apply_deck_fsr4_preset(ini_path, logger)
+    elif sdk_runtime.onimusha(target):
+        # These paths must follow the isolated SDK even when an existing
+        # flat install migrates to Onimusha's private library directory.
+        ini = IniFile(ini_path)
+        patch = sdk_runtime.compatibility_defaults(target)
+        ini.update(patch if sdk_runtime.ONIMUSHA_SDK_DIR not in old_dirs
+                   else {"Libraries": patch["Libraries"]})
+        ini.save()
+    if selected_build and not ini_preserved:
+        selected_ini = IniFile(ini_path)
+        selected_ini.update({'FSR': {'Fsr4Update':'auto', 'Fsr4ForceEnableInt8':'1'}})
+        selected_ini.save()
+    if upgrading:
+        ini = IniFile(ini_path)
+        known_sections = {section for section, _ in schema.SCHEMA}
+        for section, values in ini.to_dict().items():
+            # External plugins can store their own sections in the same INI.
+            if section not in known_sections:
+                continue
+            for key, value in values.items():
+                meta = schema.option(section, key)
+                if meta and meta["type"] == "bool" and value in ("0", "1"):
+                    # Match the basic panel and A/B profiles when upgrading
+                    # an older INI containing numeric switches.
+                    ini.set(section, key, "true" if value == "1" else "false")
+                elif meta is None or not schema.valid(meta, value):
+                    ini.set(section, key, 'auto')
+                elif section == 'Libraries' and value.lower().startswith('.\\optiscaler\\'):
+                    ini.set(section, key, '.\\' + value[len('.\\OptiScaler\\'):])
+        ini.save()
+
+    if sdk_runtime.onimusha(target):
+        sdk_dir = sdk_runtime.ONIMUSHA_SDK_DIR
+        if sdk_dir in pre_existing and sdk_dir not in old_dirs and sdk_dir not in backups:
+            backups[sdk_dir] = _stash(target, target / sdk_dir, logger)
+        created_dirs.append(sdk_dir)
+
+    for name in PAYLOAD_FILES:
+        destination = sdk_runtime.installed_file(target, name)
+        if name == FFX_UPSCALER_DLL and selected_build:
+            if previous_upscaler != target / destination:
+                place(previous_upscaler, destination)
+            else:
+                created.append(destination)
+            continue
+        src = payload / name
+        if src.is_file():
+            place(src, destination)
+
+    for name in PAYLOAD_DIRS:
+        src = payload / name
+        if not src.is_dir():
+            continue
+        dest = target / name
+        if dest.exists() and not dest.is_dir():
+            raise ValueError(f"설치할 폴더와 이름이 같은 파일을 확인하세요. {name}")
+        if (dest.exists() and name in pre_existing
+                and name not in backups and name not in old_dirs):
+            backups[name] = _stash(target, dest, logger)
+        members = [item.relative_to(payload).as_posix()
+                   for item in sorted(src.rglob("*")) if item.is_file()]
+        if dest.exists():
+            # A shared folder can acquire other mods between releases. A new
+            # member with the same name must not silently become ours.
+            root = target.resolve()
+            for member in members:
+                path = root / member
+                if (path.is_symlink() or path.resolve() != path
+                        or (path.exists() and member not in old_files)):
+                    raise ValueError(f"설치 전에 같은 이름의 추가 파일을 다른 곳으로 옮겨 주세요. {member}")
+        shutil.copytree(src, dest, dirs_exist_ok=True, copy_function=atomic_copy)
+        payload_hashes.update((member, sha256(target / member)) for member in members)
+        created.extend(members)
+        if name not in created_dirs:
+            created_dirs.append(name)
+
+    # Driver files explicitly imported by the user survive a proxy change.
+    created.extend(name for name in FSR4_SUPPORT_FILES if name in old_files and name not in created)
+
+    # Remove obsolete files when moving between layouts. Do not sweep names
+    # we just handed back to the game.
+    # Keep REFramework's original backup across reinstalls and fetch failures.
+    keep_ref = old_files.intersection({REFRAMEWORK_DLL})
+    if REFRAMEWORK_DLL in backups and not (target / REFRAMEWORK_DLL).exists():
+        keep_ref.add(REFRAMEWORK_DLL)
+    # The patcher transaction below owns both the ASI and its original backup.
+    _drop_stale(old_files - {PATCHER_REL}, old_dirs, set(created) | restored_proxies | keep_ref,
+                set(created_dirs), target, backups, logger)
+
+    # REFramework, for the games whose wiki entry says OptiScaler does nothing
+    # without it. One file (plus the revision stamp REF itself writes), placed
+    # next to the executable exactly as REF's own instructions describe.
+    ref_result = {"installed": False, "files": [], "error": None,
+                  "revision": reframework_revision}
+    for source in reframework_files or []:
+        source = Path(source)
+        if not _nonempty_file(source):
+            ref_result["error"] = f"missing {source.name}" if not source.is_file() else f"{source.name} 파일이 비어 있습니다."
+            continue
+        place(source, source.name)
+        ref_result["files"].append(source.name)
+    # A download can disappear after selection but before the copy. Preserve
+    # ownership of the installed revision until a new DLL actually replaces it.
+    if keep_ref and REFRAMEWORK_DLL not in ref_result["files"]:
+        # Keep ownership even while the DLL is missing. The separate repair
+        # action needs to distinguish its original backup from an unknown one.
+        created.append(REFRAMEWORK_DLL)
+        ref_result["revision"] = old_manifest.get("reframework_revision")
+        if _nonempty_file(target / REFRAMEWORK_DLL):
+            ref_result["files"].append(REFRAMEWORK_DLL)
+    ref_result["installed"] = REFRAMEWORK_DLL in ref_result["files"]
+    if ref_result["installed"] or ref_menu.installed(target):
+        ref_menu.configure(target)
+
+    # The live-control plugin: an .asi OptiScaler loads into the game process so
+    # frame generation and the upscaler can be changed without a restart.
+    live_result = {"installed": False, "error": None}
+    for rel, disabled in disabled_live.items():
+        previous_asi = target / rel
+        if previous_asi.is_file():
+            saved = target / disabled
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            if saved.exists() or saved.is_symlink():
+                raise FileExistsError(f"이전 백업이 이미 있습니다. {saved}")
+            os.replace(previous_asi, saved)
+    if live_asi:
+        outcome = live.install_asi(target, live_asi, logger)
+        if outcome.get("ok"):
+            live_result["installed"] = True
+            created.append(f"{live.PLUGIN_SUBDIR}/{live.ASI_NAME}")
+        else:
+            live_result["error"] = outcome.get("error")
+            if logger:
+                logger.warning("live control unavailable: %s", outcome.get("error"))
+
+    # Commit the base install first. Even if the optional ASI fails, the game
+    # retains a complete manifest for the files we have already installed.
+    had_patcher = PATCHER_REL in old_files
+    if had_patcher:
+        created.append(PATCHER_REL)
+    # Older managed PD companions stay in place during repair. Keep their
+    # ownership too, so uninstall can put the displaced original back.
+    if REFRAMEWORK_PD_PLUGIN in old_files and REFRAMEWORK_PD_PLUGIN not in created:
+        created.append(REFRAMEWORK_PD_PLUGIN)
+
+    for name, digest in _tracked_hashes(old_manifest).items():
+        if name in created:
+            payload_hashes.setdefault(name, digest)
+
+    preserved = old_manifest.get("preserved_artifacts")
+    if not isinstance(preserved, list):
+        preserved = sorted((pre_existing & set(CLEANUP_ARTIFACTS)) - old_files)
+
+    manifest = {
+        "plugin": "decky-optiscaler",
+        "live_asi": live_result["installed"],
+        "optipatcher": had_patcher,
+        "plugins_created": bool(old_manifest.get("plugins_created")),
+        "reframework": REFRAMEWORK_DLL in created,
+        "reframework_revision": ref_result["revision"],
+        "fsr4_build": selected_build,
+        "optiscaler_version": OPTISCALER_VERSION,
+        "filename": filename,
+        "installed_at": time.time(),
+        "files": created,
+        "payload_sha256": payload_hashes,
+        "dirs": created_dirs,
+        "backups": backups,
+        "backup_dir": BACKUP_DIR,
+        "preserved_artifacts": preserved,
+    }
+    _write_manifest(target, manifest)
+    patcher_result = {"installed": had_patcher and (target / PATCHER_REL).is_file(),
+                      "error": None}
+    if optipatcher or had_patcher:
+        try:
+            patcher_result.update(_change_patcher(target, manifest, optipatcher, logger, standalone=False))
+        except (OSError, ValueError) as exc:
+            patcher_result["error"] = str(exc)
+            if logger:
+                logger.warning("OptiPatcher unavailable: %s", exc)
+
+    return {
+        "path": str(target),
+        "filename": filename,
+        "version": OPTISCALER_VERSION,
+        "ini_preserved": ini_preserved,
+        "optipatcher": patcher_result,
+        "reframework": ref_result,
+        "launch_option": launch_option(filename),
+        "files": manifest["files"],
+        "dirs": created_dirs,
+        "backups": manifest["backups"],
+        "backup_dir": str(backup_dir(target)),
+        "fsr4": fsr4_status(target),
+        "live": live_result,
+    }
+
+
+def launch_option(filename):
+    """Steam launch options needed for Wine to load the proxy dll."""
+    if filename.lower().endswith(".asi"):
+        return "%command%"  # .asi is loaded by an ASI loader, no override needed
+    stem = filename[:-4] if filename.lower().endswith(".dll") else filename
+    return f'WINEDLLOVERRIDES="{stem}=n,b" %command%'
+
+
+def uninstall(target_dir, remove_ini=True, logger=None, *, keep_launch=False, check_paths=None):
+    """Remove OptiScaler, restoring everything it displaced."""
+    target = Path(target_dir)
+    if not target.is_dir():
+        raise NotADirectoryError(f"path does not exist: {target}")
+    require_game_stopped(target, 'OptiScaler를 삭제하기 전에 게임을 종료하세요.')
+
+    manifest = _replacement_manifest(target)
+    require_base_runtime(target, manifest)
+    preserved = None
+    initial_ini = IniFile(target / INI_NAME) if remove_ini else None
+    if manifest:
+        paths = {*manifest.get("files", []), *manifest.get("dirs", []), *manifest.get("backups", {}),
+                 MANIFEST_NAME, LAUNCH_RECORD_NAME, *_cleanup_artifacts(manifest)}
+        if manifest.get("live_asi"):
+            paths.update([live.CMD_FILE, live.STATUS_FILE, live.LOG_FILE,
+                          f"{live.PLUGIN_SUBDIR}/{live.ASI_NAME}"])
+        paths.update(Path(BACKUP_DIR) / name for name in manifest.get("backups", {}).values())
+        keep_original = None
+        if not remove_ini and INI_NAME in manifest.get("backups", {}) and (target / INI_NAME).is_file():
+            keep_original = _original_ini_name(target)
+            paths.add(keep_original)
+        if check_paths:
+            affected = paths.union(_recorded_files(manifest))
+            if keep_launch:
+                affected.discard(LAUNCH_RECORD_NAME)
+            if not remove_ini and (target / INI_NAME).is_file():
+                affected.discard(INI_NAME)
+            check_paths(target, affected)
+        with _protect_replacements(target, manifest, paths, logger) as (_, preserved):
+            if initial_ini:
+                initial_ini.require_unchanged()
+            removed, restored = _remove_managed(target, manifest, remove_ini, keep_original, logger, keep_launch=keep_launch)
+    else:
+        # A support DLL, Licenses directory or INI for another mod may have
+        # the same name as a bundled file. Only identified proxies are ours.
+        proxies = [name for name in PROXY_FILENAMES if _looks_like_optiscaler(target / name)]
+        if not proxies:
+            raise ValueError("OptiScaler 설치 파일을 찾을 수 없어 게임 파일 변경을 중단했습니다.")
+        paths = set(proxies)
+        paths.update(name + LEGACY_BACKUP_SUFFIX for name in proxies)
+        if remove_ini:
+            paths.add(INI_NAME)
+        if check_paths:
+            check_paths(target, paths)
+        removed, restored = [], []
+        with _recoverable_changes(target, paths):
+            for name in proxies:
+                (target / name).unlink()
+                removed.append(name)
+                legacy = target / (name + LEGACY_BACKUP_SUFFIX)
+                if legacy.is_file():
+                    os.replace(legacy, target / name)
+                    restored.append(name)
+            if initial_ini:
+                initial_ini.require_unchanged()
+            if remove_ini and (target / INI_NAME).is_file():
+                (target / INI_NAME).unlink()
+                removed.append(INI_NAME)
+
+    if logger:
+        logger.info(
+            "uninstalled OptiScaler from %s (%d removed, %d restored)",
+            target, len(removed), len(restored),
+        )
+    return {
+        "path": str(target),
+        "removed": removed,
+        "restored": restored,
+        **_preservation_info(preserved),
+        "backup_dir": str(backup_dir(target)),
+    }
+
+
+def _remove_managed(target, manifest, remove_ini, keep_original, logger, *, keep_launch=False):
+    removed = []
+    for name in _recorded_files(manifest):
+        if name == INI_NAME and not remove_ini:
+            continue
+        path = target / name
+        if path.is_file():
+            path.unlink()
+            removed.append(name)
+    for name in manifest.get("dirs", []):
+        if _remove_payload_dir(target, name, manifest.get("backups", {})):
+            removed.append(name + "/")
+    for name in _cleanup_artifacts(manifest):
+        path = target / name
+        if path.is_file():
+            path.unlink()
+            removed.append(name)
+    # Steam only accepts changes after the plugin has removed the files.
+    if not keep_launch and forget_launch_options(target):
+        removed.append(LAUNCH_RECORD_NAME)
+    restored = restore_backups(target, logger, keep_ini=not remove_ini,
+                               keep_original=keep_original, manifest=manifest)
+    if manifest.get("live_asi"):
+        for name in live.remove_asi(target, logger).get("removed", []):
+            if name not in removed:
+                removed.append(name)
+    elif manifest.get("plugins_created"):
+        _remove_empty_plugin_folder(target)
+    (target / MANIFEST_NAME).unlink()
+    return removed, restored
+
+
+def _unused_backup_name(target, name):
+    candidate = name
+    index = 0
+    while (target / candidate).exists() or (target / candidate).is_symlink():
+        index += 1
+        candidate = f"{name}-{index}"
+    return candidate
+
+
+def _original_ini_name(target):
+    return _unused_backup_name(target, INI_NAME + ".before-decky")
+
+
+def _return_original(item, destination):
+    # A previous version could leave a directory in the backup index long
+    # after relinquishing it. Never replace new files in such a directory.
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists() or destination.is_symlink():
+        if (not destination.is_symlink() and item.is_dir() and destination.is_dir()
+                and not any(destination.iterdir())):
+            destination.rmdir()
+        else:
+            raise ValueError(f"원본을 복원하기 전에 추가 파일을 다른 곳으로 옮겨 주세요. {destination}")
+    shutil.move(str(item), str(destination))
+
+
+def restore_backups(target_dir, logger=None, *, keep_ini=False, keep_original=None, manifest=None):
+    """Restore original destinations, including files inside subdirectories."""
+    target = Path(target_dir)
+    restored = []
+
+    stash = backup_dir(target)
+    if stash.is_dir():
+        if manifest is None:
+            manifest = read_manifest(target)
+            _check_install_record(target, manifest)
+        if not manifest:
+            return restored
+        for name, saved in sorted(manifest.get("backups", {}).items()):
+            item = stash / saved
+            destination = target / name
+            if keep_ini and destination == target / INI_NAME and destination.is_file():
+                destination = target / (keep_original or _original_ini_name(target))
+            _return_original(item, destination)
+            restored.append(destination.relative_to(target).as_posix())
+            if logger:
+                logger.info("restored %s from %s/", item.name, BACKUP_DIR)
+        try:
+            stash.rmdir()
+        except OSError:
+            if logger:
+                logger.warning("%s/ not empty, leaving it in place", BACKUP_DIR)
+
+    return restored
+
+
+def pe_file_version(path):
+    """Read the file version without loading each game's 55 MiB DLL into RAM."""
+    path = Path(path)
+    try:
+        identity = sdk_runtime.file_identity(path)
+        if identity is None:
+            return _scan_pe_version(path)
+        return _cached_pe_version(path, identity)
+    except OSError:
+        return None
+
+
+@lru_cache(maxsize=64)
+def _cached_pe_version(path, identity):
+    return _scan_pe_version(path)
+
+
+def _scan_pe_version(path):
+    import struct
+    with path.open("rb") as stream:
+        tail = b""
+        while chunk := stream.read(256 * 1024):
+            data = tail + chunk
+            marker = data.find(b"\xbd\x04\xef\xfe")
+            if 0 <= marker <= len(data) - 16:
+                minor, major, build, patch = struct.unpack_from("<HHHH", data, marker + 8)
+                return major, minor, patch, build
+            # The signature or its version tuple can straddle the next block.
+            tail = data[-15:]
+    return None
+
+
+def verify_install(target_dir, payload_root):
+    """Check that every bundled file really landed in the game folder.
+
+    Answers the practical question "did the install actually override what the
+    game shipped?" by comparing size and content against the payload.
+    """
+    target = Path(target_dir)
+    payload = Path(payload_root)
+    manifest = read_manifest(target)
+    entries = []
+
+    _check_install_record(target, manifest)
+    try:
+        require_base_runtime(target, manifest)
+        _sdk_destinations(target, manifest, sdk_runtime.FILES, update_ini=True)
+        can_restore_sdk = True
+    except ValueError:
+        can_restore_sdk = False
+    ffx = target / _recorded_payload_file(manifest, FFX_UPSCALER_DLL)
+    actual_build = fsr4build.identify(ffx)
+    proxy = (manifest or {}).get("filename")
+    if proxy not in PROXY_FILENAMES:
+        proxy = next((name for name in PROXY_FILENAMES if _looks_like_optiscaler(target / name)),
+                     DEFAULT_PROXY)
+    for name in [proxy, *PAYLOAD_FILES]:
+        source = payload / ("OptiScaler.dll" if name == proxy else name)
+        destination = target / _recorded_payload_file(manifest, name)
+        record = {
+            "name": name,
+            "present": destination.is_file(),
+            "matches_payload": False,
+            "size": destination.stat().st_size if destination.is_file() else 0,
+            "expected_size": source.stat().st_size if source.is_file() else 0,
+        }
+        if name == FFX_UPSCALER_DLL:
+            selected = (manifest or {}).get("fsr4_build") or {}
+            build = fsr4build.find(selected.get("id", "bundled")) if isinstance(selected, dict) else None
+            record["matches_payload"] = bool(
+                record["present"] and build and actual_build
+                and actual_build["sha256"] == build["file_sha256"])
+            if build and build.get("file_bytes"):
+                record["expected_size"] = build["file_bytes"]
+        elif record["present"] and source.is_file() and record["size"] == record["expected_size"]:
+            expected_hash = sdk_runtime.FILES[name][0] if name in sdk_runtime.FILES else sha256(source)
+            record["matches_payload"] = sha256(destination) == expected_hash
+        entries.append(record)
+
+    # A matching primary DLL is insufficient if another OptiScaler proxy can
+    # also be loaded. Use the same content check as the game library.
+    for name in PROXY_FILENAMES:
+        path = target / name
+        if name != proxy and path.is_file() and _looks_like_optiscaler(path):
+            entries.append({"name": name, "present": True, "matches_payload": False,
+                            "size": path.stat().st_size, "expected_size": 0})
+
+    # INI values are user-editable. Whitespace and comments are not settings.
+    config = target / INI_NAME
+    size = config.stat().st_size if config.is_file() else 0
+    entries.append({"name": INI_NAME, "present": config.is_file(),
+                    "matches_payload": size > 0 and IniFile(config).has_settings(),
+                    "size": size, "expected_size": 0})
+    # The plugin can own more than the bundled DLLs. Check only the optional
+    # files it actually installed; an unrelated manual mod is not a failure.
+    managed = set((manifest or {}).get("files", []))
+    hashes = _tracked_hashes(manifest or {})
+    for name in (REFRAMEWORK_DLL, REFRAMEWORK_PD_PLUGIN, *FSR4_SUPPORT_FILES):
+        if name not in managed:
+            continue
+        path = target / name
+        size = path.stat().st_size if path.is_file() else 0
+        expected = hashes.get(name)
+        if name == REFRAMEWORK_DLL and manifest.get("reframework_revision") == REFRAMEWORK_NIGHTLY_REVISION:
+            expected = REFRAMEWORK_NIGHTLY_DLL_SHA256
+        matches = size > 0 and (not expected or sdk_runtime.digest(path) == expected)
+        entries.append({"name": name, "present": path.is_file(), "matches_payload": matches,
+                        "size": size, "expected_size": 0})
+    if PATCHER_REL in (manifest or {}).get("files", []):
+        patcher = target / PATCHER_REL
+        entries.append({
+            "name": PATCHER_REL, "present": patcher.is_file(),
+            "matches_payload": patcher.is_file() and sha256(patcher) == OPTIPATCHER_SHA256,
+            "size": patcher.stat().st_size if patcher.is_file() else 0,
+            "expected_size": 0,
+        })
+
+    for name in PAYLOAD_DIRS:
+        destination = target / name
+        folder = payload / name
+        complete = destination.is_dir() and folder.is_dir()
+        for original in folder.rglob("*"):
+            if not original.is_file():
+                continue
+            copied = destination / original.relative_to(folder)
+            if not copied.is_file() or sha256(copied) != sha256(original):
+                complete = False
+                break
+        entries.append({
+            "name": name + "/",
+            "present": destination.is_dir(),
+            "matches_payload": complete,
+            "size": 0,
+            "expected_size": 0,
+        })
+
+    version = pe_file_version(ffx) if ffx.is_file() else None
+    fsr4_capable = bool(version and version[:3] >= FSR4_MIN_SDK_VERSION[:3])
+
+    problems = [e["name"] for e in entries if not e["present"] or not e["matches_payload"]]
+    return {
+        "path": str(target),
+        "files": entries,
+        "problems": problems,
+        "complete": not problems,
+        "fsr4_build": actual_build,
+        "can_restore_sdk": can_restore_sdk,
+        "ffx_upscaler": {
+            "present": ffx.is_file(),
+            "version": ".".join(str(n) for n in version) if version else None,
+            "fsr4_capable": fsr4_capable,
+        },
+    }

@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|winmm.dll
+
+|**OS**
+|Windows 11 24H2
+
+|**GPU**
+|Radeon RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS (Update RTX Remix)
+
+|**Settings**
+|
+
+|**FG-Settings**
+|Crashes when attempting to Enable.
+
+|**Known Issues**
+|Menu overlay doesn’t show.
+
+|**Notes**
+a|* Updating RTX Remix improves performance, doesn't affect Optiscaler.
+* FSR 4 VK w/DX12 seems to run fine with little overhead.
+
+|**Reported By**
+|Mine18
+|=== 

@@ -1,0 +1,47 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `OptiScaler.asi`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR2 (not working)
+
+|**Settings**
+|`Dxgi=false` - _already applied in 0.9 builds_
+
+|**FG-Settings**
+a|
+* DLSSG via SL -> XeFG - recommended
+
+|**Known Issues**
+a|
+* *Only recommended if standard dxgi.dll doesn't work*
+** Requires using OptiScaler as `OptiScaler.asi` with `Ultimate ASI Loader`, otherwise crashes on launch 
+** Download https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases[Ultimate ASI Loader x64] 
+** Rename ASI loader dll (_usually dinput8.dll_) to `*winmm.dll*`, add it to the game folder where OptiScaler is installed as `*OptiScaler.asi*` 
+** Set `LoadAsiPlugins=true` in `OptiScaler.ini`
+
+---
+
+* Might also require `Fakenvapi` _(already bundled with 0.9 builds)_
+* MS Store/GP version of the game is supported, but **Opti Overlay does not work** - requires changing settings through `OptiScaler.ini` - https://github.com/optiscaler/OptiScaler/issues/462[link]
+* FSR2 inputs don't work and should be disabled with `EnableFsr2Inputs=false` - _Opti 0.7.8+ already apply this_
+
+|**Notes**
+a|
+* Reactive Mask Bias at 0.65 seems to fix the flickering lights and improve car ghosting  
+* Car ghosting is unavoidable with FSR-FG - if your GPU is supported (has DP4a), better to use XeFG
+
+
+|**Reported By**
+|TheRazerMD
+|=== 

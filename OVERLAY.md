@@ -1,6 +1,6 @@
 # 성능 오버레이 사용법
 
-Decky Proton FSR v0.1.1은 Steam 게임 모드의 MangoApp을 사용합니다. FSR을 켜지 않아도 성능을 표시할 수 있습니다. 내장 오버레이는 처음 설치할 때 꺼져 있습니다.
+Decky Proton FSR v0.1.2는 Steam 게임 모드의 MangoApp을 사용합니다. FSR을 켜지 않아도 성능을 표시할 수 있습니다. 내장 오버레이는 처음 설치할 때 꺼져 있습니다.
 
 ## MangoPeel Neo에서 옮기기
 

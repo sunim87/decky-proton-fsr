@@ -1,0 +1,115 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`d3d12.dll`, `dbghelp.dll`
+
+|**OS**
+|W11 24H2, Bazzite
+
+|**GPU**
+|RX 9070 XT, RTX 4070S
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* *After July update*, devs have added native FSR4 and seem to have broken the FSR4 Update method in the process. Changing any AMD FSR SDK file results in not being able to see FSR4 in OptiScaler.
+** *_Workaround_* - adding the FSR4 driver binary - `amdxcffx64.dll` - into the game folder will let Opti load it and correctly update to FSR4 _(e.g. 4.1.1 *, the asterisk indicates driver upgrade)_.
+
+---
+
+* *Launching in DX12 is required to use OptiScaler.* The launcher only exposes the option on Nvidia cards. To fix this on AMD/Intel:
+
+** *Windows (official launcher)*:
+. Install OptiScaler as `d3d12.dll`.
+. Add the `-use-d3d12` launch option in the game's shortcut.
+. Set `Dxgi=true` in `OptiScaler.ini`.
++
+___
+** *Windows (Steam)*
+
+. Install OptiScaler as `d3d12.dll`.
+. Set `"C:\Program Files (x86)\Steam\steamapps\common\Zenless Zone Zero\games\ZenlessZoneZero Game\ZenlessZoneZero.exe" -use-d3d12 %command%` in Steam's launch options **_(edit the file path to match your game's exe location)_**. This is required to skip the launcher which ignores the launch commands!
+. Set `Dxgi=true` in `OptiScaler.ini`.
++
+___
+** *Linux (`Dxgi=true` doesn't work)*
+
+1. Install OptiScaler as `d3d12.dll` in `steamapps/common/Zenless Zone Zero/games/ZenlessZoneZero Game`.
+2. Create a `dxvk.conf` file in `steamapps/common/Zenless Zone Zero`
+3. Paste the following into `dxvk.conf` and save the file:
+```conf
+dxgi.customVendorId = 10DE
+dxgi.hideAmdGpu = True
+dxgi.hideNvidiaGpu = False
+dxgi.customDeviceId = 2786
+dxgi.customDeviceDesc = "NVIDIA GeForce RTX 4070"
+```
+4. Use the following environmental variables:  
+
+* https://github.com/user-attachments/files/35302573/env.vars.txt[Env vars text file] OR below
+* `DXVK_CONFIG_FILE=dxvk.conf WINEDLLOVERRIDES="d3d12=n,b" bash -c 'exec "${@/HYP.exe/games\/ZenlessZoneZero Game\/ZenlessZoneZero.exe}"' -- %command% -use-d3d12`
+** the %command% part needs to be --, not a single emdash _(thanks, Github)_
+
+___
+
+* FSR 3.1 FG inputs have no HUD and break on opening menus. Use DLSSG via Streamline FG inputs instead.
+* When using FSR4 with DLSS inputs, enable `Non-Linear sRGB` to fix the black screen output. _(Non-Linear Color Space might be enough)_
+
+|**Notes**
+a|
+* Only unblocked filenames for OptiScaler are `d3d12.dll` and `dbghelp.dll`.
+* Each upscaler is locked to their own FG tech.
+
+|**Reported By**
+|onehoon, Saenu, PeterPaaaaarker, Um, biri, TheRazerMD, April, sokilo_ej
+|=== 
+
+---
+
+=== Linux / Proton (FSR inputs + FSR FG)
+
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v10.0.0-dev-20261220 (badcda70)
+
+|**Filename**
+|`dxgi.dll`, loaded by the Proton build's OptiScaler support from `system32/umu` (`WINE_OPTISCALER_NAME=dxgi.dll`), not from the game folder
+
+|**OS**
+|CachyOS (Linux 7.3), Proton-wineland 11.0, Steam
+
+|**GPU**
+|RX 9060 XT (RADV, Mesa 26.3)
+
+|**Upscaler Inputs**
+|FFX (the game's native FSR)
+
+|**FG Inputs**
+|FSR FG (FFX) -> FSR FG output (`FGInput=fsrfg`, `FGOutput=fsrfg`)
+
+|**Known Issues**
+a|
+* `-use-d3d12` is required, and the Steam launch options must skip the launcher, e.g. `bash -c 'c=("$@"); c[-1]="${c[-1]%/*}/games/ZenlessZoneZero Game/ZenlessZoneZero.exe"; exec "${c[@]}" -use-d3d12' _ %command%`
+* Without `-use-d3d12` the game runs in DX11; `-force-vulkan` is ignored (no Vulkan renderer on PC)
+* While switching between gameplay and dialogs/menus, FG turns on and off every frame for a few seconds (the game turns FG off in dialogs), which spams the log at `LogLevel=2`
+
+|**Notes**
+a|
+* The old "FSR 3.1 FG inputs have no HUD and break on menus" issue did not happen on v10 here: HUD fine with FG on, FG fine after menus
+* `Dxgi=true` works with this loading method, no `dxvk.conf` spoof needed
+* `UpscaleRatioOverride` 1.0 (native AA) works with FFX inputs
+* Anti-Lag 2 through the built-in fakenvapi: `ForceReflex=2`, `LowLatencyOutput=3`; with OptiScaler FG, `FramerateLimit` is the output cap (180 = 90 base)
+* Pick FSR + FSR Frame Generation in the game's graphics menu
+
+|**Reported By**
+|francomeisterm
+|===

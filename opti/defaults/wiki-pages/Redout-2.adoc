@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+| every OptiScaler version
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|every OS
+
+|**GPU**
+|every GPU
+
+|**Upscaler Inputs**
+|XeSS-only game
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Since XeSS UE plugin doesn’t provide depth, only game XeSS → Opti XeSS/FSR4 will work, other upscalers won’t 
+
+|**Notes**
+|https://github.com/optiscaler/OptiScaler/issues/304
+
+|**Reported By**
+|Anon
+|=== 

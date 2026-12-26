@@ -1,0 +1,39 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11 24H2
+
+|**GPU**
+|AMD Radeon 6950XT, Intel Arc B580, 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3, XeSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* When using OptiPatcher, due to extra checks when not spoofing, to expose DLSS/DLSS-FG properly, requires setting `UpscalingMethod=2` in *GameUserSettings.ini* in `AppData\Local\RoboCop\Saved\Config\Windows` (also maybe `NvidiaReflexLowLatency=1` if it isn't exposed already)
+** _Switching away from DLSS in game settings will require repeating this step_
+
+---
+
+* Spoofing on Intel Arc GPUs seems to cause rainbow artifacts - use `Dxgi=false` in Optiscaler.ini and stick to FSR3 or XeSS inputs - https://github.com/optiscaler/OptiScaler/issues/443[link]
+* Native coupled FSR 3.0 FG doesn't play well when replacing FSR upscaler with Optiscaler (not smooth, drunken feeling)
+
+|**Notes**
+|FSR3 hooking works
+
+|**Reported By**
+|TheRazerMD
+|=== 

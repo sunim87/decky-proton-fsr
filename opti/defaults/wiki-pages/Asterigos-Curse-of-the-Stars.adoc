@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `d3d12.dll` (required for DLSS on Nvidia)
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|FSR2
+
+|**FG Inputs**
+|OptiFG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* Minimum upscaling ratio is 1.01, value of 1.0 (DLAA/Native AA) disables upscaling.
+* Installing OptiScaler as `d3d12.dll` is required to use DLSS on Nvidia; otherwise, the game may crash.
+
+|**Notes**
+a|
+* Nvidia users need to paste the `nvngx_dlss.dll` (DLSS DLL) file in the game's folder to use DLSS. 
+
+|**Reported By**
+|TheRazerMD
+|=== 

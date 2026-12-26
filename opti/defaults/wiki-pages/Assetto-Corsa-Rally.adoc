@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR3.1 (check below)
+
+|**FG Inputs**
+|DLSSG via Streamline, FSR 3.1 FG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* To fix FSR3.1 inputs crashes, create a file called Engine.ini in `%LOCALAPPDATA%\acr\Saved\Config\Windows`, add https://github.com/optiscaler/OptiScaler/wiki/Unreal-Engine-Tweaks#when-using-fsr31-inputs-and-the-game-is-crashing[these commands], and make it read-only.
+**  Recommended to just use DLSS/XeSS inputs instead
+
+|**Notes**
+|-
+
+|**Reported By**
+|TheRazerMD
+|=== 

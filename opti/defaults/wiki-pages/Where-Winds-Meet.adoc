@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS
+
+|**FG Inputs**
+|DLSSG via SL
+
+|**Known Issues**
+a|
+* Devs have broken spoofing, so no access to DLSS and DLSS-FG
+* DLSS and DLSS-FG may be available with the below ASI plugin _(apparently may be crash prone)_
+** https://github.com/Overclockers/OptiScaler-Releases/releases/tag/amd_spoofing_enhance_0.0.2[AMD Spoofing enhance]
+** Put `AmdSpoofing.asi` in `plugins` or `OptiScaler\plugins` _(depending on Opti 0.9 or v10)_ and set `LoadAsiPlugins=true` in *OptiScaler.ini*
+
+|**Notes**
+a|
+* If the above mod doesn't work properly, then it's recommended to use XeSS inputs and OptiFG -> XeFG/DLSSG
+
+|**Reported By**
+|zhlipy., id9442
+|=== 

@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1/4, XeSS
+
+|**FG Inputs**
+a|
+* OptiFG -> XeFG recommended
+
+|**Known Issues**
+a|
+* If using HDR and XeFG, then it might be required to set `r_HDRPipeline=2` in `user.cfg` to force HDR10 output that's compatible with XeFG
+** _More info on https://www.pcgamingwiki.com/wiki/Kingdom_Come:_Deliverance_II#Vignette[PCGW entry]_
+
+|**Notes**
+a|
+* Game has no Reflex or DLSS-FG, so no need for spoofing to access DLSS inputs on AMD/Intel
+** Recommended to say No to DLSS inputs, or set `Dxgi=false` in OptiScaler.ini
+
+
+|**Reported By**
+|-
+|=== 

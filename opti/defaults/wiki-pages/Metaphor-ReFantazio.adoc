@@ -1,0 +1,40 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS (read notes)
+
+|**FG Inputs**
+|None
+
+|**Known Issues**
+a|
+* FSR3 inputs *don't get hooked*. Use DLSS inputs instead.
+* OptiScaler's Upscale Ratio Override *doesn't work*.
+** The input resolution can be changed in 25% intervals from 50% to 200% in-game using the *Rendering Scale* option inside the *Graphics Settings*.
+
+|**Notes**
+a|
+* *To install OptiScaler:*
+1. Download and extract https://github.com/Filoppi/Luma-Framework/releases/latest/download/Luma-Metaphor.zip[Luma] into the game folder (next to METAPHOR.exe).
+2. Rename `dxgi.dll` to `ReShade64.dll`.
+3. Extract the OptiScaler files into the game folder, run the setup file, and select `dxgi.dll` for the filename.
+4. Set `LoadReshade=true` in `OptiScaler.ini`.
+5. Launch the game and open the Reshade menu using the Home button.
+6. Go to the Luma tab and select DLSS for the Super Resolution option.
+
+
+|**Reported By**
+|-
+|=== 

@@ -19,11 +19,12 @@ const upgrade = "PROTON_FSR4_UPGRADE=" + deck.path;
 test("Decky LSFG checks its wrapper, layer, configured DLL and per-game profile independently", () => {
   const registered = { ...deck, lsfgProfile: true };
   assert.equal(lsfgIssue("lsfg", registered), undefined);
+  assert.equal(lsfgIssue("lsfg", deck), undefined);
   for (const [key, message] of [
     ["lsfg", /래퍼/],
     ["lsfgLayer", /레이어/],
     ["lsfgDll", /DLL/],
-    ["lsfgProfile", /프로필/],
+
   ] as const) {
     const issue = lsfgIssue("lsfg", { ...registered, [key]: false });
     assert.equal(issue?.block, true);

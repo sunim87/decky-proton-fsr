@@ -78,9 +78,7 @@ export function lsfgIssue(renderer: Renderer, status: Status) {
       block: profile,
       message: "LSFG-VK에 지정한 DLL을 읽을 수 없습니다. Lossless Scaling 설치 경로를 확인하세요.",
     };
-  if (profile && status.lsfgProfile === false)
-    return { block: true, message: "이 게임의 프로필을 Decky LSFG-VK에 등록하세요." };
-  if (profile && status.lsfgProfile !== true)
+  if (profile && status.lsfgProfile == null)
     return {
       block: false,
       message: "게임 프로필을 확인할 수 없습니다. Decky LSFG-VK에서 등록 여부를 확인하세요.",
@@ -226,10 +224,16 @@ export interface Plan {
   text: string;
   changes: string[];
 }
-export function combine(base: string, input: Settings, status: Status): Plan {
+import { wrapZenless, zenlessCommand } from "./zenless";
+
+export function combine(base: string, input: Settings, status: Status, cleanAuto = false): Plan {
+  if (base.includes(zenlessCommand)) {
+    const plan = combine(base.replace(zenlessCommand, "%command%"), input, status, cleanAuto);
+    return { ...plan, text: wrapZenless(plan.text) };
+  }
   const s = forProfile(input, status);
   const { flags, wrapper } = parts(s, status);
-  if (!s.fsr && s.renderer === "keep") return { text: base, changes: [] };
+  if (!s.fsr && s.renderer === "keep" && !(cleanAuto && status.lsfgProfile)) return { text: base, changes: [] };
   const words = tokenize(base);
   const managed = status.lsfgProfile === true;
   const replaceRenderer = managed || s.renderer !== "keep";
@@ -246,7 +250,7 @@ export function combine(base: string, input: Settings, status: Status): Plan {
   const replacesKey = (key: string, value?: string) =>
     (s.fsr && (fsrKeys.test(key) || fgKeys.test(key))) ||
     // Preserve explicit opt-outs such as DISABLE_LSFGVK=1.
-    (managed && key.startsWith("LSFGVK_") && lsKeys.test(key)) ||
+    (managed && ((key.startsWith("LSFGVK_") && lsKeys.test(key)) || (cleanAuto && fgKeys.test(key)))) ||
     (s.renderer !== "keep" && (fgKeys.test(key) || lsKeys.test(key)) &&
       !(s.renderer === "mako" && lsfgOptOut(key, value))) ||
     (s.renderer === "manual" && s.wsi && key === "ENABLE_GAMESCOPE_WSI");

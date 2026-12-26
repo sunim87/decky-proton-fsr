@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|dxgi.dll
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR3.1
+
+|**FG Inputs**
+a|
+* DLSSG via SL
+
+|**Known Issues**
+a|
+* If first time booting the game and stuck on Logging in, try removing OptiScaler and logging in first then adding OptiScaler back
+* Due to game being quite buggy, switching around upscalers can break the FG HUDless resource
+** In that case, just restart the game and it should work properly again
+
+|**Notes**
+a|
+* Upscaler and FG seem to be vendor locked, as well as Latency Reduction
+** DLSS only works with DLSS-FG etc.
+* Recommended to set Latency Reduction to Vendor specific
+
+|**Reported By**
+|TheRazerMD
+|=== 

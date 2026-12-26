@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9060XT, 9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR2 (not working)
+
+|**FG Inputs**
+|-
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* FSR2 inputs don't work - use XeSS or DLSS instead
+
+|**Notes**
+a|
+* -
+
+|**Reported By**
+|CriticalComposer, TheRazerMD
+|=== 

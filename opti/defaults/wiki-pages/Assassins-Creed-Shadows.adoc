@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 6700 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* To avoid crashes:
+** Disable the Ubisoft overlay by clicking on your profile in the Ubisoft Connect app -> Settings -> Interface -> uncheck "Enable in-game overlay for supported games".
+** Enable `Use Microsoft Detours API hooking` in RTSS, also recommended to disable `Inject NVIDIA Reflex latency markers`. For more details, read https://github.com/optiscaler/OptiScaler/wiki/Known-Issues[here].
+** Don't use Opti as winhttp.dll
+* You may need to enable FSR FG in-game to open the OptiScaler menu. 
+
+|**Notes**
+a|
+* Spoofing is disabled by default as DLSS and DLSS-FG inputs are unlocked without it.
+
+|**Reported By**
+|Cryssness, Bayu
+|=== 

@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 6950XT, RTX 5070 Ti
+
+|**Upscaler Inputs**
+|DLSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Opti Overlay can't hook display inputs and it doesn't show up when invoked - https://github.com/optiscaler/OptiScaler/issues/589#issuecomment-3067040683[issue link]
+* **Workaround** - combine with **SpecialK** - had best results with Option 1 SK GUI - https://github.com/optiscaler/OptiScaler/wiki/Compatibility-with-other-mods-(Reshade,-SpecialK)#specialk[link]
+* Mouse inputs do not work in the overlay - requires using keyboard navigation - arrow keys, tab and space
+* FSR3.1 inputs seem to be broken
+
+|**Notes**
+|-
+
+|**Reported By**
+|By-U, TheRazerMD, san9
+|=== 

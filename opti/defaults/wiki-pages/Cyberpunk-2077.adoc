@@ -1,0 +1,39 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.3
+
+|**Filename**
+|`dxgi.dll`, `wininet.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3, FSR3.1/4, XeSS
+
+|**FG Inputs**
+a|
+* DLSSG via Streamline
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* Avoid using DLSS inputs on AMD/Intel with PT as the game tries to force DLSS RR, leading to a *noisy image*.
+** Use either FSR or XeSS inputs _(XeSS are considered better)_.
+* *Avoid FSR-FG inputs!*
+
+|**Notes**
+a|
+* +++<s>AMD currently crashes on RT Reflections/PT, which is a known driver issue. Use this https://www.nexusmods.com/cyberpunk2077/mods/25673[mod] to fix it.</s>+++
+** *Fixed as of AMD driver 26.3.1*
+
+
+|**Reported By**
+|Yes
+|=== 

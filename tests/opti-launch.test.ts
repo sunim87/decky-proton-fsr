@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {hasDeckOverride, launchForInstalledProxy, mergeLaunchOptions} from "../src/opti/launchOptions";
+import type {AutoPlan} from "../src/opti/types";
+import {framePlan} from "../src/opti/framePlan";
+import {defaults, type Status} from "../src/commands";
+
+const status: Status = {ok:true, message:"", state:"missing", path:"", mako:true,
+  makopath:"/home/deck/.local/bin/mako-run", lsfg:true, lsfgLayer:true, lsfgDll:true,
+  lsfgProfile:false, protons:[]};
+const wanted = launchForInstalledProxy("dxgi.dll",null);
+test("OptiScaler keeps existing options and swaps only frame generation",()=>{
+  const base = 'PROTON_FSR4_MODEL=int8_lite %command% -dx12';
+  const mako = framePlan(base,wanted,{...defaults,renderer:"mako"},status).text;
+  assert.ok(mako.includes("mako-run %command% -dx12"));
+  const manual = framePlan(mako,wanted,{...defaults,renderer:"manual", multiplier:3, scale:70},status).text;
+  assert.ok(manual.endsWith("~/.lsfg %command% -dx12"));
+  assert.doesNotMatch(manual,/LSFGVK_|ENABLE_GAMESCOPE_WSI|mako-run|PROTON_FSR4_UPGRADE/);
+  assert.ok(manual.includes("PROTON_FSR4_MODEL=int8_lite"));
+  assert.equal(framePlan(manual,wanted,defaults,status).text,manual);
+  const auto = framePlan(manual,wanted,{...defaults,renderer:"mako"},{...status,lsfgProfile:true}).text;
+  assert.doesNotMatch(auto,/LSFGVK_|mako-run/);
+  assert.match(auto,/PROTON_FSR4_MODEL=int8_lite %command% -dx12/);
+});
+test("OptiScaler blocks absent renderers and unknown automation states",()=>{
+  for (const patch of [{lsfg:false},{lsfgLayer:false},{lsfgDll:null},{lsfgProfile:null}])
+    assert.throws(()=>framePlan("",wanted,{...defaults,renderer:"lsfg"},{...status,...patch}));
+  assert.throws(()=>framePlan("",wanted,{...defaults,renderer:"mako"},{...status,mako:false}));
+});
+
+test("OptiScaler applies the global SteamDeck setting to DLL and ASI plans", () => {
+  for (const filename of ["dxgi.dll","version.dll","OptiScaler.asi"]) {
+    const wanted = launchForInstalledProxy(filename,null);
+    assert.ok(hasDeckOverride(wanted));
+    const original = 'SteamDeck=1 FOO=bar mako-run %command% -windowed';
+    const merged = mergeLaunchOptions(original,wanted);
+    assert.ok(hasDeckOverride(merged));
+    assert.ok(merged.includes("FOO=bar mako-run %command% -windowed"));
+    assert.equal(mergeLaunchOptions(merged,wanted),merged);
+  }
+});
+test("OptiScaler preserves wiki arguments and distinguishes game arguments from the environment", () => {
+  const plan = {filename:"dxgi.dll",launch_options:'WINEDLLOVERRIDES="dxgi=n,b;dinput8=n,b" %command% -dx12'} as AutoPlan;
+  for (const filename of ["dxgi.dll","version.dll"]) {
+    const value = launchForInstalledProxy(filename,plan);
+    assert.ok(hasDeckOverride(value));
+    assert.ok(value.includes("dinput8=n,b"));
+    assert.ok(value.endsWith("%command% -dx12"));
+  }
+  assert.equal(hasDeckOverride("%command% SteamDeck=0"),false);
+  assert.equal(hasDeckOverride("SteamDeck=0 SteamDeck=1 %command%"),false);
+});
+
+import {hasLaunchFlags,hasOverride} from "../src/opti/launchOptions";
+import {zenlessCommand} from "../src/zenless";
+import {spawnSync} from "node:child_process";
+import {existsSync} from "node:fs";
+
+const zzz = launchForInstalledProxy("d3d12.dll", {
+  game:"Zenless Zone Zero",filename:"d3d12.dll",launch_flags:["-use-d3d12"],
+  launch_options:'SteamDeck=0 WINEDLLOVERRIDES="d3d12=n,b" %command% -use-d3d12',
+} as AutoPlan);
+test("Zenless skips launcher, merges overrides, checks DX12 and preserves other arguments",()=>{
+  const base='WINEDLLOVERRIDES="foo=b" %command% -dx11 -force-vulkan -lang ko';
+  const result=mergeLaunchOptions(base,zzz);
+  assert.ok(result.includes(zenlessCommand));
+  assert.ok(result.includes("foo=b;d3d12=n,b"));
+  assert.ok(result.includes("-lang ko"));
+  assert.doesNotMatch(result,/-dx11|-force-vulkan/);
+  assert.equal(mergeLaunchOptions(result,zzz),result);
+  assert.ok(hasOverride(result,"d3d12.dll") && hasDeckOverride(result));
+  assert.ok(hasLaunchFlags(result,["-use-d3d12"]));
+  assert.ok(!hasLaunchFlags("%command% -use-d3d12",["-use-d3d12"]));
+  assert.throws(()=>mergeLaunchOptions("bash -c 'exec \"$@\"' -- %command%",zzz));
+  for(const renderer of ["mako","lsfg"] as const){
+    const cmd=framePlan(base,zzz,{...defaults,renderer},{...status,lsfgDll:true}).text;
+    assert.ok(cmd.includes(zenlessCommand));
+    assert.equal(cmd.split("%command%").length,2);
+    assert.match(cmd,renderer==="mako"?/mako-run bash/:/\.lsfg bash/);
+  }
+});
+const bash=process.platform==="win32"?"C:/Program Files/Git/bin/bash.exe":"/bin/bash";
+test("Zenless real bash preserves Proton argv and launch environment",{skip:!existsSync(bash) || process.env.SKIP_GIT_BASH === "1"},()=>{
+  const mock="bash -c 'printf \"%s\\n\" \"$DXVK_CONFIG\" \"$WINEDLLOVERRIDES\" \"$@\"' -- proton run";
+  for(const entry of ["HYP.exe","games/ZenlessZoneZero Game/ZenlessZoneZero.exe"]){
+    const cmd=zzz.replace("%command%",()=>mock+' "/steam library/'+entry+'" "two words"');
+    const p=spawnSync(bash,["-c",cmd],{encoding:"utf8",env:{...process.env,DXVK_CONFIG:"dxgi.syncInterval=0"}});
+    assert.equal(p.status,0,p.stderr);
+    const [config,...args]=p.stdout.trim().split(/\r?\n/);
+    assert.ok(config.startsWith("dxgi.syncInterval=0;dxgi.customVendorId=10DE;"));
+    assert.ok(config.endsWith('dxgi.customDeviceDesc="NVIDIA GeForce RTX 4070"'));
+    assert.deepEqual(args,["d3d12=n,b","proton","run","/steam library/games/ZenlessZoneZero Game/ZenlessZoneZero.exe","two words","-use-d3d12"]);
+  }
+});

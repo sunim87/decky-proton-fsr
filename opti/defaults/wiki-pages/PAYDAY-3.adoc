@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 25H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3 (check below), XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* FSR 3 crashes by default. To fix it, paste the following into `%LOCALAPPDATA%\PAYDAY3\Saved\Config\WindowsClient\Engine.ini`:
+```ini
+r.FidelityFX.FSR3.UseNativeDX12=1
+```
+* FSR 3 FG inputs crash the game. Recommended to use DLSSG via Streamline instead.
+* FG doesn't work if sharpness is above 0. Set in-game sharpness to 0 or use the `Override Sharpness` toggle in OptiScaler.
+
+|**Notes**
+a|
+* DLSS and XeSS inputs have forced sharpness. Use the `Override Sharpness` toggle to tune or disable it.
+
+|**Reported By**
+|vigarista
+|=== 

@@ -93,6 +93,19 @@ async def replay(root):
             check(await restarted.overlay_enable(False), "Could not stop before the first watcher tick")
             check(hud.read_bytes() == raw, "Restart did not preserve Steam or external contents")
             await restarted._unload()
+        probe = backend.Plugin()
+        await probe._main()
+        profiles = {"0":{"overwrite":False,"index":1},"100":{"overwrite":True,"index":2},"200":{"overwrite":True,"index":3}}
+        check(probe.hud.persist(False, {"perAppSetting": profiles}), "Cannot seed recovery test")
+        check(not await probe.overlay_clear_game("0", 1), "Removed global profile")
+        check(not await probe.overlay_clear_game("100", 3), "Removed edited profile")
+        check(await probe.overlay_clear_game("100", 2), "Recovery failed")
+        check((await probe.get_settings())["perAppSetting"] == {k:profiles[k] for k in ("0","200")}, "Wrong profile removed")
+        signed = {**profiles, "-123": {"overwrite":True,"index":4}}
+        check(probe.hud.persist(False, {"perAppSetting":signed}), "Cannot seed shortcut")
+        check(await probe.overlay_clear_game(str(2**32-123),4), "Signed shortcut not removed")
+        check((await probe.get_settings())["perAppSetting"] == profiles, "Shortcut reset affected other games")
+        await probe._unload()
         print("ZIP verified with 20 Steam layouts, five compatibility levels and two abrupt restarts.")
 
 

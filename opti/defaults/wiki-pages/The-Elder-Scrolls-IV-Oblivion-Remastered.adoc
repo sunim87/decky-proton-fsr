@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR 3.1 (check below)
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Streamline Spoofing causes a crash when trying to hook FSR 3.1/FFX inputs when enabled - set `StreamlineSpoofing=false` in **OptiScaler.ini** to fix if you want to use FSR 3.1 inputs only
+
+|**Notes**
+|-
+
+|**Reported By**
+|TheRazerMD
+|=== 

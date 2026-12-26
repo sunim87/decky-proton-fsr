@@ -1,0 +1,44 @@
+[cols="1,1"]
+|===
+
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR2
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* OptiFG (Upscaler)
+
+|**Known Issues**
+a|
+* DLSS only has a Enabled/Disabled option and by default it's Quality preset (1.5 ratio) - can be modified by changing the `DLSSScalingFactor` option in `settings.ini`, located in `Config` subfolder - e.g. `C:\SteamLibrary\steamapps\common\NINJAGAIDEN4\Config\settings.ini`
+* RTSS conflicts with Opti - either *disable RTSS* or *enable MS Detours API hooking* in RTSS settings as per Wiki - https://github.com/optiscaler/OptiScaler/wiki/Known-Issues#in-game-menu[link]
+
+|**Notes**
+a|
+* DLAA is under Anti-Aliasing
+* For FSR2, presets are Prefer Resolution (1.2 ratio), Balance (1.5, eq to Quality) and Prefer Performance (2.0, eq to Performance)
+
+|**Reported By**
+|TheRazerMD
+|=== 
+
+---
+
+* +++<s>FFX 2.2 SDK FG dll causes the game to freeze when disabling FSR-FG (works fine when enabled otherwise). Seems to be a reported bug.</s>+++
+** +++<s>_Recommended to downgrade to FG dll from FFX 2.1 SDK (4.0.0.604), otherwise just use XeFG_</s>+++
+** **Issue has been fixed in FFX 2.3 SDK FG dll** - _Fix race condition on shutdown/disabling of Frame Generation with semaphore waitable object_

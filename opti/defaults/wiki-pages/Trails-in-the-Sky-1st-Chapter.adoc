@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR2.2
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+-
+
+|**Notes**
+a|
+* Requires setting `UseFsr2DX11Inputs=true` in *OptiScaler.ini* for FSR2.2 inputs, also `Dxgi=false` since spoofing isn't required to expose DLSS
+** _Autoapplied with **Opti 0.9+**_
+* DLSS upscaling has its own presets, while FSR 2.2 uses the resolution scale
+
+|**Reported By**
+|Bayu, onehoon,TheRazerMD
+|=== 

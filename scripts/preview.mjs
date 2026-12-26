@@ -26,6 +26,7 @@ body{background:#141e28;margin:0;font-family:'Malgun Gothic',sans-serif;color:#d
 .panel{background:#192735;width:100%;padding-bottom:8px}
 header{display:flex;align-items:center;gap:9px;padding:12px}
 header>span{display:flex;color:#70e2da}
+.dfsr button:not(.b){background:#293e50;color:inherit;border:0;font-family:inherit}
 input{background:#0d1b28;color:white;border:none;border-radius:6px;padding:11px}
 .previewSlider{padding:9px 0}
 .previewSlider input{appearance:none;display:block;background:#41586b;width:100%;height:7px;margin:15px 0 10px;padding:0}
@@ -68,7 +69,7 @@ try {
     }, ids);
   const managed = async () => {
     await page.getByText(/Decky LSFG-VK 플러그인에서/).first().waitFor();
-    for (const mode of ["MAKO", "LSFG"]) assert.ok(await btn(mode).isDisabled(), mode);
+    for (const mode of ["MAKO", "LSFG-VK"]) assert.ok(await btn(mode).isDisabled(), mode);
     assert.ok(await btn("추가 안 함").evaluate((el) => el.classList.contains("active")));
     assert.equal(await btn(/LSFG-VK 2.0 직접 설정|프레임 배율|플로 스케일/).count(), 0);
     const text = await page.locator(".dfsr .code").textContent();
@@ -86,6 +87,53 @@ try {
     await page.locator(".panel").screenshot({ path: ".run/" + name + ".png" });
   };
   await shot("start");
+  assert.deepEqual(await page.locator(".dfsr>.tabs .tab").allTextContents(),["조합","옵티","이클립스","오버레이"]);
+  await page.evaluate(()=>window.standaloneEclipse=true);
+  await click("이클립스");
+  await page.getByText(/독립형 Decky Eclipse/).waitFor();
+  await page.evaluate(()=>window.standaloneEclipse=false);
+  await click("조합");
+  await click("이클립스");
+  await btn(/Cyberpunk 2077/).waitFor();
+  await shot("eclipse");
+  await page.evaluate(()=>window.testTransfer={phase:"download",message:"다운로드 중 · 77 / 423 MiB",percent:14,token:"sample",workers:6,speed:131072,eta:2768,appid:"3489700"});
+  await page.getByText(/128.0 KiB.*46분/).waitFor();
+  await shot("eclipse-transfer");
+  await click("일시정지");
+  await click("이어받기");
+  await btn("일시정지").waitFor();
+  await page.evaluate(()=>window.testTransfer=null);
+  await btn("일시정지").waitFor({state:"detached"});
+  await click(/적용됨 1/);
+  assert.equal(await btn(/Stellar Blade/).count(),0);
+  await click(/Cyberpunk 2077/);
+  await btn("원상 복구").waitFor();
+  await shot("eclipse-detail");
+  await click(/설치된 게임 목록/);
+  await click("옵티");
+  assert.equal(await page.evaluate(()=>window.optiRoute.path),"/decky-proton-fsr/optiscaler");
+  await btn("전체 설정").waitFor();
+  await shot("optiscaler");
+  await click("전체 설정");
+  assert.equal(await page.evaluate(()=>window.visited),"/decky-proton-fsr/optiscaler");
+  await page.evaluate(()=>{
+    const node=document.createElement("div");
+    node.id="manager";
+    document.body.append(node);
+    window.showManager();
+  });
+  await page.locator("#manager [data-game-path] button").first().waitFor();
+  await page.waitForFunction(()=>{
+    const tab=document.querySelector('#manager [role="tab"]');
+    tab.focus();
+    tab.dispatchEvent(new CustomEvent("vgp_ondirection",{detail:{button:10},bubbles:true,cancelable:true}));
+    return !!document.activeElement.closest("#manager [data-game-path]");
+  });
+  assert.ok(await page.evaluate(()=>document.activeElement.dispatchEvent(
+    new CustomEvent("vgp_ondirection",{detail:{button:10},bubbles:true,cancelable:true}))));
+  await page.evaluate(()=>{window.closeManager();document.getElementById("manager").remove()});
+  await click("호환성");
+  assert.match(await page.evaluate(()=>window.visited),/section=compatibility/);
   await click("오버레이");
   await click("내장 오버레이 켜기");
   await page.waitForFunction(()=>window.presets?.length===5);
@@ -474,7 +522,7 @@ try {
   await page.getByText("다운로드 실패").waitFor();
   await page.evaluate(() => (window.failDownload = false));
   await click(/DLL 설치/);
-  await click("LSFG");
+  await click("LSFG-VK");
   await page
     .getByText(/게임 프로필을 확인할 수 없습니다/)
     .first()
@@ -502,6 +550,32 @@ try {
   await click(/Stellar Blade/);
   await page.locator(".dfsr .code").filter({ hasText: "mako-run" }).waitFor();
   await shot("mako");
+  await click("이클립스");
+  await click(/조합에서 선택한 게임/);
+  await btn("모드 다운로드 및 설치").waitFor();
+  await page.evaluate(()=>window.testTransfer={phase:"download",appid:"2358720",message:"오공",percent:30});
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(el=>el.textContent.includes("모드 다운로드 및 설치")&&el.disabled));
+  await click("모드 다운로드");
+  await page.getByText("다른 게임 다운로드").waitFor();
+  await page.evaluate(()=>window.testTransfer={phase:"idle",percent:0,message:"",jobs:["1","2","3"].map(appid=>({appid,phase:"download",percent:1,message:"test"}))});
+  await page.getByText(/다운로드 3개가 진행 중/).waitFor();
+  assert.ok(await btn("모드 다운로드").isDisabled());
+  assert.ok(await btn("모드 다운로드 및 설치").isDisabled());
+  await page.evaluate(()=>window.testTransfer.cached=["stellar"]);
+  await btn("모드 설치").waitFor();
+  assert.ok(await btn("모드 설치").isEnabled());
+  await page.evaluate(()=>window.testTransfer=null);
+  await btn("모드 다운로드 및 설치").waitFor();
+  await click(/설치된 게임 목록/);
+  const stellarRows=page.locator('[data-eclipse-id="3489700"] button');
+  await stellarRows.nth(1).click();
+  await click(/설치된 게임 목록/);
+  assert.ok(await stellarRows.nth(1).evaluate(el=>el===document.activeElement),"restore the original Eclipse list row");
+  await click("옵티");
+  await shot("opti-selected");
+  await click(/Stellar Blade.*설정 열기/);
+  assert.match(await page.evaluate(()=>window.visited),/appid=3489700/);
+  await click("조합");
   await click("복사");
   const standalone = await page.evaluate(() => window.copied);
   assert.match(standalone, /PROTON_FSR4_INDICATOR=1 .*mako-run %command%$/);
@@ -516,7 +590,20 @@ try {
     'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12',
   );
   await click("게임에 적용");
+  await page.evaluate(() => window.hidePanel(true));
+  await page.evaluate(() => {
+    const apps = window.SteamClient.Apps;
+    const setter = apps.SetAppLaunchOptions;
+    apps.SetAppLaunchOptions = (...args) => {
+      apps.SetAppLaunchOptions = setter;
+      window.hidePanel(false);
+      return new Promise(resolve => setTimeout(() => { setter(...args); resolve(true); }, 350));
+    };
+  });
   await click("적용");
+  await page.waitForFunction(value => window.options[3489700] === value &&
+    JSON.parse(localStorage.getItem("decky-fsr:v1:42:app:3489700:undo"))?.pending === false, preview);
+  await btn("적용됨").waitFor();
   await btn(/원래 시작 옵션 복원/).waitFor();
   assert.equal(await page.evaluate(() => window.options[3489700]), preview);
   // Replacing a backup while the confirmation is open must cancel the write.
@@ -564,6 +651,15 @@ try {
   await page.evaluate(()=>localStorage.setItem("decky-fsr:v1:42:app:2358720:undo",
     JSON.stringify({name:"검은 신화",before:"",after:"mako-run %command%"})));
   await click("관리");
+  await click(/검은 신화/);
+  await page.getByText(/적용 이후 옵션이 변경/).waitFor();
+  assert.equal(await btn("시작 옵션 원상 복구").isDisabled(),true);
+  await click("‹ 게임 목록");
+  await click(/Stellar Blade/);
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(x=>x.textContent.includes("시작 옵션 원상 복구")&&!x.disabled));
+  await click("시작 옵션 원상 복구");
+  await click("취소");
+  await click("‹ 게임 목록");
   await click(/이 DLL을 사용한 게임/);
   assert.equal(await btn(/Stellar Blade/).count(),1);
   assert.equal(await btn(/검은 신화|귀무자/).count(),0);
@@ -591,7 +687,7 @@ try {
   await click(/시작 옵션 다시 읽기/);
   await btn(/원래 시작 옵션 복원/).waitFor();
   assert.equal(await page.evaluate(() => window.options[3489700]), preview);
-  await click("LSFG");
+  await click("LSFG-VK");
   const refreshTools = async (state = {}) => {
     await page.evaluate((data) => Object.assign(window.statusMock, data), state);
     await click(/시작 옵션 다시 읽기/);
@@ -610,11 +706,8 @@ try {
     .waitFor();
   assert.ok(await btn("게임에 적용").isDisabled());
   await refreshTools({ lsfgDll: true });
-  await page
-    .getByText(/이 게임의 프로필을 Decky/)
-    .first()
-    .waitFor();
-  assert.ok(await btn("게임에 적용").isDisabled());
+  assert.ok(await btn("게임에 적용").isEnabled());
+  assert.match(await page.locator(".code").textContent(), /~\/\.lsfg %command%/);
   await setProfiles(null);
   await refreshTools();
   await page
@@ -654,12 +747,12 @@ try {
   assert.equal(await btn(/원래 시작 옵션 복원|기존 백업 확인/).count(), 0);
 
   // A different AppID is still editable. Register it after storing manual LSFG preferences.
-  await click("게임");
+  await page.locator(".dfsr .b.game").first().click();
   await shot("library");
   await click(/귀무자/);
-  await click("LSFG");
-  await click("LSFG-VK 2.0 직접 설정");
-  await page.locator(".code").filter({ hasText: "LSFGVK_ENV=1" }).waitFor();
+  await click("LSFG-VK");
+  assert.equal(await btn(/직접 설정|프레임 배율|플로 스케일/).count(),0);
+  await page.locator(".code").filter({ hasText: "~/.lsfg" }).waitFor();
   await setProfiles([3489700, 2638890]);
   await click("관리");
   await click("새로고침");
@@ -681,18 +774,18 @@ try {
 
   // Changing games and unlocking must preserve both games' stored choices.
   await setProfiles([]);
-  await click("게임");
+  await page.locator(".dfsr .b.game").first().click();
   await click(/Stellar Blade/);
   await page.locator(".code").filter({ hasText: "mako-run" }).waitFor();
-  await click("게임");
+  await page.locator(".dfsr .b.game").first().click();
   await click(/귀무자/);
-  await page.locator(".code").filter({ hasText: "LSFGVK_ENV=1" }).waitFor();
+  await page.locator(".code").filter({ hasText: "~/.lsfg" }).waitFor();
   await setProfiles([2638890]);
   await page.evaluate(() => (window.copied = "unchanged"));
   await click("복사");
   await managed();
   assert.equal(await page.evaluate(() => window.copied), "unchanged");
-  await click("게임");
+  await page.locator(".dfsr .b.game").first().click();
   await page.getByPlaceholder(/게임 이름/).fill("오공");
   await click(/검은 신화/);
   await click(/업스케일러 모델/);
@@ -714,73 +807,66 @@ try {
   await click(/업스케일러 모델/);
   await page.getByRole("dialog").getByText("INT8 Lite").click();
   await click(/버전 표시/);
-  await click("LSFG");
+  await click("LSFG-VK");
   await shot("compose");
-  await click("LSFG-VK 2.0 직접 설정");
+  assert.equal(await btn(/직접 설정|프레임 배율|플로 스케일/).count(),0);
   await shot("manual");
-  await click("관리");
-  const dw = page.locator(".info").filter({ hasText: "DW-Proton" });
-  const ge = page.locator(".info").filter({ hasText: "GE-Proton" });
-  assert.match(await dw.textContent(), /미감지/);
-  assert.match(await ge.textContent(), /미감지/);
-  await page.evaluate(() => {
-    window.statusMock.protons = ["Proton-CachyOS Latest", "DW-Proton Latest", "GE-Proton Latest"];
-    window.statusMock.protonVersions = {
-      ...window.statusMock.protonVersions,
-      "DW-Proton Latest": "11.0-18",
-      "GE-Proton Latest": "11-16",
-    };
-  });
-  await click("새로고침");
-  await dw.getByText("11.0-18").waitFor();
-  assert.match(await dw.textContent(), /감지됨/);
-  await ge.getByText("11-16").waitFor();
-  assert.match(await ge.textContent(), /감지됨/);
-  // An earlier launch-options read must not undo a later management refresh.
+  // Returning through another tab must still reload live launch options.
+  await click("옵티");
+  await page.evaluate(()=>window.options[2358720]="-refresh-probe");
+  await click("오버레이");
   await click("조합");
-  await page.evaluate(()=>window.delayStatus=true);
-  await click(/시작 옵션 다시 읽기/);
-  await page.waitForFunction(()=>!!window.resumeStatus);
+  await click("게임에 적용");
+  await page.getByRole("dialog").getByText("-refresh-probe",{exact:true}).waitFor();
+  await click("취소");
+  await page.evaluate(()=>window.options[2358720]="");
+  await page.evaluate(key=>{
+    const before=window.options[3489700],after="PROTON_FSR4_MODEL=int8_lite /home/deck/.local/bin/mako-run %command%";
+    window.options[3489700]=after;
+    localStorage.setItem(key,JSON.stringify({name:"Stellar Blade™",before,after}));
+    window.ovSettings={perAppSetting:{"0":{overwrite:false,index:2},"2638890":{overwrite:true,index:3}}};
+    window.mockManaged=true;
+  },undoKey);
   await click("관리");
-  await page.evaluate(() => {
-    window.statusMock.protons = [...window.statusMock.protons, "GE-Proton11-19-x86_64"];
-    window.statusMock.protonVersions = {
-      ...window.statusMock.protonVersions,
-      "DW-Proton Latest": "11.0-19",
-      "GE-Proton Latest": "11-19",
-      "GE-Proton11-19-x86_64": "11-19",
-    };
+  await btn(/Cyberpunk 2077/).waitFor();
+  await shot("manage");
+  await click(/Stellar Blade/);
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(x=>x.textContent.includes("시작 옵션 원상 복구")&&!x.disabled));
+  await btn("제거 및 백업 복원 화면 열기").waitFor();
+  assert.equal(await page.getByText("FSR 4.1.2 DLL",{exact:true}).count(),0);
+  assert.equal(await btn(/공용 DLL 삭제|공용 DLL 설치|이 DLL을 사용한 게임/).count(),0);
+  await shot("recovery");
+  await click("시작 옵션 원상 복구");
+  await click("복구 실행");
+  await page.waitForFunction(key=>localStorage.getItem(key)===null,undoKey);
+  assert.equal(await page.evaluate(()=>window.options[3489700]),'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12');
+  await btn("제거 및 백업 복원 화면 열기").waitFor();
+  await click("‹ 게임 목록");
+  assert.ok(await btn(/Stellar Blade/).evaluate(el=>el===document.activeElement));
+  await btn("공용 DLL 삭제").waitFor();
+  await page.evaluate(()=>window.delayStatus=true);
+  await click("새로고침");
+  await page.getByText(/새로고침 실패/).waitFor({timeout:15000});
+  await page.evaluate(()=>{
+    window.resumeStatus();window.mockPending=true;
+    window.collectionStore.localGamesCollection.allApps.push({appid:4567,display_name:"New Library Entry"+"A".repeat(140)});
   });
   await click("새로고침");
-  await dw.getByText("11.0-19").waitFor();
-  await page.evaluate(()=>window.resumeStatus());
-  await page.waitForTimeout(120);
-  assert.doesNotMatch(await dw.textContent(), /11\.0-18/);
-  assert.equal(await ge.locator(".buildVersion").textContent(), "11-19");
-  await page.getByText(/새로고침 완료 · \d\d:\d\d:\d\d/).waitFor();
-  assert.ok(await page.getByRole("status").evaluate((el) => el.getBoundingClientRect().bottom < 425));
-  await page.getByText("11.0-20261203-slr").waitFor();
-  await shot("manage");
-  await page.setViewportSize({ width: 320, height: 390 });
-  await btn("새로고침").focus();
-  await page.keyboard.press("Tab");
-  const guide = btn(/사용 방법/);
-  await page.waitForFunction(() => {
-    const el = document.querySelector(".guide");
-    const box = el.getBoundingClientRect();
-    return document.activeElement === el && box.top >= 0 && box.bottom <= window.innerHeight;
-  });
-  assert.match(await guide.textContent(), /MAKO와 LSFG/);
-  assert.match(await guide.textContent(), /GE-Proton.*11-16.*INT8 Lite.*11-19/);
-  await page.keyboard.press("Shift+Tab");
-  assert.ok(await btn("새로고침").evaluate((el) => el === document.activeElement));
-  await page.setViewportSize({ width: 320, height: 800 });
-  await click(/사용 방법/);
-  await page
-    .getByRole("dialog")
-    .getByText(/MAKO와 LSFG/)
-    .waitFor();
-  await click("닫기");
+  await click(/New Library Entry/);
+  await btn("시작 옵션 백업 복구 화면 열기").waitFor();
+  assert.ok(await page.locator(".dfsr .heading").filter({hasText:"New Library Entry"}).evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.evaluate(()=>{window.collectionStore.localGamesCollection.allApps.pop()});
+  assert.equal(await btn("공용 DLL 삭제").count(),0);
+  await click("‹ 게임 목록");
+  await click(/귀무자/);
+  await click("전역 설정으로 복구");
+  await click("복구 실행");
+  await btn(/귀무자/).waitFor({state:"detached"});
+  await page.waitForFunction(()=>!window.ovSettings.perAppSetting["2638890"]);
+  assert.equal(await page.evaluate(()=>window.ovSettings.perAppSetting["0"].index),2);
+  await click(/Cyberpunk 2077/);
+  await btn("이클립스 원상 복구").waitFor();
+  await click("‹ 게임 목록");
   await click(/공용 DLL 삭제/);
   await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({
     name:"New game",before:"",after:"PROTON_FSR4_UPGRADE="+window.statusMock.path+" %command%"

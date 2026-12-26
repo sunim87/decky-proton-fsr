@@ -1,0 +1,37 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`winmm.dll`, `winhttp.dll`
+
+|**OS**
+|Windows
+
+|**GPU**
+|AMD
+
+|**Upscaler Inputs**
+|DLSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* FSR3.1 crashes, requires custom FFX VK dll - https://github.com/user-attachments/files/19523229/EternalFSR31VKcustom.zip[link]
+* RTSS overlay conflicts with Optiscaler - when RTSS active, Opti overlay is invisible, when you hide RTSS, overlay works fine
+
+
+|**Notes**
+a|
+* For AMD/Intel, requires using OptiPatcher to expose DLSS setting and keep Raytracing possible - https://github.com/optiscaler/OptiPatcher/releases[link]
+* OptiPatcher also works for Sandbox mode
+
+|**Reported By**
+|Apricorum & bluestang, TheRazerMD, san9
+|=== 

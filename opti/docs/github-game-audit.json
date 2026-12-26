@@ -1,0 +1,1048 @@
+{
+  "stable_version": "0.9.5",
+  "stable_commit": "90d9568d576d93ebb2d6c1c207596d21e9900651",
+  "stable_source": "https://github.com/optiscaler/OptiScaler/blob/v0.9.5/OptiScaler/misc/Quirks.h",
+  "latest_commit": "badcda70a11422fbfdfb67febd44600f3f643c82",
+  "latest_source": "https://github.com/optiscaler/OptiScaler/blob/badcda70a11422fbfdfb67febd44600f3f643c82/OptiScaler/misc/GameConfigs.cpp",
+  "stable_source_sha256": "2659fc0d0c01c5a76d8cf70db8da817683e68ee9fe8829544c0f1799ac6af251",
+  "latest_source_sha256": "17b18a0504db0bc59b4df8aed9043cc2df69dddb3e337433a06c40619f10bfa8",
+  "stable_executable_count": 241,
+  "stable_game_quirks": {
+    "rdr2.exe": [
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "playrdr2.exe": [
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "rdr.exe": [
+      "SkipFsr3Method",
+      "NoFSRFGFirstSwapchain",
+      "DisableDxgiSpoofing",
+      "DoNotPreserveFGSwapChain"
+    ],
+    "playrdr.exe": [
+      "SkipFsr3Method",
+      "NoFSRFGFirstSwapchain",
+      "DisableDxgiSpoofing",
+      "DoNotPreserveFGSwapChain"
+    ],
+    "visionsofmana-win64-shipping.exe": [
+      "UseFSR2PatternMatching",
+      "DisableDxgiSpoofing"
+    ],
+    "visionsofmana-wingdk-shipping.exe": [
+      "UseFSR2PatternMatching",
+      "DisableDxgiSpoofing"
+    ],
+    "shf-win64-shipping.exe": [
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "shf-wingdk-shipping.exe": [
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "beastofreincarnation-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "beastofreincarnation-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "spaceengineers2.exe": [
+      "UseManualInputs"
+    ],
+    "fall of avalon.exe": [
+      "ForceAutoExposure"
+    ],
+    "granblue_fantasy_relink.exe": [
+      "DisableFakenvapi"
+    ],
+    "pathofexile.exe": [
+      "LoadD3D12Manually",
+      "DisableDxgiSpoofing"
+    ],
+    "pathofexile_x64.exe": [
+      "LoadD3D12Manually",
+      "DisableDxgiSpoofing"
+    ],
+    "pathofexile_kg.exe": [
+      "LoadD3D12Manually",
+      "DisableDxgiSpoofing"
+    ],
+    "pathofexile_x64_kg.exe": [
+      "LoadD3D12Manually",
+      "DisableDxgiSpoofing"
+    ],
+    "pathofexilesteam.exe": [
+      "LoadD3D12Manually",
+      "DisableDxgiSpoofing"
+    ],
+    "pathofexile_x64steam.exe": [
+      "LoadD3D12Manually",
+      "DisableDxgiSpoofing"
+    ],
+    "wwm.exe": [
+      "DisableDxgiSpoofing",
+      "ForceFGRenderSizeMVs"
+    ],
+    "endfield.exe": [
+      "ForceCreateD3D12Device",
+      "DisableFakenvapi",
+      "EnableVulkanSpoofing",
+      "EnableVulkanExtensionSpoofing",
+      "VulkanDLSSBarrierFixup"
+    ],
+    "htgame.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "DontUseNtDllHooks"
+    ],
+    "client-win64-shipping.exe": [
+      "DontUseNtDllHooks",
+      "DoNotPreserveFGSwapChain"
+    ],
+    "client-wingdk-shipping.exe": [
+      "DontUseNtDllHooks",
+      "DoNotPreserveFGSwapChain"
+    ],
+    "zenlesszonezero.exe": [
+      "IgnoreTagsWithoutHudlessForFG"
+    ],
+    "sora_1st.exe": [
+      "UseFsr2Dx11Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "sora_2nd.exe": [
+      "UseFsr2Dx11Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "rottr.exe": [
+      "SkipD3D11FeatureLevelElevation"
+    ],
+    "ninjagaiden4-steam.exe": [
+      "DisableDxgiSpoofing",
+      "DisableResizeSkip",
+      "DoNotPreserveFGSwapChain"
+    ],
+    "ninjagaiden4-wingdk.exe": [
+      "DisableDxgiSpoofing",
+      "DisableResizeSkip",
+      "DoNotPreserveFGSwapChain"
+    ],
+    "doa6lr.exe": [
+      "DisableDxgiSpoofing",
+      "DisableResizeSkip",
+      "DoNotPreserveFGSwapChain"
+    ],
+    "tlou-i.exe": [
+      "AllowedFrameAhead2",
+      "DisableDxgiSpoofing"
+    ],
+    "tlou-i-l.exe": [
+      "AllowedFrameAhead2",
+      "DisableDxgiSpoofing"
+    ],
+    "horizonforbiddenwest.exe": [
+      "AllowedFrameAhead2",
+      "DisableDxgiSpoofing"
+    ],
+    "kunitsugami.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing"
+    ],
+    "kunitsugamidemo.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing"
+    ],
+    "monsterhunterwilds.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNvidia"
+    ],
+    "monsterhunterrise.exe": [
+      "RestoreComputeSigOnNvidia",
+      "RestoreComputeSigOnNonNvidia"
+    ],
+    "drdr.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing"
+    ],
+    "dd2ccs.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing"
+    ],
+    "dd2.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNvidia",
+      "PregmataFixDLSSModes"
+    ],
+    "pragmata_sketchbook.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "AllowedFrameAhead2",
+      "PregmataFixDLSSModes"
+    ],
+    "re9.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNvidia"
+    ],
+    "monster_hunter_stories_3_twisted_reflection.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNvidia"
+    ],
+    "pragmata.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNvidia",
+      "PregmataFixDLSSModes"
+    ],
+    "onimushawots_demo.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNvidia"
+    ],
+    "onimushawots.exe": [
+      "RestoreComputeSigOnNonNvidia",
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNvidia"
+    ],
+    "re2.exe": [
+      "DisableDxgiSpoofing",
+      "OldOverlayMenu"
+    ],
+    "re3.exe": [
+      "DisableDxgiSpoofing",
+      "OldOverlayMenu"
+    ],
+    "re4.exe": [
+      "DisableDxgiSpoofing",
+      "OldOverlayMenu"
+    ],
+    "re7.exe": [
+      "DisableDxgiSpoofing",
+      "OldOverlayMenu"
+    ],
+    "re8.exe": [
+      "DisableDxgiSpoofing",
+      "OldOverlayMenu"
+    ],
+    "devilmaycry5.exe": [
+      "DisableDxgiSpoofing",
+      "OldOverlayMenu"
+    ],
+    "streetfighter6.exe": [
+      "DisableDxgiSpoofing",
+      "OldOverlayMenu"
+    ],
+    "cyberpunk2077.exe": [
+      "CyberpunkHudlessState",
+      "FSRFGHudlessMismatchFixup",
+      "DisableHudfix",
+      "DisableDxgiSpoofing"
+    ],
+    "forzahorizon5.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "afop.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "afop_plus.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "forza_steamworks_release_final.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "forza_gaming.desktop.x64_release_final.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "ds.exe": [
+      "DisableDxgiSpoofing",
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "em-win64-shipping.exe": [
+      "DontUseNtDllHooks"
+    ],
+    "talos2-win64-shipping.exe": [
+      "DoNotSkipResize",
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "thecallistoprotocol-win64-shipping.exe": [
+      "DisableUseFsrInputValues",
+      "DisableDxgiSpoofing",
+      "DisableReactiveMasks",
+      "ForceAutoExposure"
+    ],
+    "thecallistoprotocol-wingdk-shipping.exe": [
+      "DisableUseFsrInputValues",
+      "DisableDxgiSpoofing",
+      "DisableReactiveMasks",
+      "ForceAutoExposure"
+    ],
+    "hitman3.exe": [
+      "DisableDxgiSpoofing",
+      "HitmanReflexHacks",
+      "DisableFSR2Inputs"
+    ],
+    "007firstlight.exe": [
+      "DisableDxgiSpoofing",
+      "RestoreComputeSigOnNonNvidia",
+      "RestoreComputeSigOnNvidia",
+      "ExtendedSigRestore",
+      "IgnoreValidUntilEvaluateForFG",
+      "DoNotLoadAmdxc64"
+    ],
+    "eldenring.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "nightreign.exe": [
+      "DisableDxgiSpoofing",
+      "DisableOptiXessPipelineCreation"
+    ],
+    "returnal-win64-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealMVBarriers",
+      "DontUseUnrealColorBarriers"
+    ],
+    "returnal-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealMVBarriers",
+      "DontUseUnrealColorBarriers"
+    ],
+    "project_plague-deck-shipping.exe": [
+      "SkipFirst10Frames"
+    ],
+    "project_plague-win64-shipping.exe": [
+      "SkipFirst10Frames"
+    ],
+    "ffxiv_dx11.exe": [
+      "DisableVsyncOverride"
+    ],
+    "graphadapterdesc.exe": [
+      "SkipD3D11FeatureLevelElevation"
+    ],
+    "prey.exe": [
+      "DontUseNTShared",
+      "DisableOptiXessPipelineCreation",
+      "DisableDxgiSpoofing"
+    ],
+    "b1-win64-shipping.exe": [
+      "SpoofRegistry"
+    ],
+    "b1-wingdk-shipping.exe": [
+      "SpoofRegistry"
+    ],
+    "avowed-win64-shipping.exe": [
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "avowed-wingdk-shipping.exe": [
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "starfield.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "riftapart.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "spider-man.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "milesmorales.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "spider-man2.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "ds2.exe": [
+      "DisableDxgiSpoofing",
+      "FSRFGHudlessMismatchFixup"
+    ],
+    "horizonzerodawnremastered.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "ghostoftsushima.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "tlou-ii.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "tlou-ii-l.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "dead space.exe": [
+      "DisableDxgiSpoofing",
+      "OverrideVsyncWhenUsingXeFG",
+      "ForceBorderlessWhenUsingXeFG"
+    ],
+    "metroexodus.exe": [
+      "DisableDxgiSpoofing",
+      "ForceBorderlessWhenUsingXeFG",
+      "ForceAutoExposure",
+      "UseManualInputs"
+    ],
+    "outlaws.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "outlaws_plus.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs",
+      "DisableDxgiSpoofing"
+    ],
+    "lop-win64-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "lop-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "crimsondesert.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acmirage.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acmirage_plus.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "dcs.exe": [
+      "DisableFakenvapi"
+    ],
+    "xrengine.exe": [
+      "UseManualInputs",
+      "DisableDxgiSpoofing"
+    ],
+    "dyinglightgame_x64_rwdi.exe": [
+      "DisableDxgiSpoofing",
+      "UseManualInputs"
+    ],
+    "dyinglightgame_thebeast_x64_rwdi.exe": [
+      "DisableDxgiSpoofing",
+      "UseManualInputs"
+    ],
+    "assettocorsaevo.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "hellbladegame-win64-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "hellbladegame-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "sackboy-win64-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "sackboy-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "outriders-win64-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "outriders-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "medium-win64-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "medium-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "observersystemredux.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "pumpkinjack-win64-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "pumpkinjack-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "dungeonhaven-win64-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "dungeonhaven-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "pal7-win64-shipping.exe": [
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "pal7-wingdk-shipping.exe": [
+      "DontUseUnrealColorBarriers",
+      "DontUseUnrealMVBarriers"
+    ],
+    "watchdogslegion.exe": [
+      "ForceAutoExposure"
+    ],
+    "watchdogslegion_plus.exe": [
+      "ForceAutoExposure"
+    ],
+    "acshadows.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acshadows_plus.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acblackflag.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acblackflag_plus.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acorigins.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acorigins_plus.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acodyssey.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "acodyssey_plus.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "grw.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "grw_plus.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "fbcfirebreak.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "controlresonant.exe": [
+      "DisableDxgiSpoofing",
+      "DoNotPreserveFGSwapChain",
+      "SimulateWaitableObject"
+    ],
+    "hellraiser-win64-shipping.exe": [
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "hellraiser-wingdk-shipping.exe": [
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "valormortis-win64-shipping.exe": [
+      "UseManualInputs"
+    ],
+    "valormortis-wingdk-shipping.exe": [
+      "UseManualInputs"
+    ],
+    "goweday-steam.exe": [
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "goweday.exe": [
+      "AlwaysCaptureFSRFGSwapchain"
+    ],
+    "beamng.drive.x64.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure",
+      "HideFsr4"
+    ],
+    "pbz.exe": [
+      "ExtendedSearch",
+      "UseManualInputs"
+    ],
+    "metro.exe": [
+      "DisableDxgiSpoofing",
+      "UseManualInputs"
+    ],
+    "witcher3.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "alanwake2.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "crysis3remastered.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "gotg.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "u4.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "u4-l.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "tll.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "tll-l.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "darktide.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "ronin.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "dworigins.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "crysisremastered.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "crysis2remastered.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "sekiro.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "gow.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "eu5.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "needforspeedunbound.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "nioh2.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "control_dx12.exe": [
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "deathloop.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "ff7remake_.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "farmingsimulator2025game.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "nioh3.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "fatalframeii.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "mouse.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "yet another zombie survivors.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "voodoo fishin'.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "forzahorizon6.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "over the hill.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "shrot.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "wonderlands.exe": [
+      "DisableReactiveMasks",
+      "DisableDxgiSpoofing"
+    ],
+    "deadisland-win64-shipping.exe": [
+      "DisableReactiveMasks",
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "deadisland-wingdk-shipping.exe": [
+      "DisableReactiveMasks",
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "indiana-win64-shipping.exe": [
+      "DisableReactiveMasks",
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "indiana-wingdk-shipping.exe": [
+      "DisableReactiveMasks",
+      "DisableDxgiSpoofing",
+      "ForceAutoExposure"
+    ],
+    "scorn-win64-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "scorn-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "plagueproject-win64-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "plagueproject-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "reliccoh3.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "caravansandwitch-win64-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "caravansandwitch-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "genesis-win64-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "genesis-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "saintsrow_dx12.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "fmf2-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "fmf2-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "towers-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "towers-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "f1_22.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "metaleden-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "metaleden-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "bates-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "bates-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "bloom&rage.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "bcg-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "bcg-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "flightsimulator.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "banishers-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "banishers-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "game-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "game-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "supraworld-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "supraworld-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "f1manager24.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "keeper-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "keeper-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "paganidol-win64-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "paganidol-wingdk-shipping.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "acr.exe": [
+      "DisableFSR2Inputs",
+      "DisableFSR3Inputs"
+    ],
+    "redout2-win64-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "redout2-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "recolored-win64-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "recolored-wingdk-shipping.exe": [
+      "DisableDxgiSpoofing"
+    ],
+    "persistence-win64-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "persistence-wingdk-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "splitfiction.exe": [
+      "FastFeatureReset"
+    ],
+    "minecraft.windows.exe": [
+      "KernelBaseHooks"
+    ],
+    "gwt.exe": [
+      "ForceUnrealEngine"
+    ],
+    "roadcraft - retail.exe": [
+      "FixSlSimulationMarkers"
+    ],
+    "jedisurvivor.exe": [
+      "ForceAutoExposure",
+      "UseManualInputs"
+    ],
+    "ff7rebirth_.exe": [
+      "ForceUnrealEngine"
+    ],
+    "witchfire-win64-shipping.exe": [
+      "DisableUseFsrInputValues"
+    ],
+    "witchfire-wingdk-shipping.exe": [
+      "DisableUseFsrInputValues"
+    ],
+    "mechwarrior-win64-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "mechwarrior-wingdk-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "ghostrunner-win64-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "ghostrunner-wingdk-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "ghostrunner2-win64-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "ghostrunner2-wingdk-shipping.exe": [
+      "ForceUnrealEngine"
+    ],
+    "soulstice.exe": [
+      "ForceUnrealEngine",
+      "ForceAutoExposure"
+    ],
+    "nms.exe": [
+      "KernelBaseHooks",
+      "VulkanDLSSBarrierFixup",
+      "EnableVulkanSpoofing",
+      "EnableVulkanExtensionSpoofing"
+    ],
+    "nvremixbridge.exe": [
+      "DisableDxgiSpoofing",
+      "LoadVulkanManually",
+      "EnableVulkanExtensionSpoofing",
+      "VulkanDLSSBarrierFixup"
+    ],
+    "enshrouded.exe": [
+      "EnableVulkanSpoofing",
+      "EnableVulkanExtensionSpoofing",
+      "LoadVulkanManually"
+    ],
+    "wwzretail.exe": [
+      "UseFsr2VulkanInputs",
+      "EnableVulkanExtensionSpoofing",
+      "DisableDxgiSpoofing",
+      "ForceDepthD32S8",
+      "UseManualInputs"
+    ],
+    "wwzretailegs.exe": [
+      "UseFsr2VulkanInputs",
+      "EnableVulkanExtensionSpoofing",
+      "DisableDxgiSpoofing",
+      "ForceDepthD32S8",
+      "UseManualInputs"
+    ],
+    "bg3.exe": [
+      "EnableVulkanExtensionSpoofing"
+    ],
+    "thegreatcircle.exe": [
+      "EnableVulkanExtensionSpoofing",
+      "DisableDxgiSpoofing"
+    ],
+    "doomthedarkages.exe": [
+      "DisableDxgiSpoofing"
+    ]
+  },
+  "application": "Built-in 0.9.5 quirks execute in the bundled runtime. Plugin settings preserve disabled input defaults when wiki fixes require external Engine.ini edits. Development-branch code-only fixes require a matching runtime.",
+  "checked_at": "2026-12-20",
+  "compare": "https://github.com/optiscaler/OptiScaler/compare/c8603e5...badcda7",
+  "new_commits": 32,
+  "optipatcher": {
+    "source": "https://github.com/optiscaler/OptiPatcher/blob/4acc9a65a67d71c36c54a738682b0fcab8b73340/GameSupport.md",
+    "source_sha256": "b42661f51854eb33054954ebe0f3561f22c7088aa9fdb2a5eafb437dcff5d50b",
+    "supported_rows": 222,
+    "wiki_flags": 216,
+    "title_matches": 199,
+    "related_titles_reviewed_not_assumed_identical": {
+      "Chernobylite Enhanced Edition": "Chernobylite",
+      "DOOM Eternal (+ Sandbox)": "Doom Eternal",
+      "Echoes of the End: Enhanced Edition": "Echoes of the End",
+      "FINAL FANTASY XIV Online": "FINAL FANTASY XIV: Dawntrail",
+      "Grand Theft Auto III – The Definitive Edition": "Grand Theft Auto III – Definitive Edition",
+      "Grand Theft Auto: San Andreas – The Definitive Edition": "Grand Theft Auto: San Andreas – Definitive Edition",
+      "Grand Theft Auto: Vice City – The Definitive Edition": "Grand Theft Auto: Vice City – Definitive Edition",
+      "Lost Records: Bloom & Rage": "Lost Records: Bloom and Rage",
+      "METAL GEAR SOLID Δ: SNAKE EATER": "METAL GEAR SOLID DELTA: SNAKE EATER",
+      "Mortal Shell 2": "Mortal Shell II",
+      "Of Ash and Steel": "Of Ash and Steel Demo",
+      "Robocop Unfinished Business": "RoboCop: Rogue City – Unfinished Business",
+      "Shadow Warrior 3: Definitive Edition": "Shadow Warrior 3",
+      "SILENT HILL 2 Remake": "SILENT HILL 2 (2024)",
+      "Stygian: Outer Gods": "Stygion: Outer Gods",
+      "Tokyo Xtreme Racer/Shutokou Battle": "Tokyo Xtreme Racer"
+    },
+    "manual_only": [
+      "Amid Evil",
+      "A Plague Tale: Requiem",
+      "DOOM: The Dark Ages",
+      "RuneScape: Dragonwilds"
+    ],
+    "no_compatibility_entry": [
+      "EXODUS Demo",
+      "Fatekeeper",
+      "Resonance: A Plague Tale Legacy"
+    ],
+    "wiki_only_unconfirmed": [
+      "Ambulance Life: A Paramedic Simulator"
+    ],
+    "conditional_wiki_flag": [
+      "Red Dead Redemption 2 (DX12 vs Vulkan)"
+    ],
+    "fix": "https://github.com/optiscaler/OptiPatcher/pull/69",
+    "wiki_commit": "f4099e13c9f16ec049db32fef34ae966d9399a75"
+  },
+  "stable_config_source": "https://github.com/optiscaler/OptiScaler/blob/v0.9.5/OptiScaler/Config.cpp",
+  "stable_config_sha256": "c25ed1dc03f7443df04ecdce15c5eaed7347f01097db7aebedd60f2afd9a01df",
+  "reviewed_issues": {
+    "1381": "Windows DX12 OverlayMenu crash report. No SteamOS default change.",
+    "1382": "Slitterhead FSR3 hook requires patcher. Wiki validates v10 nightly.",
+    "1374": "Linux NVIDIA v10 black screen. No global AMD configuration change.",
+    "1303": "Path of Exile 2 HUD. Keep input-dependent settings manual.",
+    "1397": "Neverness to Everness NativeAA offset reported on 0.9.5. Conditional advice only.",
+    "1395": "Where Winds Meet Flip Meter report relates to v10. No automatic change.",
+    "1393": "D2R Steam FSR4 report relates to v10. No automatic change.",
+    "1398": "Monster Hunter Wilds Vulkan swapchain thread fix in v10, not in the bundled 0.9.5 archive."
+  },
+  "development_only": [
+    "Path of Exile 2 ExactSwapchainImageCount Vulkan quirk",
+    "FSR 4 memory leak fix on switching, #1394",
+    "Vulkan FSR4FG fixes for RADV",
+    "Frame generation overlap and latency features"
+  ],
+  "fix4_comparison": {
+    "checked_at": "2026-12-26T12:14:41.319973+00:00",
+    "source": "https://github.com/optiscaler/OptiScaler/blob/7c1637024a855841db088d96e5eb40f22ab5317f/OptiScaler/misc/GameConfigs.cpp",
+    "sha256": "697570bedd42ad9abb5244687dd08f60f614b7fdd2bdfc1d705aea968a59c179",
+    "development_only": [
+      "NvngxSwapchainUpgrade (Keeper, Witchfire, Satisfactory, The Sinking City Remastered)",
+      "Arknights Endfield Reflex default change",
+      "Dead Space Remake ReleaseDlssMemoryWithFeature"
+    ],
+    "patcher": "https://github.com/optiscaler/OptiPatcher/blob/d92deb348665312a481095d511e87a6e4cf0527c/GameSupport.md",
+    "patcher_sha256": "c0ac9a3f900ae50dd4bacebb06a28f0ff7cff91970f05de32cf7a878e915a472",
+    "optional": [
+      "Amid Evil",
+      "A Plague Tale: Requiem",
+      "Doom: The Dark Ages",
+      "Judgment",
+      "Like A Dragon: Infinite Wealth",
+      "Like a Dragon: Pirate Yakuza in Hawaii",
+      "Like a Dragon Gaiden: The Man Who Erased His Name",
+      "Lost Judgment",
+      "Runescape: Dragonwilds"
+    ]
+  }
+}

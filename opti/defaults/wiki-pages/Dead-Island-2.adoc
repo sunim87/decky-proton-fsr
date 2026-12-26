@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2, W10 22H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|FSR2
+
+|**FG Inputs**
+|OptiFG
+
+|**Settings**
+|`HUDFix=true` (OptiFG)
+
+|**Known Issues**
+a|
+* Nvidia users need to paste `nvngx_dlss.dll` (DLSS DLL) in the game folder; otherwise, game **will crash** when auto-switching to DLSS.
+* Requires a minimum of *1.01 upscale ratio*, DLAA/Native AA 1.0 scaling disables upscaling. Try 1.1 first, then add the 0 for 1.01.
+
+|**Notes**
+|-
+
+
+|**Reported By**
+|Matze4100, Harbi117
+|=== 

@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v10 Nightly 1209
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|FSR3
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+* By default OptiScaler can't hook the game's FSR3 inputs and Engine.ini commands don't work.
+* Requires using https://github.com/optiscaler/OptiPatcher[OptiPatcher] to patch a hardcoded FSR3 RHI check which makes FSR3 inputs finally work.
+** _Thanks to Shiko-Tre for the idea_
+
+|**Notes**
+a|
+* Game has only FSR3 inputs
+
+|**Reported By**
+|PretentiousGeek, Shiko-Tre, TheRazerMD
+|=== 

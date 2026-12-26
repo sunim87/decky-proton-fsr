@@ -1,0 +1,132 @@
+{
+  "date": "2026-12-14",
+  "release_version": "0.2.8",
+  "method": "Isolated Steam folders on Steam Deck. Only games in the games array were fully downloaded, extracted, installed and restored. Synthetic tests check paths and rollback with sample files. Steam launch option acknowledgements simulated.",
+  "games": [
+    {
+      "slug": "stellar-blade",
+      "passed": true,
+      "installed_files": 1,
+      "removed_files": 0,
+      "launch_options": true,
+      "assets": 1,
+      "sha256": "192a88e0cf2a833b7f987cc14762cd9cff8513c6ab702f977bbaecbca9b80b4d"
+    },
+    {
+      "slug": "vedmak-3-dikaya-ohota-obnovlennoe-izdanie",
+      "passed": true,
+      "installed_files": 2,
+      "removed_files": 0,
+      "launch_options": false,
+      "assets": 1,
+      "sha256": "0e19d84401d3fbe6d59cfd1e6af023891b17cc8f68deccc5c20cfc77093de900"
+    },
+    {
+      "slug": "the-talos-principle-reawakened",
+      "passed": true,
+      "installed_files": 3,
+      "removed_files": 0,
+      "launch_options": true,
+      "assets": 1,
+      "sha256": "1f701aac9f59001f08ac1e5471656ce53522abcece407d05f13826499c8861e9"
+    },
+    {
+      "slug": "cyberpunk-2077-2",
+      "passed": true,
+      "installed_files": 4,
+      "removed_files": 3,
+      "launch_options": false,
+      "assets": 1,
+      "sha256": "bbadb32cb00986b3d5d44ac47335e5288a4c1f9daaa836755b7d72cce7a98d75"
+    },
+    {
+      "slug": "black-myth-wukong",
+      "passed": true,
+      "installed_files": 2,
+      "removed_files": 0,
+      "launch_options": false,
+      "assets": 1,
+      "sha256": "2811814de9be2f7c709aa0ae2128d321aaca915cd0253c7130c822841e41a896"
+    }
+  ],
+  "synthetic_paths": {
+    "platforms": [
+      "SteamOS",
+      "Windows"
+    ],
+    "rule_slugs": [
+      "black-myth-wukong",
+      "hogwarts-legacy",
+      "star-wars-outlaws",
+      "the-blood-of-dawnwalker",
+      "burnout-paradise-remastered",
+      "wuchang-fallen-feathers",
+      "wreckfest-2",
+      "vampire-the-masquerade-bloodlines-2",
+      "until-dawn",
+      "tony-hawk-s-pro-skater-3-4",
+      "the-talos-principle-reawakened",
+      "the-outer-worlds-2",
+      "the-medium",
+      "the-elder-scrolls-iv-oblivion-remastered",
+      "the-callisto-protocol",
+      "styx-blades-of-greed",
+      "stellar-blade",
+      "starfield",
+      "star-wars-jedi-survivor",
+      "south-of-midnight",
+      "silent-hill-2",
+      "samson",
+      "s-t-a-l-k-e-r-2-heart-of-chornobyl",
+      "robocop-rogue-city-unfinished-business",
+      "robocop-rogue-city",
+      "reanimal",
+      "pacific-drive",
+      "nobody-wants-to-die",
+      "ninja-gaiden-2-black",
+      "need-for-speed-most-wanted-2012",
+      "mortal-kombat-1",
+      "mindseye",
+      "metal-gear-solid-snake-eater",
+      "marvel-s-spider-man-2",
+      "mafia-the-old-country",
+      "lego-batman-legacy-of-the-dark-knight",
+      "karma-the-dark-world",
+      "jdm-japanese-drift-master",
+      "indiana-jones-and-the-great-circle",
+      "hell-is-us",
+      "halo-campaign-evolved",
+      "gothic-1-remake",
+      "eriksholm-the-stolen-dream",
+      "dying-light-the-beast",
+      "doom-the-dark-ages",
+      "death-stranding-2-on-the-beach",
+      "darwins-paradox",
+      "cyberpunk-2077",
+      "cronos-the-new-dawn",
+      "crisol-theater-of-idols",
+      "clair-obscur-expedition-33",
+      "carmageddon-rogue-shift",
+      "avowed",
+      "aphelion",
+      "alan-wake-2",
+      "optimizaciya-dlya-007-first-light",
+      "indika",
+      "cyberpunk-2077-2",
+      "vedmak-3-dikaya-ohota-obnovlennoe-izdanie",
+      "the-blood-of-dawnwalker-2"
+    ],
+    "passed": true
+  },
+  "steam_deck_gameplay_validated": false,
+  "steam_native_launch_options_tested": false,
+  "catalog_refresh": {
+    "items": 62,
+    "eligible_releases": 60
+  },
+  "react_ui_tests_passed": true,
+  "unit_tests_passed": 47,
+  "blocked": [
+    "need-for-speed-heat"
+  ]
+}

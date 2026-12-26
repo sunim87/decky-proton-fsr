@@ -20,6 +20,8 @@ export const css = `
 .dfsr .b.tab,.dfsr .b.flat{background:transparent!important;color:var(--dim)!important}
 .dfsr .b.tab{height:39px;padding:0 3px!important;flex:1}
 .dfsr .tabs{background:#0c1620;border-radius:9px;padding:3px;gap:3px;margin-bottom:10px}
+.dfsr .tabs .tab{font-size:13px!important;white-space:nowrap;padding:0!important;min-width:0!important}
+.dfsr>.tabs .tab:nth-child(n+3){flex:1.35}
 .dfsr .b.active{background:#1a4050!important;color:#92f4eb!important;border-color:#67dfec33!important}
 .dfsr .b:not(:disabled):is(:hover,:focus,:focus-visible,.gpfocus,.gpfocuswithin){background:#d0fafb!important;color:#062532!important;border-color:#d0fafb!important;outline:none!important;box-shadow:0 0 0 2px #5ddbe766!important;position:relative;z-index:1}
 .dfsr .b:is(:hover,:focus,.gpfocus,.gpfocuswithin) :is(.muted,.detail,.tag,.key,.hint,.pos,.badge){color:#103949!important}
@@ -28,6 +30,23 @@ export const css = `
 .dfsr .b.guide{height:auto!important;scroll-margin-block:10px;padding:7px 9px!important;background:var(--base)!important;border-color:var(--border)!important;border-radius:10px!important}
 .dfsr .guide .hint{display:block}
 .dfsr .card.main{background:radial-gradient(ellipse at 100% 0%,#114256a1,transparent 76%),linear-gradient(115deg,#10293a,#10212f);border-color:#558e9f54}
+.dfsr .optiLinks{margin:6px 0 2px;gap:7px}
+.dfsr .optiLinks .b{flex:1;gap:6px;white-space:nowrap!important;padding:0 4px!important}
+.dfsr .optiStrip .b{min-height:33px;font-size:12px!important;padding:0 3px!important;white-space:nowrap!important}
+.dfsr .optiCompact .optiTools button{font-size:12px!important;min-height:33px}
+.dfsr .optiCompact .optiTools svg{margin-right:4px!important}
+.dfsr .b.optiGame{background:#1b2c3c!important;text-align:left;gap:6px;height:auto!important;padding:8px!important;margin:5px 0!important}
+.dfsr .optiGame .detail{overflow-wrap:anywhere}
+.dfsr.optiPage{background:#192735;box-sizing:border-box;font-size:15px}
+.dfsr.optiPage .optiWide{padding:8px 12px 14px}
+.dfsr.optiPage .optiWide .optiStrip{margin:6px 14px 10px}
+.dfsr.optiPage .optiWide [data-game-path] button{border-radius:9px!important;border:1px solid #ffffff15}
+.dfsr.optiPage .optiWide [data-game-path] button:not(:focus,.gpfocus,:hover){background:#101d29!important}
+.dfsr.optiPage .optiInstall{background:linear-gradient(110deg,#10293a,#10212f);border:1px solid #558e9f54;border-radius:12px;margin:8px 14px 14px;padding:6px}
+.dfsr.optiPage .b.optiSubmit{font-size:15px!important;min-height:44px;margin-top:6px!important}
+.dfsr :is(.optiTools,.optiQuick) button:not(.b),.dfsr.optiPage button:not(.b){border-radius:7px!important;box-shadow:none!important}
+.dfsr .optiTools button:not(.b),.dfsr.optiPage [data-back],.dfsr .optiQuick button:not(.b){background:#273b4b!important;color:#edf6ff!important}
+.dfsr.optiPage button:not(.b,:disabled):is(:focus,.gpfocus,:hover),.dfsr .optiQuick button:not(.b,:disabled):is(:focus,.gpfocus,:hover){background:#d0fafb!important;color:#062532!important;outline:2px solid #5ddbe766}
 .dfsr .b.game{background:#1b2c3c!important;padding:8px 10px!important;min-height:48px;gap:10px;border-color:#ffffff0d!important}
 .dfsr .gname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;display:block;font-weight:600}
 .dfsr .grow{flex:1;min-width:0;text-align:left}

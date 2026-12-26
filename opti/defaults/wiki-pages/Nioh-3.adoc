@@ -1,0 +1,40 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|XeSS, DLSS, FSR3.1 (not working)
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* DLSSG via SL -> FSR-FG/XeFG
+* Nukems
+
+|**Known Issues**
+a|
+* FSR 3.1 inputs are not supported - custom implementation
+* DLSS inputs seem to revert on each boot back to FSR and cause a crash _(probably works fine on Nvidia)_
+** _**Recommended to use XeSS inputs on AMD/Intel**_
+* Game seems to force a monitor refresh frame cap (Vsync-like cap) when using XeFG
+** Can be fixed by setting `OverrideVsync=true` in *OptiScaler.ini* and ticking *Vsync OFF* in Opti Overlay - Vsync settings
+
+|**Notes**
+a|
+* Recommended to use XeSS inputs on AMD/Intel
+
+|**Reported By**
+|TheRazerMD
+|=== 

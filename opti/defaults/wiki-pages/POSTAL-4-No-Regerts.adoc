@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR 2.2 (not supported)
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Game's DLSS-FG doesn't provide a HUDless resource, so FSR FG will have ghosting on UI/HUD.
+
+|**Notes**
+a|
+* Recommended to use DLSSG SL -> XeFG
+
+|**Reported By**
+|TheRazerMD
+|=== 

@@ -1,0 +1,44 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`winmm.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT, RTX 3070
+
+|**Upscaler Inputs**
+|DLSS (Nvidia only), FSR3.1, XeSS
+
+|**FG Inputs**
+a|
+* None - use the game's native FSR 3.1 FG in-game instead of OptiScaler
+** _Can't even use that since it's broken, now even with HDR after Revelations DLC update_
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* *Mouse input doesn't work in the OptiScaler menu when in-game.* Use your keyboard to navigate (arrows, tab, enter, etc).
+** Mouse works when in pause menu!
+* DLSS/DLSS-FG inputs are not unlockable on AMD/Intel, *spoofing doesn't work* due to extra checks.
+* Nukems doesn't seem to work for all vendors, use *native FSR FG* with *Reflex turned off*.
+** Game's FSR FG implementation *is broken!* +++<s>, and it *may require HDR being enabled*; otherwise, native FSR FG will double the FPS value *without generating any frames*.</s>+++
+* RTSS overlay *conflicts with OptiScaler's*. Only one of their overlays is visible when the other is hidden.
+* *RTSS causes crashes while using native FSR FG*, solve it with this https://forums.guru3d.com/threads/doom-the-dark-ages-and-overlay-compatibility.456384/[workaround].
+
+|**Notes**
+a|
+* The game's FSR 3.1 FG isn't decoupled, so you'd have to use FSR3.1 inputs.
+* +++<s>To update the FSR DLLs, replace them in the `amd-ffx` folder.</s>+++
+** Will likely cause a crash
+
+|**Reported By**
+|TheRazerMD, mikhail24073267, realdody
+|=== 

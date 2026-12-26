@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 6950 XT, RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1 (previously FSR2; read notes)
+
+|**FG Inputs**
+|FSR 3.1 FG
+
+|**Known Issues**
+a|
+* Game has a reflection grain effect (that's not caused by OptiScaler) which can be alleviated through the https://www.nexusmods.com/liesofp/mods/128[Raytracing - Optimized Clarity] mod.
+
+|**Notes**
+a|
+* Game version <1.8.0.0 requires setting `Fsr2Pattern=true` in `OptiScaler.ini` for FSR2 inputs.
+* Spoofing incurs a performance penalty, avoid it by:
+** Setting `Dxgi=false` in `OptiScaler.ini` and using FSR inputs.
++
+or
+** Using https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS inputs without spoofing.
+
+|**Reported By**
+|TheRazerMD, san9, Profetorum
+|=== 

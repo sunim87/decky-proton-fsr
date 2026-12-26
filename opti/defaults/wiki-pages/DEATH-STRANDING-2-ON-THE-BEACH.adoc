@@ -1,0 +1,39 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT, 6700XT
+
+|**Upscaler Inputs**
+|DLSS, FSR 3.1, XeSS
+
+|**FG Inputs**
+a|
+* DLSSG via SL -> XeFG/FSR-FG
+* FSR3.1-FG -> XeFG/FSR-FG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* +++<s>DLSS-FG HUDless is currently broken, so only XeFG and FSR4-FG are useable, FSR3-FG won't work properly</s>+++
+** +++<s>`Disable HUDless` option under *Advanced FG Options* will help with smoothness, but HUD will ghost on FSR3-FG</s>+++
+** *_Seems to be solved since Update 1.4/1.5_*
+* If DLSS inputs are causing noticeable shimmer, then use FSR/XeSS inputs instead.
+
+|**Notes**
+a|
+* Since *Update 1.4*, Vignetting seems to be properly accounted for FG, so native FSR-FG and XeFG should be working as expected now
+
+|**Reported By**
+|TheRazerMD, Bayu
+|=== 

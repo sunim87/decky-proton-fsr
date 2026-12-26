@@ -1,0 +1,40 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `dbghelp.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR3.1
+
+|**FG Inputs**
+|OptiFG
+
+|**Known Issues** 
+a|
+* Spoofing doesn't unlock DLSS-FG in-game.
+* An annoying notification `Warning: You are running an unsupported video driver, please update your driver for optimal performance.` might show up and persist, remove it by:
+** Setting `Dxgi=false` in OptiScaler.ini and using FSR/XeSS inputs.
++
+or
+** Clicking on your profile in the Ubisoft Connect app -> Settings -> Interface -> uncheck "Enable in-game overlay for supported games".
+* CapFrameX's "CapFrameX in-game" overlay renderer may cause crashes on startup, advised to use the RTSS overlay renderer or rename OptiScaler to `dbghelp.dll` to mitigate this issue.
+
+|**Notes**  
+a| 
+* *Update 1.1.0 "VALLEY OF MEMORY"* added DLSS-FG, FSR-FG and XeFG, making OptiFG no longer needed.
+** To unlock XeFG for all GPUs, requires updating to XeSS 2.1 SDK files or higher (already bundled with OptiScaler 0.9+)
+* Recommended to set `Dxgi=false` in OptiScaler.ini (AMD/Intel only), use FSR3.1/XeSS inputs, and native XeFG/FSR FG
+
+
+|**Reported By**
+|TheRazerMD, HigorHigorHigor
+|=== 

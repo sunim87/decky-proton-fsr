@@ -1,0 +1,9 @@
+{
+  "optiscaler_version": "0.9.4",
+  "repository": "https://github.com/danielcamilo1/decky-optiscaler",
+  "commit": "4feb73e7f956dfb3156e4d27e1c7b40ef147dada",
+  "archive_sha256": "575cb4df866116093df75af607e37fd70e10f5163e0f23fd5c804142e80ef0ad",
+  "original_sdk_upscaler_sha256": "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace",
+  "experimental_lite_sha256": "cdaf4eb6c4f6dfd29d967a4c59c7ae117fb5be282ec8633604da1a77c07b1775",
+  "live_control": "disabled (State ABI not fully validated)"
+}

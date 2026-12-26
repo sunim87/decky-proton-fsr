@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 7900 XTX, RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* MS Store/GamePass version currently has a broken DLSS-FG implementation - DLSSG via Streamline/Nukems won't work
+** _Requires dev fix, in the meantime only OptiFG will work_
+
+|**Notes**
+a|
+* Proper install location - `Pal/Binaries/Win64/` _where the *Palworld-Win64-Shipping.exe* is located_
+* To hook DLSS, change anti-aliasing to TSR before enabling DLSS in-game.
+** Toggle DLSS on and off if OptiScaler doesn't detect it.
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to use DLSS and DLSS-FG inputs without spoofing.
+
+|**Reported By**
+|FakeMichau, btanis20
+|=== 

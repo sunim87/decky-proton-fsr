@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11
+
+|**GPU**
+|AMD
+
+|**Upscaler Inputs**
+|DLSS, FSR2
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|* Needs default brightness in-game
+* OptiFG with Hudfix 1 + Immediate capture
+
+|**Known Issues**
+|-
+
+|**Notes**
+|Enable Auto Exposure when using FSR2 inputs.
+
+|**Reported By**
+|san9, By-U
+|=== 

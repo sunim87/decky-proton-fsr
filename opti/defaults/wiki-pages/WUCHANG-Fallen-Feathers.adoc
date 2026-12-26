@@ -1,0 +1,42 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 25H2
+
+|**GPU**
+|RX 9070 XT, RTX 5060 Ti
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* The resolution slider breaks FSR4's model selection. Be sure to 'reset' the model by selecting a random one and then reverting to default again to prevent *flickering*.
+** At 77%-99% resolution scale, force "Model 1".
+* *_Game version < 1.7_*
+** With **DLSS inputs**, the game cannot go above the quality preset, regardless of the resolution slider, which cannot be overriden by OptiScaler. To bypass this, paste these lines in `%LOCALAPPDATA%\Project_Plague\Saved\Config\Windows\Engine.ini`, replace `1080.0` with your desired resolution:
+```ini
+[/Script/Engine.RendererOverrideSettings]
+r.ScreenPercentage.MinResolution=1080.0
+```
+** The resolution slider also uses the nearest preset to your selected resolution scale.
+
+|**Notes**
+a|
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without the performance penalty of spoofing.
+
+|**Reported By**
+|san9, Keu
+|=== 

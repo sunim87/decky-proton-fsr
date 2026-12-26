@@ -1,0 +1,49 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR3.1
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* DLSSG via SL -> FSR-FG/XeFG
+* Nukems
+* Or just stick to native XeFG
+
+|**Known Issues**
+a|
+* Mouse click input not hooked properly - use keyboard to navigate and apply settings (arrow keys, Tab and Space)   
+* Reflex markers are working questionably, but needs verification
+
+|**Notes**
+a|
+* *January 2026 update seems to have improved DLSSG and now provides a* https://github.com/user-attachments/assets/1338ab27-830b-49cf-91ad-65a16fbc09db[*proper HUDless*]
+* Officially the first game to implement FFX 2.0 SDK and FSR4 natively
+* Game has XeFG, but ships with XeSS 2.0 files. Updating to XeSS 2.1 unlocks XeFG for everyone and seems to work well.
+* SL Spoof seems to unlock everything on 9070XT, so `Dxgi=false` is recommended
+** _Autoapplied in Opti 0.9_
+
+|**Reported By**
+|TheRazerMD
+|=== 
+
+---
+---
+---
+
+* +++<s>DLSS FG HUDless broken (no point in using Nukem's mod or DLSSG SL inputs) - _simply impressive to say this for 2 games in a row, bravo Techland_</s>+++
+** https://github.com/user-attachments/assets/ea0d916c-c6c8-43f6-a652-70b0a3069479[DLSSG via SL "HUDless"], https://github.com/user-attachments/assets/5ee4924d-b5f3-4e0f-92ec-11be603e53a0[Nukems "HUDless"]

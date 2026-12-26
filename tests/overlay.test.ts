@@ -1135,3 +1135,18 @@ for(const branch of ["main","rel"]){
     assert.deepEqual(Settings.toMangoConfigs(),before);
   });
 }
+
+test("failed game reset cannot save over a newly opened overlay session",async t=>{
+  saved={perAppSetting:{"4567":{overwrite:true,index:3}}};
+  await PluginManager.register();
+  let finish!:(ok:boolean)=>void;
+  const pending=new Promise<boolean>(resolve=>{finish=resolve;});
+  const writes=t.mock.method(Backend,"setSettings",()=>pending);
+  const reset=Settings.clearGame("4567",3);
+  assert.equal(writes.mock.callCount(),1);
+  Settings.unregister();
+  await Settings.init();
+  finish(false);
+  assert.equal(await reset,false);
+  assert.equal(writes.mock.callCount(),1);
+});

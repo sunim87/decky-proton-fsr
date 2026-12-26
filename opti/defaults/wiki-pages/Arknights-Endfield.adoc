@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`d3d12.dll`, `winmm.dll`, `winhttp.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT, RTX 4070S
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|Nukem's DLSSG (Vulkan)
+
+|**Known Issues**
+a|
+* *Setting `UseNtdllHooks=false` might be required for upscaler inputs to be hooked.*
+** _Mainly aimed at Linux, shouldn't be required on Windows as it can introduce big stutters_
+* *To use Nvngx FG Input correctly, the game's Streamline files must be replaced with OptiScaler's own Streamline files from `OptiScaler/streamline`.*
+** _Back up the game's original files to `OptiScaler/backup` first, just in case_
+** _Files to replace: `NvLowLatencyVk.dll`, `nvngx_deepdvc.dll`, `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `nvngx_dlssg.dll`, `sl.common.dll`, `sl.deepdvc.dll`, `sl.dlss.dll`, `sl.dlss_d.dll`, `sl.dlss_g.dll`, `sl.interposer.dll`, `sl.pcl.dll`, ``sl.reflex.dll``_
+* On Linux, the ACE anti-cheat triggers using Proton-CachyOS and Proton-GE. Use https://dawn.wine/dawn-winery/dwproton[dwproton] instead.
+
+|**Notes**
+a|
+* **Unsigned versions (such as v10 Nightlies) may only work as `d3d12.dll`**
+
+|**Reported By**
+|Evergaol Bird, wujq, andychencn, biri, Putih, nuke, Shiko
+|=== 

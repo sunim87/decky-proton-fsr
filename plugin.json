@@ -4,7 +4,7 @@
   "flags": [],
   "api_version": 1,
   "publish": {
-    "tags": ["fsr", "proton", "mako", "lsfg"],
-    "description": "FSR 4.1.2 설치와 게임별 시작 옵션을 한 곳에서 관리합니다."
+    "tags": ["fsr", "proton", "mako", "lsfg", "optiscaler", "eclipse", "overlay"],
+    "description": "FSR 4.1.2, OptiScaler, 이클립스 모드와 성능 오버레이를 게임별로 관리합니다."
   }
 }

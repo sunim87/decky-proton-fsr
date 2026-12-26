@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.1
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W10 22H2, Arch Linux
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* Change DLSS presets in-game if OptiScaler isn't hooking it.
+* DLSSG via Streamline won't be hooked on the Xbox version of the game unless you rename the WinGDK folder inside `Subnautica2/Plugins/StreamlineCore/Binaries/ThirdParty` to Win64.
+* FSR4 flickers on the DLSS Balanced preset. Enable `Non-Linear Color Space` in OptiScaler to fix it at the cost of increased ghosting.
+
+|**Notes**
+a|
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.
+
+|**Reported By**
+|masiva, FakeMichau
+|=== 

@@ -1,0 +1,75 @@
+{
+  "name": "decky-optiscaler",
+  "version": "0.0.27",
+  "description": "Steam Deck에서 게임별 OptiScaler를 관리하는 한국어 플러그인",
+  "type": "module",
+  "scripts": {
+    "build": "rollup -c",
+    "watch": "rollup -c -w",
+    "typecheck": "tsc --noEmit",
+    "test:ui": "node testharness/build-and-run.mjs korean.tsx && node testharness/build-and-run.mjs reframework.tsx && node testharness/build-and-run.mjs live-fields.tsx && node testharness/build-and-run.mjs default-sdk.tsx && node testharness/build-and-run.mjs release11.tsx && node testharness/build-and-run.mjs all-options.tsx && node testharness/build-and-run.mjs library27.tsx && node testharness/build-and-run.mjs detail.tsx && node testharness/build-and-run.mjs run.tsx && node testharness/build-and-run.mjs library28.tsx && node testharness/build-and-run.mjs settings28.tsx && node testharness/build-and-run.mjs profiles.tsx && node testharness/build-and-run.mjs monitor28.tsx && node testharness/build-and-run.mjs config29.tsx && node testharness/build-and-run.mjs setup29.tsx && node testharness/build-and-run.mjs flow29.tsx && node testharness/build-and-run.mjs workflow30.tsx && node testharness/build-and-run.mjs catalog30.tsx && node testharness/build-and-run.mjs preferences31.tsx && node testharness/build-and-run.mjs status33.tsx && node testharness/build-and-run.mjs install34.tsx && node testharness/build-and-run.mjs sdk35.tsx && node testharness/build-and-run.mjs recovery36.tsx && node testharness/build-and-run.mjs paths37.tsx && node testharness/build-and-run.mjs setup38.tsx && node testharness/build-and-run.mjs launch39.tsx && node testharness/build-and-run.mjs library39.tsx && node testharness/build-and-run.mjs confirm39.tsx && node testharness/build-and-run.mjs save40.tsx && node testharness/build-and-run.mjs session40.tsx && node testharness/build-and-run.mjs monitor40.tsx && node testharness/build-and-run.mjs wikiui41.tsx && node testharness/build-and-run.mjs sdk41.tsx && node testharness/build-and-run.mjs profiles42.tsx && node testharness/build-and-run.mjs options42.tsx && node testharness/build-and-run.mjs maintenance42.tsx && node testharness/build-and-run.mjs config43.tsx && node testharness/build-and-run.mjs library43.tsx && node testharness/build-and-run.mjs monitor43.tsx && node testharness/build-and-run.mjs values44.tsx && node testharness/build-and-run.mjs flow44.tsx && node testharness/build-and-run.mjs settings45.tsx && node testharness/build-and-run.mjs steam45.tsx && node testharness/build-and-run.mjs state45.tsx && node testharness/build-and-run.mjs config46.tsx && node testharness/build-and-run.mjs detail46.tsx && node testharness/build-and-run.mjs diagnostic47.tsx && node testharness/build-and-run.mjs launch47.tsx && node testharness/build-and-run.mjs ui47.tsx && node testharness/build-and-run.mjs steam48.tsx && node testharness/build-and-run.mjs profile48.tsx && node testharness/build-and-run.mjs flow49.tsx && node testharness/build-and-run.mjs launch50.tsx && node testharness/build-and-run.mjs driver50.tsx && node testharness/build-and-run.mjs ui50.tsx && node testharness/build-and-run.mjs config51.tsx && node testharness/build-and-run.mjs navigation51.tsx && node testharness/build-and-run.mjs launch51.tsx && node testharness/build-and-run.mjs config52.tsx",
+    "test:ko": "node testharness/build-and-run.mjs korean.tsx",
+    "test:live": "node testharness/build-and-run.mjs live-fields.tsx",
+    "test:reframework": "node testharness/build-and-run.mjs reframework.tsx"
+  },
+  "keywords": [
+    "decky",
+    "plugin",
+    "steam-deck",
+    "optiscaler",
+    "framegen",
+    "fsr",
+    "upscaling"
+  ],
+  "author": "kmilovm91722",
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sunim87/decky-optiscaler-Korean.git"
+  },
+  "bugs": {
+    "url": "https://github.com/sunim87/decky-optiscaler-Korean/issues"
+  },
+  "homepage": "https://github.com/sunim87/decky-optiscaler-Korean#readme",
+  "devDependencies": {
+    "@decky/rollup": "^1.0.2",
+    "@decky/ui": "^4.11.0",
+    "@esbuild/win32-x64": "0.28.2",
+    "@rollup/rollup-win32-x64-msvc": "4.62.4",
+    "@types/react": "19.1.1",
+    "@types/react-dom": "19.1.1",
+    "esbuild": "^0.28.2",
+    "jsdom": "^30.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "rollup": "^4.53.3",
+    "typescript": "^5.6.2"
+  },
+  "dependencies": {
+    "@decky/api": "^1.1.3",
+    "react-icons": "^5.3.0",
+    "tslib": "^2.7.0"
+  },
+  "pnpm": {
+    "supportedArchitectures": {
+      "cpu": [
+        "arm64",
+        "x64"
+      ],
+      "libc": [
+        "glibc",
+        "musl"
+      ],
+      "os": [
+        "darwin",
+        "linux"
+      ]
+    },
+    "peerDependencyRules": {
+      "ignoreMissing": [
+        "react",
+        "react-dom"
+      ]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.1
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|-
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS (read below)
+
+|**FG Inputs**
+|OptiFG
+
+|**Known Issues**
+a|
+* DLSS needs to be enabled through game config file first
+** Set `bGameSettingDLSSEnable=True` in *GameUserSettings.ini* located in `%LOCALAPPDATA%\WS\Saved\Config\WindowsNoEditor\`
+
+|**Notes**
+a|
+* To get XeFG working through OptiFG, requires disabling Dilated Motion Vectors in *Engine.ini*
+** Add the following section to *Engine.ini* located in `%LOCALAPPDATA%\WS\Saved\Config\WindowsNoEditor\`
+```ini
+[SystemSettings]
+r.NGX.DLSS.DilateMotionVectors=0
+r.Streamline.DilateMotionVectors=0
+```
+
+|**Reported By**
+|Uber
+|=== 

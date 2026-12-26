@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`d3d12.dll` (recommended)
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+* Due to load order issues, OptiPatcher only works when OptiScaler is used as `d3d12.dll` or `OptiScaler.asi` _(requires UASI Loader)_
+** For *Ultimate ASI Loader* method, download https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases[UASI Loader x64], rename its dinput8.dll to `version.dll` and use *Opti* as `OptiScaler.asi`
+*** https://github.com/user-attachments/assets/4e6c7be1-ed3f-42bf-9646-4b83da08a37e[Folder screenshot]
+
+|**Notes**
+a|
+* While `dxgi.dll` works fine too, it's recommended to use `d3d12.dll` filename for optimal compatibility
+
+|**Reported By**
+|darklinkpower, TheRazerMD
+|=== 

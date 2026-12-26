@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+a|
+* FSR3.1-FG
+
+|**Known Issues**
+a|
+* Turning on Frame Generation when using DLSS inputs (and FSR3.1-FG inputs) can cause flickering
+** Requires enabling Non-Linear (sRGB)
+** _Or switching to FSR3.1 inputs which don't require changing the Input Colour Space_
+
+|**Notes**
+a|
+* -
+
+|**Reported By**
+|-
+|=== 

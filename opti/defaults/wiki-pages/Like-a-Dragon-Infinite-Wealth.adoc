@@ -1,0 +1,39 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS
+
+|**FG Inputs**
+a|
+* Nukems
+* DLSSG via SL
+* OptiFG
+
+|**Known Issues**
+a|
+* FSR2 and FSR3 inputs are not useable by Opti - custom implementation
+* Spoofing is required to access DLSS/DLSSG inputs
+* Reflex implementation is broken and doesn't work properly _(no simulation thread/sleep calling)_
+* If you want to use **XeFG**, then it's recommended to rather try `OptiFG -> XeFG`
+** XeFG3 seems to deal well with the HUD, no HUDfix required
+** _DLSSG via SL -> XeFG won't work properly due to XeLL (well, Reflex) not working properly as mentioned above_
+
+|**Notes**
+a|
+* Nukems and DLSSG via SL -> FSR-FG seem to work
+
+|**Reported By**
+|TheRazerMD
+|=== 

@@ -1,0 +1,46 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v0.9
+
+|**Filename**
+|`winmm.dll`, `winhttp.dll`
+
+|**OS**
+|Windows, Linux
+
+|**GPU**
+|Nvidia, AMD, Steam Deck
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* OptiScaler needs to be injected as `winmm.dll` or `winhttp.dll`, it crashes as anything else
+** Steam Deck might work as `winmm.dll` only
+* Changes to the resolution scale require a game restart to apply.
+
+---
+
+* For Linux you might need to add `d3d12.dll` and `d3d12core.dll` to Wine DLL overrides in order to make w/Dx12 upscalers work - check https://github.com/optiscaler/OptiScaler/issues/728#issuecomment-4035697250[here]
+* For other Linux issues - check https://github.com/optiscaler/OptiScaler/issues/629#issuecomment-3144270156[here]
+
+---
+
+* If the game crashes on startup when using *fsr31_12*, apply the following tweaks in *OptiScaler.ini*:
+** Set `FsrAgilitySDKUpgrade=true` and ensure the `D3D12_Optiscaler` folder (D3D12Core.dll) is present in the game folder, so the D3D11on12 bridge does not crash the driver.
+
+
+|**Notes**
+a|
+* Game forces 1.0 scaling with DLSS, use **Upscale Ratio Override - Override All** and enable **both DRS overrides** (Dynamic Res Scaling) for custom scaling (requires re-enabling DLSS or restarting the game to apply). _Don't forget to press **Save INI!**_
+* Do not open Opti's menu before your character loads into the game as that may lock the ratio to 1.0.
+** https://github.com/user-attachments/assets/812967da-5f35-4aa5-9ced-53aa34c62336[Screenshot]
+
+|**Reported By**
+|Maple, Kriss, Bladings
+|===

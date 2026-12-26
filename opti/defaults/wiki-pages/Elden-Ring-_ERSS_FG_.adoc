@@ -1,0 +1,44 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`, `version.dll`, `winmm.dll`
+
+|**OS**
+|W11 26H2
+
+|**GPU**
+|RX 9070 XT, Arc 140V, RTX 5070 Ti
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline (Nvidia/AMD), FSR 3.1 FG (Intel)
+
+|**Known Issues**
+a|
+* DLSS-FG inputs *are locked* for Intel GPUs on Windows. Select FSR and FSR-FG in ERSS-FG, then in OptiScaler, select FSR 3.1 FG as FG input and enable "Draw UI over".
+** Linux users should use the `DXVK_CONFIG="dxgi.customVendorId=10de;dxgi.customDeviceId=2684" %command%` environmental variable.
+* DLSS inputs are locked out on AMD/Intel due to disabled spoofing. Just use FSR/XeSS instead.
+
+|**Notes**
+a|
+* *Requires huutaiii's https://www.patreon.com/posts/125972766[ERSS-FG] mod as the vanilla game doesn't have upscalers or FG:*
+1. Copy the ERSS-FG files to the game folder _(by default, its loader is named `D3D12.dll`)_.
+2. Copy the OptiScaler files to the game folder and install it as `dxgi.dll` using the included setup file.
+3. Load into the game, and in the ERSS-FG menu, select DLSS/FSR/XeSS for the upscaler and DLSS-G for frame generation (for Intel, read the known issues section).
+** _DLSS-G will become visible only on next restart after selecting `DLSSG via Streamline` as *FG input* and `FSR-FG/XeFG` as *FG output* inside OptiScaler_
+4. After selecting DLSS-G (or FSR-FG) as Frame Generation in ERSS-FG, it's required to restart the game.
+** https://github.com/user-attachments/assets/fc821dd7-5c9b-4332-8e0a-6ada8771ae99[Overlay screenshot 1], https://github.com/user-attachments/assets/32524547-de26-47d1-8544-40a68c732b62[Overlay screenshot 2]
+
+---
+
+* If FG is hitting the Vsync (Refresh rate) framerate cap and unticking DLSS-G FPS Limit isn't working, requires either ticking `V-Sync OFF` under V-Sync Settings in Opti overlay, or setting `ForceVsync=false` in *OptiScaler.ini*
+** In addition to the above, XeFG also requires setting `OverrideVsync=true` in *OptiScaler.ini*
+
+|**Reported By**
+|san9, onehoon, TheRazerMD, Um
+|=== 

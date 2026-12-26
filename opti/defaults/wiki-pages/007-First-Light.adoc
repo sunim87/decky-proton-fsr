@@ -1,0 +1,41 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`, `winmm.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1/4
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* DLSSG via Streamline inputs may send bad HUD resources, *which can make FG appear broken*. Enabling `Disable HUDless` under `Advanced FG Settings` in OptiScaler is a workaround - only if you're using XeFG
+
+---
+
+* *Automatically applied `OptiScaler.ini` options since version 0.9.3*:
+** `Dxgi=false` to disable spoofing for AMD/Intel as DLSS and DLSS-FG already get unlocked.
+** `RestoreComputeSignature=true` for *DLSS inputs* to work on AMD/Intel.
+*** Required for Nvidia users to avoid crashes when overriding sharpness, using Output Scaling, etc.
+
+|**Notes**
+a|
+* +++<s>FSR3.1 inputs cannot be hooked or upgraded to FSR4 by the driver due to the custom baked-in implementation.</s>+++
+** *FSR3.1/4* has now been added properly with the *PT update*, and FSR inputs now work
+* DLSS-FG is decoupled, meaning it can be used with FSR upscaler inputs
+* DLSS inputs have forced sharpness, use the `Sharpness Override` option in OptiScaler to tune or disable it.
+
+|**Reported By**
+|TheRazerMD, realdody
+|=== 

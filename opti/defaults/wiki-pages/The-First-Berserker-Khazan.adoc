@@ -1,0 +1,32 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline, FSR 3.1 FG
+
+|**Known Issues**
+a|
+* In the `fakenvapi` section, `Force Reflex` needs to be set to `Force Enable` for Anti-Lag 2/XeLL.
+
+|**Notes**
+a|
+* Run in DirectX 12 mode.
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.
+
+|**Reported By**
+|san9
+|=== 

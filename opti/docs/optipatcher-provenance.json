@@ -1,0 +1,9 @@
+{
+  "version": "0.45",
+  "commit": "d92deb348665312a481095d511e87a6e4cf0527c",
+  "asset_id": 943136355,
+  "sha256": "55ff83c1f9c22aa2f57ac55d140edbdab7ddd506fa46d988861077407034fc04",
+  "bytes": 124928,
+  "updated_at": "2026-12-25T22:42:18Z",
+  "source": "https://github.com/optiscaler/OptiPatcher/releases/tag/v0.45"
+}

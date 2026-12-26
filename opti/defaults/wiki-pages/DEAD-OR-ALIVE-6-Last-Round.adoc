@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`d3d12.dll`, `version.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, +++<s>FSR2</s>+++
+
+|**FG Inputs**
+a|
+* DLSSG via SL - _no HUDless, but FG itself works_
+
+|**Known Issues**
+a|
+* OptiScaler only works as `d3d12.dll` or `version.dll`, all the other names crash or don't get loaded
+* XeFG requires `PreserveSwapChain=false` for the game to load
+** _Already autoapplied with Opti 0.9.4_
+
+|**Notes**
+a|
+* FSR2 inputs are not supported
+* Upscaler only gets activated in fighting stages
+
+|**Reported By**
+|-
+|=== 

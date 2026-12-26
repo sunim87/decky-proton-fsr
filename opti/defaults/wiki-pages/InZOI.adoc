@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.1
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 25H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* Stick to DLSSG inputs for FG as FSR FG either doesn't work or causes a crash
+
+|**Notes**
+a|
+* Recommended to use https://github.com/optiscaler/OptiPatcher[OptiPatcher].
+** When **not** using OptiPatcher, set ``Registry = true`` and ``User32 = true`` in OptiScaler.ini
+* FG doesn't work in menus.
+* As with any Unreal Engine XeSS you can only use it for XeSS or FSR4 upscaling
+
+|**Reported By**
+|FakeMichau
+|=== 

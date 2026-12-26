@@ -1,0 +1,416 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  reconcile,
+  optiRemoval,
+  comboPlan,
+  commitCombo,
+  withoutOpti,
+  saveOpti,
+  renderLayers,
+  exclusive,
+} from "../src/layers";
+import { syncLaunch } from "../src/eclipse/launch";
+import { launchOptionFor, mergeLaunchOptions } from "../src/opti/launchOptions";
+import { backup } from "../src/steam";
+import { defaults, type Status } from "../src/commands";
+
+const g = { id: 123, name: "Example", shortcut: false, last: 0 },
+  id = "123",
+  w = globalThis as any;
+const st: Status = {
+  ok: true,
+  state: "installed",
+  message: "",
+  path: "/home/deck/fsr.dll",
+  makopath: "/home/deck/.local/bin/mako-run",
+  mako: true,
+  lsfg: true,
+  lsfgLayer: true,
+  lsfgDll: true,
+  lsfgProfile: false,
+  protons: [],
+};
+const choice = { ...defaults, renderer: "mako" as const };
+const spec = { env: { WINEDLLOVERRIDES: "version=n,b" } };
+const original = 'CUSTOM=1 WINEDLLOVERRIDES="winmm=b" %command% -windowed';
+const orders = ["COE", "CEO", "OCE", "OEC", "ECO", "EOC"];
+function setup() {
+  const db = new Map<string, string>();
+  Object.defineProperty(w, "localStorage", {
+    configurable: true,
+    value: {
+      get length(){return db.size},
+      key:(i:number)=>Array.from(db.keys())[i]??null,
+      getItem: (k: string) => db.get(k) ?? null,
+      setItem: (k: string, v: string) => db.set(k, v),
+      removeItem: (k: string) => db.delete(k),
+    },
+  });
+  w.g_AccountID = 15;
+  let value = original,
+    prior = "",
+    after = "",
+    task: any;
+  w.SteamClient = {
+    Apps: {
+      GetAppLaunchOptions: async () => value,
+      SetAppLaunchOptions: async (_: number, v: string) => {
+        value = v;
+        return true;
+      },
+    },
+  };
+  w.backend = (name: string) => {
+    if (name === "eclipse_launch_task") return task;
+    if (name === "eclipse_finish_launch") {
+      task = null;
+      return { ok: true };
+    }
+    throw Error(name);
+  };
+  async function change(key: string, restore = false) {
+    const b = backup(g);
+    if (key === "C") {
+      const plan = comboPlan(g, value, b?.before ?? value, choice, st);
+      await commitCombo(g, value, restore ? b!.before : plan.text, restore, 15, b, plan);
+    } else if (key === "E") {
+      if (!restore) {
+        prior = value;
+        after = renderLayers({ base: prior, eclipse: spec });
+      }
+      task = {
+        appid: id,
+        task_id: "1",
+        phase: restore ? "restore_launch_pending" : "install_launch_pending",
+        allowed: [prior, after],
+        options: restore ? prior : after,
+        spec,
+      };
+      await syncLaunch(id, restore);
+    } else {
+      const wanted = launchOptionFor("dxgi.dll");
+      const next = restore ? withoutOpti(id, value)! : mergeLaunchOptions(value, wanted);
+      assert.equal(
+        (await saveOpti(id, value, next, () => true, restore ? undefined : { wanted })).state,
+        "confirmed",
+      );
+    }
+  }
+  return {
+    change,
+    read: () => value,
+    edit: () => {
+      value += " -manual";
+    },
+  };
+}
+for (const add of orders)
+  test("tabs " + add + " with every removal order", async () => {
+    for (const remove of orders) {
+      const t = setup(),
+        active = new Set<string>();
+      for (const key of add + remove) {
+        const restore = active.has(key);
+        await t.change(key, restore);
+        if (restore) active.delete(key);
+        else active.add(key);
+        const value = t.read();
+        assert.equal(value.match(/%command%/g)?.length, 1);
+        assert.equal(value.match(/WINEDLLOVERRIDES=/g)?.length, 1);
+        assert.ok(value.includes("winmm=b") && value.includes("CUSTOM=1") && value.endsWith("-windowed"));
+        for (const [k, v] of [
+          ["C", "mako-run"],
+          ["C", "PROTON_FSR4_MODEL=int8_lite"],
+          ["O", "dxgi=n,b"],
+          ["O", "SteamDeck=0"],
+          ["E", "version=n,b"],
+        ])
+          assert.equal(value.includes(v), active.has(k), add + "/" + remove + " " + value);
+        assert.equal(backup(g)?.after, active.has("C") ? value : undefined);
+      }
+      assert.equal(t.read(), original);
+    }
+  });
+test("manual changes and concurrent saves are protected", async () => {
+  const t = setup();
+  await t.change("E");
+  await t.change("C");
+  t.edit();
+  await assert.rejects(t.change("E", true));
+  assert.ok(t.read().endsWith("-manual"));
+  await assert.rejects(exclusive(123, () => exclusive(123, async () => {})));
+});
+test("shared DLL and SteamDeck are emitted once, Eclipse argument pairs stay intact", () => {
+  const args = "+flag 0 +other 0";
+  const value = renderLayers({
+    base: "-dx12",
+    opti: { wanted: launchOptionFor("dxgi.dll") },
+    eclipse: { env: { SteamDeck: "0", WINEDLLOVERRIDES: "dxgi=n,b" }, args },
+  });
+  assert.equal(value.match(/dxgi=n,b/g)?.length, 1);
+  assert.equal(value.match(/SteamDeck=0/g)?.length, 1);
+  assert.ok(value.endsWith("-dx12 " + args));
+  assert.throws(() => renderLayers({ base: "%command% %command%", eclipse: spec }));
+});
+test("reapply combo with LSFG after both DLLs and restore only the combo", async () => {
+  const t = setup();
+  for (const k of "COE") await t.change(k);
+  const b = backup(g)!;
+  const plan = comboPlan(g, t.read(), b.before, { ...choice, renderer: "lsfg" }, st);
+  await commitCombo(g, t.read(), plan.text, false, 15, b, plan);
+  assert.match(t.read(), /~\/.lsfg %command%/);
+  assert.doesNotMatch(t.read(), /mako-run/);
+  await t.change("C", true);
+  assert.match(t.read(), /dxgi=n,b;version=n,b/);
+  assert.doesNotMatch(t.read(), /lsfg|FSR4/);
+  await t.change("O", true);
+  await t.change("E", true);
+  assert.equal(t.read(), original);
+});
+test("Opti frame choice returns after a temporary combo renderer", async () => {
+  const t = setup(),
+    wanted = launchOptionFor("dxgi.dll");
+  const v = mergeLaunchOptions(original, wanted).replace("%command%", "~/.lsfg %command%");
+  await saveOpti(id, original, v, () => true, {
+    wanted,
+    frame: { choice: { ...choice, renderer: "lsfg" }, status: st },
+  });
+  assert.match(t.read(), /~\/.lsfg/);
+  await t.change("C");
+  assert.match(t.read(), /mako-run/);
+  assert.doesNotMatch(t.read(), /lsfg/);
+  await t.change("C", true);
+  assert.match(t.read(), /~\/.lsfg/);
+  await t.change("O", true);
+  assert.equal(t.read(), original);
+});
+test("stale file-only options cannot authorize a mod write", async () => {
+  const t = setup();
+  delete w.SteamClient.Apps.GetAppLaunchOptions;
+  w.backend = () => original;
+  const wanted = launchOptionFor("dxgi.dll");
+  const result = await saveOpti(id, original, mergeLaunchOptions(original, wanted), () => true, { wanted });
+  assert.equal(result.state, "unconfirmed");
+  assert.equal(t.read(), original);
+});
+test("reconcile Opti after a lost Steam acknowledgement without another write", async () => {
+  const t = setup();
+  await t.change("C");
+  const write = w.SteamClient.Apps.SetAppLaunchOptions;
+  let calls = 0;
+  w.SteamClient.Apps.SetAppLaunchOptions = async (...args: any[]) => {
+    calls++;
+    await write(...args);
+    throw Error("offline");
+  };
+  await assert.rejects(t.change("O"), /offline/);
+  const live = t.read();
+  w.g_AccountID = 16;
+  assert.equal(reconcile(g, live), false);
+  w.g_AccountID = 15;
+  assert.equal(reconcile(g, live + " -manual"), false);
+  assert.equal(reconcile(g, live), true);
+  assert.equal(backup(g)?.after, live);
+  assert.equal(reconcile(g, live), false);
+  assert.equal(calls, 1);
+  w.SteamClient.Apps.SetAppLaunchOptions = write;
+  await t.change("C", true);
+  await t.change("O", true);
+  assert.equal(t.read(), original);
+});
+test("restore retry after Eclipse acknowledgement loss preserves newer combo", async () => {
+  const t = setup();
+  await t.change("E");
+  await t.change("C");
+  const backend = w.backend;
+  w.backend = (method: string) =>
+    method === "eclipse_finish_launch"
+      ? { ok: false, error: "offline" }
+      : method === "eclipse_fail_launch"
+        ? {}
+        : backend(method);
+  await assert.rejects(t.change("E", true), /offline/);
+  const merged = t.read();
+  w.backend = backend;
+  await syncLaunch(id, true);
+  assert.equal(t.read(), merged);
+  await t.change("C", true);
+  assert.equal(t.read(), original);
+});
+test("manual edit allows Opti file removal without a command overwrite", async () => {
+  const t = setup();
+  await t.change("O");
+  t.edit();
+  assert.deepEqual(optiRemoval(id, t.read()), { preserveOnly: true });
+});
+test("storage failure stops the mod before sending a Steam change", async () => {
+  const t = setup();
+  w.localStorage.setItem = () => {
+    throw Error("quota");
+  };
+  await assert.rejects(t.change("O"), /quota/);
+  assert.equal(t.read(), original);
+});
+test("a temporarily hidden combo remains reversible after Opti removal", async () => {
+  const t = setup();
+  const plan = comboPlan(g, original, original, { ...choice, fsr: false }, st);
+  await commitCombo(g, original, plan.text, false, 15, null, plan);
+  const wanted = launchOptionFor("dxgi.dll");
+  const requested = mergeLaunchOptions(original, wanted).replace("%command%", "~/.lsfg %command%");
+  await saveOpti(id, t.read(), requested, () => true, {
+    wanted,
+    frame: { choice: { ...choice, renderer: "lsfg" }, status: st },
+  });
+  assert.match(t.read(), /~\/.lsfg/);
+  assert.ok(backup(g), "Opti must not discard the combo backup");
+  await t.change("O", true);
+  assert.equal(t.read(), plan.text);
+  await t.change("C", true);
+  assert.equal(t.read(), original);
+});
+test("an Eclipse job started in a different account cannot write options", async () => {
+  const t = setup();
+  w.backend = (name: string) =>
+    name === "eclipse_launch_task"
+      ? {
+          appid: id,
+          owner: 42,
+          task_id: "different",
+          phase: "install_launch_pending",
+          options: "NEW=1 %command%",
+          allowed: [original, "NEW=1 %command%"],
+          spec,
+        }
+      : { ok: true };
+  await assert.rejects(syncLaunch(id), /계정/);
+  assert.equal(t.read(), original);
+});
+test("explicit rejection does not leave a replayable intent", async () => {
+  const t = setup();
+  await t.change("C");
+  const wanted = launchOptionFor("dxgi.dll"),
+    next = mergeLaunchOptions(t.read(), wanted);
+  w.SteamClient.Apps.SetAppLaunchOptions = () => false;
+  const result = await saveOpti(id, t.read(), next, () => true, { wanted });
+  assert.equal(result.state, "refused");
+  assert.equal(reconcile(g, next), false);
+  assert.equal(backup(g)?.after, t.read());
+});
+test("Eclipse inserts missing switches before the game separator and leaves wrapper flags alone",()=>{
+ const args="-job_thread_count=7 -run_async_compute_async";
+ const value=renderLayers({base:"gamescope -f -- %command% -job_thread_count=7 -- keep",eclipse:{args}});
+ assert.equal(value,"gamescope -f -- %command% -job_thread_count=7 -run_async_compute_async -- keep");
+ assert.equal(renderLayers({base:value,eclipse:{args}}),value);
+});
+test("Eclipse distinguishes real engine settings from quoted titles and keeps repeated operands",()=>{
+ const args="+a 0 +b 0 +c 1";
+ const value=renderLayers({base:'%command% --title "+a 0 +b 0 +c 1" +a 0 -windowed',eclipse:{args}});
+ assert.equal(value,'%command% --title "+a 0 +b 0 +c 1" +a 0 -windowed +b 0 +c 1');
+ assert.throws(()=>renderLayers({base:"%command% +b 1",eclipse:{args}}));
+ assert.throws(()=>renderLayers({base:"%command% -job_thread_count=4",eclipse:{args:"-job_thread_count=7"}}));
+ assert.throws(()=>renderLayers({base:"sh -c '%command%'",eclipse:{args}}));
+ assert.throws(()=>renderLayers({base:"%command% --title",eclipse:{args}}));
+});
+test("Opti confirms late Steam updates without a duplicate write",async()=>{
+ const t=setup(),setter=w.SteamClient.Apps.SetAppLaunchOptions;
+ let calls=0;
+ w.SteamClient.Apps.SetAppLaunchOptions=(...args:any[])=>{calls++;setTimeout(()=>void setter(...args),350)};
+ await t.change("O");
+ assert.equal(calls,1);
+ assert.match(t.read(),/dxgi=n,b/);
+});
+test("a lost Eclipse acknowledgement releases the game lock after verifying the live value",async()=>{
+ const t=setup(),setter=w.SteamClient.Apps.SetAppLaunchOptions;
+ let calls=0;
+ w.SteamClient.Apps.SetAppLaunchOptions=(...args:any[])=>{calls++;void setter(...args);return new Promise(()=>{})};
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ try{await Promise.race([t.change("E"),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("game locked")),3200)})])}
+ finally{clearTimeout(timer)}
+ assert.equal(calls,1);
+ assert.match(t.read(),/version=n,b/);
+ w.SteamClient.Apps.SetAppLaunchOptions=setter;
+ await t.change("E",true);
+ assert.equal(t.read(),original);
+});
+test("Eclipse waits for two live Steam readers to agree after saving",async()=>{
+ const t=setup(),apps=w.SteamClient.Apps,set=apps.SetAppLaunchOptions;
+ let stale=false,calls=0,previous=t.read();
+ apps.RegisterForAppDetails=(id:number,cb:any)=>{
+   cb({unAppID:id,strLaunchOptions:stale?previous:t.read()});stale=false;
+   return {unregister(){}};
+ };
+ apps.SetAppLaunchOptions=(...args:any[])=>{calls++;previous=t.read();stale=true;return set(...args)};
+ await t.change("E");
+ assert.equal(calls,1);
+ await t.change("E",true);
+ assert.equal(calls,2);
+ assert.equal(t.read(),original);
+});
+test("Eclipse errors are not masked by an unavailable reporting endpoint",async()=>{
+ const t=setup();w.SteamClient.Apps.SetAppLaunchOptions=()=>false;
+ await assert.rejects(t.change("E"),/Steam 시작 옵션 설정에 실패/);
+ assert.equal(t.read(),original);
+});
+test("a shared Opti install cannot restore another Steam user's launch options",async()=>{
+ const t=setup();await t.change("O");
+ w.g_AccountID=16;
+ assert.equal(optiRemoval(id,"")?.preserveOnly,true);
+ await assert.rejects(saveOpti(id,"",original,()=>true),/계정/);
+ assert.equal(optiRemoval("567","").preserveOnly,undefined);
+ w.g_AccountID=15;
+ await t.change("O",true);
+ assert.equal(t.read(),original);
+});
+test("a stale Opti confirmation is rejected after the user switches Steam accounts",async()=>{
+ const t=setup();const owner=w.g_AccountID;
+ w.g_AccountID=16;
+ const wanted=launchOptionFor("dxgi.dll");
+ await assert.rejects(saveOpti(id,original,mergeLaunchOptions(original,wanted),()=>true,{wanted},owner),/계정/);
+ assert.equal(t.read(),original);
+});
+
+test("a second tab cannot finalize an in-flight Opti change before the Steam reply",async()=>{
+  const t=setup();
+  await t.change("E");
+  const write=w.SteamClient.Apps.SetAppLaunchOptions;
+  let observed;
+  w.SteamClient.Apps.SetAppLaunchOptions=async (...args:any[])=>{
+    await write(...args);
+    observed=optiRemoval(id,t.read());
+    return true;
+  };
+  await t.change("O");
+  assert.deepEqual(observed,{preserveOnly:true});
+  await t.change("E",true);
+  await t.change("O",true);
+  assert.equal(t.read(),original);
+});
+
+test("a lost final combo restore reply clears its backup only when the original is live",async()=>{
+  const t=setup();
+  await t.change("C");
+  const write=w.SteamClient.Apps.SetAppLaunchOptions;
+  w.SteamClient.Apps.SetAppLaunchOptions=async (...args:any[])=>{
+    await write(...args);
+    throw Error("offline");
+  };
+  await assert.rejects(t.change("C",true),/offline/);
+  assert.ok(backup(g));
+  assert.equal(reconcile(g,original+" -manual"),false);
+  assert.ok(backup(g));
+  assert.equal(t.read(),original);
+  assert.equal(reconcile(g,t.read()),true);
+  assert.equal(backup(g),null);
+  assert.equal(localStorage.length,0);
+});
+
+test("Eclipse install preflight cannot race a write from another tab",async()=>{
+  const t=setup();
+  const {eclipseChange}=await import("../src/layers");
+  await exclusive(g.id,async()=>{
+    assert.throws(()=>eclipseChange(id,t.read(),spec,false,[t.read()]),/다른 탭/);
+  });
+  assert.ok(eclipseChange(id,t.read(),spec,false,[t.read()]).value.includes("version=n,b"));
+  assert.equal(localStorage.length,0);
+});

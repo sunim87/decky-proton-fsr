@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 6700 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR2 (read below)
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* FSR2 inputs are disabled by default as they cause crashes. Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.
+** To fix them:
+1. Create a file called `Engine.ini` in `%LOCALAPPDATA%\Banishers Ghosts of New Eden\Saved\Config\Windows`, add https://github.com/optiscaler/OptiScaler/wiki/Unreal-Engine-Tweaks#when-using-fsr2-inputs-and-the-game-is-crashing[these lines], and make it read-only.
+2. Set `EnableFsr2Inputs=true` In `OptiScaler.ini`.
+
+|**Notes**
+|-
+
+|**Reported By**
+|nitec, Bayu
+|=== 

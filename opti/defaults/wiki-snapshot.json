@@ -1,0 +1,11 @@
+{
+  "captured_at": "2026-12-26T12:16:32.380877+00:00",
+  "wiki_commit": "5c4546949fa2af1d39d02ec118a1876c106ed4d7",
+  "wiki_commit_date": "2026-12-25T20:32:46+01:00",
+  "compatibility_list_sha256": "f5594fe790af6ecfcdcaf4815f5443767053e73b8a8d4982b34d0e109c07fb9a",
+  "raw_row_count": 817,
+  "entry_count": 809,
+  "unique_title_count": 809,
+  "detail_page_count": 206,
+  "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List"
+}

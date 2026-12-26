@@ -1,0 +1,45 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v10
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS from the mod
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+* Opti 0.9 overlay doesn't open, recommended to use v10 versions for working overlay - ATM https://github.com/optiscaler/OptiScaler-nightly/releases[v10 Nightlies]
+* Disable in-game sharpening and use Opti's Override Sharpness instead
+
+|**Notes**
+a|
+* Requires using the *Warhammer3DLSS mod* - https://www.nexusmods.com/totalwarwarhammer3/mods/393[NexusMods]
+
+---
+
+*HOW TO INSTALL*
+
+* Download *Warhammer3DLSS* and extract `dinput8.dll` and `wh3_dlss.ini` into the game directory (by the *Warhammer3.exe*)
+** Download the NVIDIA DLSS DLL from https://www.techpowerup.com/download/nvidia-dlss-dll/[TechPowerUp] and place `nvngx_dlss.dll` in the same directory.
+* Download *OptiScaler v10* and install as `dxgi.dll`
+
+---
+
+* In the game settings, keep Anti-Aliasing as TAA or TAA High.
+* DLSS preset selection configurable in `wh3_dlss.ini`
+
+|**Reported By**
+|TheRazerMD
+|=== 

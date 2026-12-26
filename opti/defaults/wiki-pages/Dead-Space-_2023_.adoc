@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR2
+
+|**FG Inputs**
+|OptiFG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* Disable *Motion Blur* to fix ghosting around Isaac’s head.  
+* Game forces a *Vsync-like frame cap* in Borderless mode. Disable it by ticking `Vsync OFF` under the `V-Sync Settings` section in the OptiScaler overlay (fps will go over the monitor's refresh rate).
+* Game suffers from *wrong mipmap LOD bias* when using upscalers, causing *blurry textures*.
+** Use the `Calculate Mipmap Bias` option under the `Mipmap Bias` section in the OptiScaler overlay, along with `MB Fixed Override` and `MB Override All Textures`, either change the preset back and forth or restart the game after clicking `Save INI` to properly apply. It should look like this https://github.com/user-attachments/assets/45a3d63c-45f7-49e9-9654-45a5321db4ee[screenshot] (mipmap bias numbers may differ).
+
+|**Notes**
+a|
+* Force enable Reflex in the https://github.com/optiscaler/fakenvapi[fakenvapi] section of the OptiScaler overlay to convert it to Anti-Lag 2/XeLL.
+
+
+|**Reported By**
+|Bayu, TheRazerMD
+|=== 

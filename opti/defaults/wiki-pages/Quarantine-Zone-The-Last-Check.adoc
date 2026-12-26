@@ -1,0 +1,51 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|Arc A750, RX 6700 XT, RTX 4070S
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline (check notes), OptiFG
+
+|**Settings**
+|*FSR4*: `FsrNonLinearColorSpace=true` (required to fix sky effects like raining) +
+
+*OptiFG*: `HUDFix=true`, `HUDFixImmediate=true` (FSR FG output only)
+
+|**Known Issues**
+a|
+* Intel cards need to set `Dxgi=false` and `StreamlineSpoofing=false` in `OptiScaler.ini` to not *crash*.
+
+|**Notes**
+a|
+* To enable *DLSS-FG inputs*, create an `Engine.ini` file at `%LOCALAPPDATA%\QZSim\Saved\Config\Windows` & paste the following into it:
+```ini
+[SystemSettings]
+r.Streamline.DilateMotionVectors=0
+r.Streamline.DLSSG.Enable=1
+t.Streamline.Reflex.Enable=1
+r.NGX.DLSS.DilateMotionVectors=0
+```
+
+---
+* To use *native XeFG*, create an `Engine.ini` file at `%LOCALAPPDATA%\QZSim\Saved\Config\Windows` & paste the following into it:
+```ini
+[SystemSettings]
+r.XeSS.Enabled=1
+r.XeFG.Enabled=1
+r.XeLL.Enabled=1
+```
+|**Reported By**
+|Nitec, Bayu, onehoon, masiva
+|=== 

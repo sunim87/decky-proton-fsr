@@ -1,0 +1,44 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v0.9
+
+|**Filename**
+|`dxgi.dll`, try `version.dll` if not working
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 6950XT, 9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR3/4
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* DLSSG via SL -> XeFG/FSR4-FG
+* FSR3.1-FG -> XeFG
+** _Seems to have a useable HUDless unlike DLSSG_
+
+|**Known Issues**
+a|
+* Despite the February update, *DLSS FG HUDless is still broken*   
+* Changing in-game Sharpness may result in crash - recommend using Sharpness Override in Optiscaler overlay   
+* Mouse click input not hooked properly - use keyboard to navigate and apply settings (arrow keys, Tab and Space)   
+* Fakenvapi AL2 injection can cause microstutters? 
+
+|**Notes**
+a|
+* Run the game in **DX12**.  
+* *_February 2026 update brought Streamline 2, FSR4/FG, XeFG_*
+* Changing upscaler inputs might cause the game to have a spasm, so recommended to restart the game afterwards. 
+
+_Overall, game is held up by duct tape and good wishes._
+
+|**Reported By**
+|TheRazerMD
+|=== 

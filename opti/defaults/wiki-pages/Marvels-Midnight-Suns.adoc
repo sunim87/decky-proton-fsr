@@ -1,0 +1,43 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.3
+
+|**Filename**
+| `d3d12.dll`, `dbghelp.dll` _(check Notes)_
+
+|**OS**
+| Windows 10 22H2, Win 11 24H2
+
+|**GPU**
+| AMD RDNA4
+
+|**Upscaler Inputs**
+| DLSS, +++<s>FSR 2.2</s>+++
+
+|**Settings**
+| Suggest disabling AA/TXAA in the game settings.
+
+|**FG-Settings**
+a|
+* Nukems since SL1 game
+
+|**Known Issues**
+a|
+* Anti-cheat/anti-tamper seems to block OptiScaler with default naming - use `d3d12.dll` or `dbghelp.dll`
+* FSR2 inputs are not supported
+* Might require re-toggling FG on every boot as the game tends to disable it
+
+|**Notes**
+a|
+* **Recommended** to use `d3d12.dll` first, if it doesn't work, then try below dbghelp route
+
+---
+
+* Dbghelp route 
+** Navigate to ``Marvel\'s Midnight Suns\Engine\Binaries\ThirdParty\DbgHelp\`` and rename or delete the existing dbghelp.dll.
+** OptiScaler should be installed in ``Marvel\'s Midnight Suns\MidnightSuns\Binaries\Win64\`` using `dbghelp.dll` as the selected dll filename.
+
+|**Reported By**
+| JBPhoenix, TheRazerMD
+|=== 

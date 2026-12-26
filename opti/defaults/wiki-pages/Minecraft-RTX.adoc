@@ -1,0 +1,37 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`, `d3d12.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 6950 XT, RTX 3080
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|OptiFG
+
+|**Known Issues**
+a| 
+* Mouse input on the OptiScaler overlay only works in the pause menu, while keyboard input (arrow keys, Tab and Space) always works.
+* +++<s>Use the Upscale Ratio Override in OptiScaler to increase the upscale ratio from the forced default Quality preset (1.5). Setting the ratio to less than 1.5 or even higher results in black bars and artifacts.</s>+++
+** _Not guaranteed to work as the game has *rendering issues* (black bars, artifacts) when overriding the forced upscale ratio (even through Nvidia app). Devs seem to have an On/Off DLSS toggle for a reason_
+* Log files cannot be created due to missing permissions.
+
+|**Notes**
+a|
+* FSR3.1 and XeSS 2.0.1 DP4a are flickerfests, FSR2.1 is better.
+* Tested with MCLauncher.
+** Game folder: https://github.com/user-attachments/assets/559bb8fd-bee4-49bc-b6f7-f3675054527e[1].
+** Game screenshots: https://github.com/user-attachments/assets/f2628e98-0939-4093-93dd-2a4b038b3785[1], https://github.com/user-attachments/assets/4d3c6b6f-c697-4038-a14f-c1666ec54d3c[2].
+
+|**Reported By**
+|TheRazerMD, Yuchen
+|=== 

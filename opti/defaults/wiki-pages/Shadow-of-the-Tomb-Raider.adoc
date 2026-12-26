@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|AMD
+
+|**Upscaler Inputs**
+|XeSS, DLSS
+
+|**Settings**
+|`Dxgi=false` for AMD/Intel, XeSS inputs only.
+
+|**FG-Settings**
+|OptiFG -> XeFG, Resource Blocking enabled
+
+|**Known Issues**
+|As previous game, might be recommended to disable in-game Depth of Field, Film Grain if present
+
+|**Notes**
+a|
+* If you get weird Xmas artifacts, try disabling in-game Screen Effects.
+
+|**Reported By**
+|TheRazerMD, san9
+|=== 
+
+

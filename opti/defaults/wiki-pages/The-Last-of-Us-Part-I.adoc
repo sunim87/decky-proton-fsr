@@ -1,0 +1,46 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT, RTX 5060 Ti
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+|FSR 3.1 FG
+
+|**Known Issues**
+a|
+* Game feeds low health effects to the HUDless which stops FG from working. Go to `Options` -> `Accessibility` -> `Motion Sickness` and disable `Fullscreen Effects`.
+
+---
+*Due to spaghetti codebase, below sl.common trick may be required for every scenario if the game is crashing on boot*
+
+*To use any FG Output in Opti on Nvidia:*
+
+. Rename the `sl.common.dll` file in the game folder to `sl.common.dll.bak` (DLSS won't be selectable in-game).
+. Select FSR 3.1 in-game, which OptiScaler will convert automatically to DLSS.
+. Set *FG Input* to `FSR 3.1 FG` and *FG Output* to `XeFG` (or whatever you want) in the OptiScaler Menu, then press *Save INI*.
+. Enable Frame Generation in-game and restart the game.
+
+---
+
+* Enabling Frame Generation in-game may initially crash but should work fine on next boot.
+* FG can feel inactive or not smooth due to the game sending bad HUDless. You can verify with the `Show Detected UI` toggle in the OptiScaler overlay; if characters are pink, re-toggle frame generation from the game settings and if only the HUD is pink, then it's working as intended.
+
+|**Notes**
+a|
+* FSR3.1 and FSR 3.1 FG are coupled, so you must select FSR3.1 for FSR 3.1 FG inputs.
+
+|**Reported By**
+|Bayu, Keu, TheRazerMD, Vladzor
+|=== 

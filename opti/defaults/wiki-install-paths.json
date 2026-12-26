@@ -1,0 +1,14 @@
+[
+  {"names": ["Phantom Blade Zero", "PBZ"], "directory": "platform/steam", "source": "https://github.com/optiscaler/OptiScaler/wiki/Phantom-Blade-Zero"},
+  {"names": ["The Witcher 3", "The Witcher 3: Wild Hunt", "The Witcher 3: Wild Hunt - Remastered"], "directory": "bin/x64_dx12", "source": "https://github.com/optiscaler/OptiScaler/wiki/The-Witcher-3-Wild-Hunt-%E2%80%90-Remastered"},
+  {"names": ["DCS World", "DCSWorld", "DCS World Steam Edition"], "directory": "bin", "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List"},
+  {"names": ["Bus Simulator 21"], "directory": "BusSimulator21/Binaries/Win64", "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List"},
+  {"names": ["Empire of the Ants"], "directory": "Empire/Binaries/Win64", "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List"},
+  {"names": ["Marvel's Midnight Suns", "Midnight Suns"], "directory": "MidnightSuns/Binaries/Win64", "source": "https://github.com/optiscaler/OptiScaler/wiki/Marvels-Midnight-Suns"},
+  {"names": ["Zenless Zone Zero"], "directory": "games/ZenlessZoneZero Game", "source": "https://github.com/optiscaler/OptiScaler/wiki/Zenless-Zone-Zero"},
+  {"names": ["Satisfactory"], "directory": "Engine/Binaries/Win64", "allow_without_executable": true, "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List"},
+  {"names": ["Echo Point Nova"], "directory": "Greylock/Binaries/Win64", "source": "https://github.com/optiscaler/OptiScaler/wiki/Echo-Point-Nova"},
+  {"names": ["Neverness to Everness", "Neverness to Everness (NTE)"], "directory": "Client/WindowsNoEditor/HT/Binaries/Win64", "source": "https://github.com/optiscaler/OptiScaler/wiki/Neverness-to-Everness"},
+  {"names": ["Palworld"], "directory": "Pal/Binaries/Win64", "source": "https://github.com/optiscaler/OptiScaler/wiki/Palworld"},
+  {"names": ["Blacktail"], "directory": "BLACKTAIL/Binaries/Win64", "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List"}
+]

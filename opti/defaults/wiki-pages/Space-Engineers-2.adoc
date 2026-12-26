@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RTX 3060, 9070XT
+
+|**Upscaler Inputs**
+|FSR3.1
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+* Requires using Opti as `dxgi.dll`, otherwise it might crash while loading into a save
+* For the overlay to work, requires `ManualInputPolling=true` in *OptiScaler.ini*
+** _Autoapplied with Opti 0.9.5+_
+* FSR Ultra Performance option may crash
+
+|**Notes**
+a|
+* FSR is under AntiAliasing mode, and upscaling only becomes active when loading into a save
+
+|**Reported By**
+|FluffyCyanNova, TheRazerMD
+|=== 

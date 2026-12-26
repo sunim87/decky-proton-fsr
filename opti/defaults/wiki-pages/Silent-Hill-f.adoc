@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `version.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+|OptiFG
+
+|**Known Issues**
+a|
+* To avoid *crashes on startup*, change screen mode from Borderless to Fullscreen and back to Borderless.
+* Turn off spoofing by setting `Dxgi=false` in `OptiScaler.ini` as it *causes a heavy performance penalty*. Use FSR3.1 inputs instead.
+* DLSS inputs tend to *flicker* with FSR4 on the balanced preset. Use FSR3.1 inputs or change presets.
+
+|**Notes**
+a|
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS inputs without spoofing.
+
+|**Reported By**
+|san9, TheRazerMD
+|=== 

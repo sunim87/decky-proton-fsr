@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `winmm.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|OptiFG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* *Game detects unsupported software and shuts down.*
+** Use signed OptiScaler builds such as 0.9+ or 0.7.8.
+** Unsigned FFX DLLs will probably get detected and blocked _(meaning FSR4 INT8 won't work)_
+
+|**Notes**
+a|
+* if `dxgi.dll` doesn’t work, then try `winmm.dll`.
+
+|**Reported By**
+|TheRazerMD
+|=== 

@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11 24H2
+
+|**GPU**
+|AMD Radeon 780M (ROG Ally), 9070XT
+
+|**Upscaler Inputs**
+|XeSS-only game
+
+|**Settings**
+|`Dxgi=false` since only XeSS inputs _(autoapplied in 0.9)_
+
+|**FG-Settings**
+a|
+
+|**Known Issues**
+a|
+* Since XeSS UE plugin doesn't provide depth, only game XeSS -> Opti XeSS/FSR4 will work, other upscalers won't
+
+|**Notes**
+|-
+
+|**Reported By**
+|Rayz0rum, TheRazerMD
+|=== 

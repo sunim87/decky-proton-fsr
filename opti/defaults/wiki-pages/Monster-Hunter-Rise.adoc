@@ -1,0 +1,47 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.3
+
+|**Filename**
+|`d3d12.dll`, `winmm.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|OptiFG 
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* *Optimal filename for OptiScaler is `d3d12.dll`*
+** _Avoid `dxgi.dll` on AMD/Intel as it *doesn't expose* DLSS inputs_
+** _Additionally, `dbghelp.dll`/`winmm.dll` *conflict* with https://github.com/praydog/reframework[REFramework]_
+
+---
+
+* *To avoid crashing when using OptiScaler + REFramework combo* - https://github.com/optiscaler/OptiScaler/issues/990#issuecomment-4798621278[_issue thread_]
+** Install *OptiScaler* as `d3d12.dll`
+** Rename https://github.com/praydog/reframework[*REFramework*] from dinput8.dll to `ReShade64.dll`
+** Set `LoadReshade=true` in *OptiScaler.ini*
+** Also required to set `RestoreComputeSignature=true` in *OptiScaler.ini*
+*** _Autoapplied with Opti 0.9.4+_
+
+|**Notes**
+a|
+* Unlike other Capcom games, REFramework *isn't required* to load OptiScaler
+** REF may be required if the game crashes in the splash screen, right after "Loading the game" message, i.e. before the "Checking add-ons".
+* Spoofing *is required* to expose *DLSS inputs* on AMD/Intel (leave `Dxgi=auto` in `OptiScaler.ini`)
+
+|**Reported By**
+|vlbastos, LeonardoWL037, TheRazerMD
+|=== 

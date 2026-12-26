@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|OptiScaler 0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Using PureDarks upscaler mod requires `OverlayMenu=false` otherwise game will crash, along with only dx11on12 `Dx11Upscaler` options working, native dx11 ones crash game, also check to make sure `mUpscaleType` isnt set to fsr4 in `SKSE\Plugins\SkyrimUpscaler.ini` as it crashes game (OptiScalers dx11on12 runs much better for fsr4 anyway)
+* Using Community Shaders requires OptiScaler 0.9 or game will crash, OptiScalers menu doesn't open with hotkey, so configuring will need to be done through `Optiscaler.ini`
+* both mods require the `nvngx_dlss.dll` that they provide to be copied into games root folder (next to game exe) and renamed as `nvngx.dll` to prevent crashing
+* nvngx_dlss.dll location for both mods are (location of these folders will vary on way you are modding game)
+* Community Shaders nvngx_dlss.dll location is `Shaders\Upscaling\Streamline\`
+* PureDarks nvngx_dlss.dll location is `UpscalerBasePlugin\`
+
+|**Notes**
+|PureDark mod tested was the Skyrim AIO build, also was tested in nolvus modpack 
+
+|**Reported By**
+|Asty
+|=== ``

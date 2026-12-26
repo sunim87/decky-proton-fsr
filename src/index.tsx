@@ -1,19 +1,19 @@
 import { definePlugin, toaster } from "@decky/api";
+import { DialogButton, Focusable } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
 import manifest from "../plugin.json";
 import pkg from "../package.json";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options } from "./panels";
-import { combine, forProfile, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
+import {comboPlan,commitCombo,discardCombo,reconcile} from "./layers";
+import { forProfile, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   account,
   appPage,
   backup,
   canSet,
-  commit,
   copy,
   diskWarning,
-  forget,
   hasPrefs,
   install,
   lastGame,
@@ -33,6 +33,9 @@ import {
 } from "./steam";
 import { OverlayPanel, initOverlay, stopOverlay } from "./overlay/Panel";
 import { css } from "./theme";
+import { OptiPanel, startOpti } from "./opti";
+import { openManager } from "./opti/navigation";
+import { Content as EclipsePanel } from "./eclipse/Content";
 
 function problem(err: unknown) {
   return err instanceof Error ? err.message : "다시 시도해 주세요.";
@@ -44,14 +47,67 @@ function blocked(s: Settings, d: Status) {
   if (issue?.block) return issue.message;
   return "";
 }
+// Steam may unmount the quick access panel while its confirmation stays open.
+let selectionRevision = 0;
+// Decky can recreate the panel while the modal's Steam write is still pending.
+const writes = new Map<string, Promise<void>>();
+let recentWrite: { key: string; value: string; until: number } | undefined;
+const writeKey = (owner: number, game: Game) => owner + ":" + !!game.shortcut + ":" + game.id;
+async function panelOptions(g: Game, owner: number) {
+  const key = writeKey(owner, g);
+  const pending = writes.get(key);
+  if (pending) await pending.catch(() => {});
+  if (owner !== account()) return null;
+  let result = await read(g);
+  // A new Steam subscription may initially replay the pre-save value.
+  for (const delay of [120, 300, 600]) {
+    if (recentWrite?.key !== key || recentWrite.until < Date.now() ||
+        (result && !result.disk && result.value === recentWrite.value)) break;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    if (owner !== account()) return null;
+    result = await read(g);
+  }
+  if(owner===account() && result && !result.disk){
+    try{reconcile(g,result.value)}catch{ return null }
+  }
+  return result;
+}
+let toggleManagement: (() => void) | undefined;
 function Panel() {
   const [tab, setTab] = useState(0);
+  const content = useRef<HTMLDivElement>(null);
+  const previousTab = useRef(0);
+  const reloadCombo = useRef(false);
+  useEffect(() => {
+    const old = previousTab.current;
+    previousTab.current = tab;
+    if(tab===4 || tab===5) reloadCombo.current=true;
+    if(tab===0 && (reloadCombo.current || old===3)){
+      const reloadPrefs=reloadCombo.current;
+      reloadCombo.current=false;
+      if(account()!==loadedAccount) void refresh(true);
+      else if(game) void load(game,reloadPrefs);
+    }
+    if (old === tab || (old !== 1 && old !== 3 && tab !== 1 && tab !== 3)) return;
+    const root = content.current;
+    const win = root?.ownerDocument.defaultView;
+    if (!root || !win) return;
+    const frame = win.requestAnimationFrame(() => {
+      if (!root.isConnected || root.contains(root.ownerDocument.activeElement)) return;
+      const target = tab === 1 ? ".game.active, .game" : tab === 0 ? ".game" : "button:not(:disabled)";
+      const item = (tab === 1 && root.querySelector<HTMLElement>(".game.active")) ||
+        root.querySelector<HTMLElement>(target) || root.querySelector<HTMLElement>("button:not(:disabled)");
+      item?.focus();
+      item?.scrollIntoView({block:"nearest"});
+    });
+    return () => win.cancelAnimationFrame(frame);
+  }, [tab]);
   const [historyPath, setHistoryPath] = useState("");
   const [games, setGames] = useState<Game[]>([]);
   const [game, pick] = useState<Game>();
   const [stored, set] = useState(() => prefs());
   const [st, show] = useState<Status>();
-  const s = forProfile(stored, st);
+  const s = forProfile(stored.renderer === "manual" ? {...stored,renderer:"lsfg"} : stored, st);
   const [current, received] = useState<Snapshot | null>();
   const [fault, error] = useState("");
   const [busy, setBusy] = useState("");
@@ -84,6 +140,7 @@ function Panel() {
     } catch {}
   }
   async function load(g?: Game, change = false, draft?: Settings) {
+    selectionRevision++;
     const k = ++gen.current;
     const request = ++statusRequest.current;
     const owner = account();
@@ -101,7 +158,7 @@ function Panel() {
     }
     received(undefined);
     error("");
-    const fetchOptions = g ? read(g) : Promise.resolve(null);
+    const fetchOptions = g ? panelOptions(g, owner) : Promise.resolve(null);
     try {
       const data = await statusFor(g?.id || 0);
       if (k === gen.current && request === statusRequest.current) show(data);
@@ -117,6 +174,7 @@ function Panel() {
     }
   }
   async function refresh(first = false) {
+    selectionRevision++;
     const k = ++gen.current;
     try {
       const all = await library();
@@ -144,6 +202,18 @@ function Panel() {
       clearTimeout(copyTimer.current);
     };
   }, []);
+  useEffect(() => {
+    const open = () => {
+      if (lock.current) return;
+      cancelCopy();
+      setCarry(false);
+      setHistoryPath("");
+      display("");
+      setTab(current => current === 3 ? 0 : 3);
+    };
+    toggleManagement = open;
+    return () => { if (toggleManagement === open) toggleManagement = undefined; };
+  }, []);
   function update(v: Partial<Settings>) {
     if (account() !== loadedAccount) {
       void refresh(true);
@@ -166,6 +236,7 @@ function Panel() {
       tell("Steam 계정이 바뀌어 게임 목록을 다시 읽습니다.");
       return;
     }
+    reloadCombo.current=false;
     if (!g) selectGame(0);
     const draft = g && !game && (carry || !hasPrefs(g)) ? s : undefined;
     setCarry(false);
@@ -256,17 +327,18 @@ function Panel() {
     reason = "";
   const applied = prev && current && matchesApplied(prev, current.value);
   const external = prev && current && !applied && current.value !== prev.before;
-  const writable = !!game && canSet(game);
+  const writable = !!game && !!loadedAccount && loadedAccount===account() && canSet(game);
   if (st)
     try {
       preview = parts(s, st).standalone;
       if (game) {
-        if (current === null) reason = "Steam 시작 옵션을 읽지 못했습니다. 복사하거나 새로고침하세요.";
+        if (!loadedAccount || loadedAccount!==account()) reason = "Steam 계정을 확인한 뒤 시작 옵션을 다시 읽으세요.";
+        else if (current === null) reason = "Steam 시작 옵션을 읽지 못했습니다. 복사하거나 새로고침하세요.";
         else if (current?.disk) reason = diskWarning;
         else if (current?.launcher) reason = "이 바로가기는 별도 런처에서 설정해 주세요.";
         else if (external) reason = "Steam에서 다른 변경이 감지됐습니다. 기존 백업을 확인하세요.";
         else if (current) {
-          plan = combine(prev?.before ?? current.value, s, st);
+          plan = comboPlan(game,current.value,prev?.before ?? current.value,s,st);
           if (!writable) reason = "Steam 쓰기 API가 없습니다. 복사를 사용하세요.";
         }
       }
@@ -278,11 +350,12 @@ function Panel() {
   const merged = plan?.text;
   const canUndo = applied && !current?.disk;
   const unchanged = !!current && merged === current.value;
-  async function verifyProfile() {
+  async function verifyProfile(confirmation?: number) {
     const serial = gen.current;
     const request = ++statusRequest.current;
     const fresh = await statusFor(id);
-    if (serial !== gen.current || request !== statusRequest.current)
+    if ((confirmation === undefined ? serial !== gen.current : confirmation !== selectionRevision) ||
+        request !== statusRequest.current)
       throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
     if ((fresh.lsfgProfile === true) !== (st?.lsfgProfile === true)) {
       show(fresh);
@@ -295,6 +368,7 @@ function Panel() {
     const next = undo ? prev?.before : merged;
     if (!game || !writable || !current || current.disk || next == null || (!undo && requirement)) return;
     const opened = gen.current;
+    const selection = selectionRevision;
     ask(
       (undo ? "시작 옵션 복원" : "시작 옵션 적용") + " · " + game.name,
       <>
@@ -314,10 +388,13 @@ function Panel() {
       undo ? "복원" : "적용",
       () =>
         void work("Steam 저장 확인 중", async () => {
-          if (opened !== gen.current) throw Error("선택한 게임이 바뀌었습니다. 다시 확인하세요.");
-          try {
+          if (selection !== selectionRevision || account() !== loadedAccount)
+            throw Error("선택한 게임이나 Steam 계정이 바뀌었습니다. 다시 확인하세요.");
+          const key = writeKey(loadedAccount, game);
+          if (writes.has(key)) throw Error("이미 변경 중입니다.");
+          const saving = (async () => {
             if (!undo) {
-              const fresh = await verifyProfile();
+              const fresh = await verifyProfile(selection);
               const missing = blocked(s, fresh);
               if (missing) throw Error(missing);
               const newIssue = lsfgIssue(s.renderer, fresh);
@@ -325,10 +402,16 @@ function Panel() {
               if (!st || parts(s, fresh).standalone !== preview)
                 throw Error("설치 경로가 바뀌었습니다. 다시 확인하세요.");
             }
-            await commit(game, current.value, next, undo, loadedAccount, prev);
+            await commitCombo(game, current.value, next, undo, loadedAccount, prev,plan);
+            recentWrite = { key, value: next, until: Date.now() + 10000 };
+          })();
+          writes.set(key, saving);
+          try {
+            await saving;
             tell(game.name + (undo ? " 시작 옵션을 복원했습니다." : " 시작 옵션을 적용했습니다."));
             toggle(false);
           } finally {
+            writes.delete(key);
             if (opened === gen.current) {
               if (loadedAccount !== account()) await refresh(true);
               else await load(game);
@@ -356,7 +439,7 @@ function Panel() {
           tell("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
           return;
         }
-        if (!forget(game, prev)) tell("백업이 변경됐거나 삭제되지 않았습니다. 다시 확인하세요.");
+        if (!discardCombo(game,prev,current?.value)) tell("백업이 변경됐거나 삭제되지 않았습니다. 다시 확인하세요.");
         void load(game);
       },
       true,
@@ -393,10 +476,10 @@ function Panel() {
     <div className="dfsr">
       <style>{css}</style>
       <Row cls="tabs">
-        {(["tune", "pad", "tune", "box"] as const).map((key, i) => (
+        {[0, 4, 5, 2].map(i => (
           <Btn
             key={i}
-            cls={"tab " + (tab === i ? "active" : "flat")}
+            cls={"tab " + (tab === i || (tab === 1 && i === 0) ? "active" : "flat")}
             onClick={() => {
               if (!lock.current) {
                 cancelCopy();
@@ -408,12 +491,19 @@ function Panel() {
             }}
             disabled={!!busy}
           >
-            {key !== "tune" && <Icon name={key} size={14} />}
-            {["조합", "게임", "오버레이", "관리"][i]}
+            {["조합", "게임", "오버레이", "관리", "옵티", "이클립스"][i]}
           </Btn>
         ))}
       </Row>
-      <div className="stack">
+      <Focusable className="stack" ref={content} flow-children="vertical"
+        onCancel={tab === 1 || tab === 3 ? event => {
+          if (event.defaultPrevented || lock.current || (event.target as HTMLElement)?.closest?.("input,textarea")) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setTab(tab === 1 && historyPath ? 3 : 0);
+          setCarry(false);
+          setHistoryPath("");
+        } : undefined}>
         {fault && <div className="warn">{fault}</div>}
         {msg && (
           <div role="status" className="hint">
@@ -422,6 +512,17 @@ function Panel() {
         )}
         {busy ? (
           <div className="card heading">{busy}…</div>
+        ) : tab === 5 ? <EclipsePanel preferred={game?.id.toString()} /> : tab === 4 ? (
+          <>
+            {game && <Btn cls="game" onClick={() => openManager({ appid: String(game.id), name: game.name })}>
+              <span className="tile"><Icon name="pad" size={21} /></span>
+              <span className="grow"><span className="gname">{game.name}</span>
+                <span className="detail">{game.shortcut ? "비 Steam" : "Steam"} · {game.id} · 설정 열기</span>
+              </span>
+              <Icon name="right" size={15} />
+            </Btn>}
+            <OptiPanel />
+          </>
         ) : tab === 2 ? (<OverlayPanel/>) : tab === 1 ? (
           <>
             {carry && (
@@ -436,7 +537,7 @@ function Panel() {
             <div className="hint">설치 상태를 확인하고 있습니다…</div>
           )
         ) : tab === 3 ? (
-          <Manage
+          <><div className="heading">관리 · 적용 및 복구</div><Manage library={games}
             status={st}
             setup={() => manage()}
             erase={() => manage(true)}
@@ -444,7 +545,7 @@ function Panel() {
             refresh={() => void refreshStatus()}
             checking={checking}
             checked={checked}
-          />
+          /></>
         ) : (
           <>
             <Btn cls="game" onClick={() => {cancelCopy();setHistoryPath("");setTab(1);}}>
@@ -487,7 +588,6 @@ function Panel() {
                 <>
                   {preview && <div className="code">{raw}</div>}
                   {reason && !current?.disk && <div className="warn">{reason}</div>}
-                  {s.renderer === "manual" && lsfg && <div className="warn">{lsfg.message}</div>}
                   <Row cls="actions">
                     <Btn onClick={() => void copyTo()} disabled={!preview}>
                       <Icon name={copied ? "apply" : "copy"} />
@@ -544,14 +644,15 @@ function Panel() {
             </div>
           </>
         )}
-      </div>
+      </Focusable>
     </div>
   );
 }
 
 export default definePlugin(() => {
   initOverlay();
-  return {onDismount:stopOverlay,
+  const stopOpti = startOpti();
+  return {onDismount:() => { try { stopOpti(); } finally { stopOverlay(); } },
   name: manifest.name,
   titleView: (
     <div
@@ -562,10 +663,18 @@ export default definePlugin(() => {
         whiteSpace: "nowrap",
         fontWeight: 650,
         fontSize: 16,
+        width: "100%",
         color: "#eef6fa",
       }}
     >
       {manifest.name} <span style={{ fontSize: 11, color: "#9bb4c4", fontWeight: 500 }}>v{pkg.version}</span>
+      <DialogButton aria-label="관리" onOKActionDescription="관리" onClick={()=>toggleManagement?.()}
+        style={{display:"flex",alignItems:"center",justifyContent:"center",marginLeft:"auto",minWidth:32,width:32,height:32,padding:0,borderRadius:7}}>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+          <path d="M10 2h4l.7 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 2v2.8l1.9 2-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.7-2.6-2.1-1.2-2.6.7-2-3.5 1.9-2v-2.8l-1.9-2 2-3.5 2.6.7 2.1-1.2Z"/>
+          <circle cx="12" cy="12" r="3.3"/>
+        </svg>
+      </DialogButton>
     </div>
   ),
   icon: <Icon name="mark" size={21} />,

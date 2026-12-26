@@ -1,0 +1,45 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `OptiScaler.asi`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|Arc 140V, GTX 1660 Ti Mobile, RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, FSR3.1/4
+
+|**FG Inputs**
+a|
+* DLSSG via Streamline (Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.)
+* None (if you want to use native implementations like XeFG on Intel and FSR FG on AMD)
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* Ultra Quality preset seems to have the most issues: *flickering* and *increased crashing* (especially with FSR4).
+* *Flickering with FSR4* and *black cutscenes* can be "fixed" by:
+** Enabling `Non-Linear sRGB Input` in OptiScaler (but increases ghosting)
++
+or
+** Using another upscale preset or overriding the upscale ratio through OptiScaler.
+* Patch 1.5 added FSR FG and Anti-Lag 2, but you have to delete the following files that come with OptiScaler for them to properly show up: `libxess.dll`, `libxess_dx11.dll`, `libxess_fg.dll`, `libxell.dll`.
+** Avoid updating the XeSS files in the `Engine/Plugins` subfolder as it also hides FSR FG/AL2.
+
+|**Notes**
+a|
+* Lyall's https://www.nexusmods.com/clairobscurexpedition33/mods/24[ClairObscurFix] mod is essential for HUDFix to disable the forced post-process sharpening.
+* XeSS inputs are not useable with OptiFG (no depth, just like every other UE game).
+
+
+|**Reported By**
+|onehoon, Astolfo, merlinch, TheRazerMD
+|=== 

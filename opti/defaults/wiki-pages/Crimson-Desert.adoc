@@ -1,0 +1,44 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`, `OptiScaler.asi`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT, RTX 3070
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1/4, XeSS
+
+|**FG Inputs**
+|FSR 3.1 FG, OptiFG, DLSSG via Streamline
+
+|**Known Issues**
+a|
+* DLSSG via Streamline inputs don't provide a HUDless resource, resulting in HUD ghosting. +++<s>Best to use XeFG/FSR 4 FG output to minimize it or use other inputs like FSR 3.1 FG (recommended for AMD) or OptiFG (recommended for Nvidia/Intel) to completely skip interpolating the HUD.</s>+++
+** Since the game now has *native XeSS and XeFG*, it's recommended to use *XeSS inputs* _(which you can swap to FSR4/DLSS through Opti)_ and *native XeFG* with XeLL _(with no FG selected in Opti, aka default options)_
+
+
+---
+
+* *If you want to use OptiFG, here is how to configure it properly:*
+. Enable `HUDFix` and set `Limit` to 2.
+. Enable `Immediate Capture`.
+. Use an upscaler preset *_lower_* than DLAA/Native AA.
+** Disable FG in-game before selecting OptiFG to avoid *black screens*.
+
+|**Notes**
+a|
+* Game has implemented Anti-Lag 2 natively, making FSR 3.1 FG inputs optimal for AMD cards.
+* All upscalers seem to have forced sharpness.
+** Use `Sharpness Override` in OptiScaler to control their sharpness.
+* To get ReShade to work with OptiScaler, install OptiScaler as `OptiScaler.asi`, install ReShade and rename its `dxgi.dll` file to `ReShade.asi`, then extract https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/download/x64-latest/version-x64.zip[Ultimate ASI Loader]'s `version.dll` file to the game folder.
+
+|**Reported By**
+|TheRazerMD, ACanadianDude, Bayu, onehoon
+|=== 

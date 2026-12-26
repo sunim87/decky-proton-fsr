@@ -1,0 +1,40 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|FSR2 only game
+
+|**Settings**
+|`Dxgi=false` for **AMD/Intel** _(autoapplied in 0.9)_
+
+|**FG-Settings**
+|
+
+|**Known Issues**
+a|
+* Setting 1.0 ratio disables upscaling, set to atleast 1.01.
+* XeSS might need **Auto Exposure ON** if flickering
+* Apparently it only hooks FSR2 inputs successfully when the in-game *Screen Effects* setting is set to Medium or higher.
+
+
+|**Notes**
+a|
+* Game itself doesn't have DLSS - **Nvidia users** need to also provide the usual `nvngx_dlss.dll` to use DLSS
+* **Best combination for Opti + ReShade + RenoDX** - keep *Opti* as `dxgi.dll` and rename *ReShade* to `d3d12.dll`
+* *Avoid using ReShade CAS* as it causes a crash *with DLSS/XeSS* since Opti auto applies RCAS already
+
+
+|**Reported By**
+|TheRazerMD, phen0mX, sockmeistr
+|=== 

@@ -1,0 +1,32 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT, RTX 5070 Ti
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Known Issues**
+a|
+* Game may crash on first boot but works fine afterwards.
+* Set the game's sharpness slider to 0 and restart to fix DLSSG inputs' HUD interpolation.
+
+|**Notes**
+a|
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.
+
+|**Reported By**
+|TheRazerMD, san9, Bayu
+|=== 

@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR 3.1, XeSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* FSR 3.1 FG -> FSR-FG/XeFG
+* DLSSG via SL -> FSR-FG/XeFG
+** _Requires `-forceReflexMarkers` launch command on *AMD/Intel*, otherwise SL plugin won't load (due to autodisabled Dxgi spoofing)_
+
+|**Known Issues**
+a|
+* For *AMD/Intel* cards, using *Ray Tracing* while Spoofing *crashes* the game at startup 
+** Either avoid using RT when spoofing or disable spoofing by setting `Dxgi=false` in `OptiScaler.ini` and *check FG-Settings above*.
+** *_Since 0.9, Opti is now automatically disabling Dxgi spoofing_*
+
+|**Notes**
+|-
+
+|**Reported By**
+|TheRazerMD
+|=== 

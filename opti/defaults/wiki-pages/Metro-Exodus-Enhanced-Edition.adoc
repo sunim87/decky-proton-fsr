@@ -1,0 +1,53 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 6950XT, RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG-Settings**
+a|
+* OptiFG (Upscaler) -> XeFG/FSR-FG
+** +++<s>*XeFG requires* setting `ForceBorderless=true` in *OptiScaler.ini*, otherwise stuck on black screen</s>+++
+*** *_Autoapplied in Opti 0.9_*
+** If there's a Vsync cap applied with *XeFG*, requires setting `OverrideVsync=true` and `ForceVsync=false` in *OptiScaler.ini* _(Force Vsync option can also be set through the Overlay - Vsync Settings)_
+*** `OverrideVsync=true` also helps with forcing Vsync through OptiScaler
+
+|**Known Issues**
+a|
+* HUDfix incompatible, can't capture the HUD/UI properly
+
+|**Notes**
+a|
+* Starting with *Opti 0.9.3*, Opti Overlay should be working with the mouse input due to autoapplied Manual Input Polling quirk
+* Enhanced edition is the only version with DLSS 2, Standard edition is not supported due to DLSS1  
+
+|**Reported By**
+|Vladzor, TheRazerMD
+|=== 
+
+---
+
+* +++<s>When using FSR4 on-screen corruption with all presets but best with Balanced/Ultra Performance, recommended to use FSR 4.0.0, as 4.0.1 is worse in that regard</s>+++
+** https://github.com/user-attachments/assets/a23f1bc0-a7d7-495d-9d29-2a4ea6165984[Screenshot example]
+** *Tested and confirmed fixed now on AMD 25.10.2 driver*
+
+---
+
+* +++<s>Upscalers work, but Optiscaler Overlay does not and can't be invoked due to not being able to capture keyboard inputs (**check Notes**) - change settings in `Optiscaler.ini` only.</s>+++
+
+* +++<s>**WORKAROUND FOR INVISIBLE OVERLAY** - in combination with **SpecialK**, Opti Overlay becomes visible and useable (_albeit mouse input still doesn't work, so KBM is required - arrow keys, Tab and Space_)</s>+++
+** Install SpecialK using Opti's **"plugins"** folder method https://github.com/optiscaler/OptiScaler/wiki/Compatibility-with-other-mods-(Reshade,-SpecialK)[(link)] 
+*** Get `SpecialK64.dll`, rename it to whatever you renamed Opti (usually `dxgi.dll`) and put it in a *`plugins`* folder where Metro game exe is located - https://github.com/user-attachments/assets/dd7cfde7-a0ae-44fe-bfec-e8cd4b839de7[Tutorial]
+*** _SK might enable its VRR frame cap, so disable it from SK Overlay by unticking Framerate Limit if needed_
+*** *If using XeFG and it isn't working properly (frames are jittery/not generated)* - delete `fakenvapi.dll`, some weird issue with Reflex/SK

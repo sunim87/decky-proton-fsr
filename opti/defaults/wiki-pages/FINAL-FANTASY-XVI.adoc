@@ -1,0 +1,37 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR 3.1, XeSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* Nukems
+* DLSSG via SL -> FSR-FG/XeFG
+
+|**Known Issues**
+a|
+* DLSS inputs force insane sharpening, FSR and XeSS inputs don't apply sharpening by default
+** Override Sharpness in Opti Overlay for something more sane
+* Disable Vsync in game settings before enabling DLSS-FG - otherwise FG will be limited to refresh rate cap
+
+|**Notes**
+|Nukems might be the best functioning FG atm
+
+|**Reported By**
+|Voodoo, TheRazerMD
+|=== 

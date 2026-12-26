@@ -1,0 +1,37 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|AMD
+
+|**Upscaler Inputs**
+|DLSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|* Run in DirectX 12 mode.
+* OptiFG -> XeFG with Resource Blocking enabled seems to look best.
+* HUDfix incompatible, but the game doesn't have much UI, so just FG Active might be worth it.
+
+|**Known Issues**
+|Would recommend disabling Depth of Field, Vignette Blur, Motion Blur, Lens Flare, Screen Effects and Film Grain.
+
+|**Notes**
+a|* If you get weird Xmas artifacts, try disabling in-game Screen Effects (other possible fixes - `AutoExposure=true`, or `ColorResourceBarrier=4` in `Optiscaler.ini`)
+* https://github.com/user-attachments/assets/237c852c-4f8c-4f81-8397-ca06385bcf89[Xmas artifacts]
+
+|**Reported By**
+|TheRazerMD, Rayz0rum, san9
+|=== 
+
+

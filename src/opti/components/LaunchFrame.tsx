@@ -1,0 +1,74 @@
+import {useEffect, useState} from "react";
+import {account, prefs, savePrefs, statusFor} from "../../steam";
+import {defaults, forProfile, settings, type Status, type Settings} from "../../commands";
+import {FrameControls} from "../../panels";
+import {DialogButton} from "@decky/ui";
+import {css} from "../../theme";
+import {framePlan} from "../framePlan";
+
+export function useLaunchFrame(appid: string | null, current: string | null, wanted: string) {
+  const id = Number(appid) >>> 0;
+  const owner = account();
+  const game = {id, shortcut:id >= 0x80000000, name:"",last:0};
+  const key = owner + ":" + id;
+  const [data,set] = useState<{key:string;status:Status;choice:Settings}>();
+  const [error,fail] = useState("");
+  const [retry,reload] = useState(0);
+  useEffect(()=>{
+    let live = true;
+    set(undefined);
+    fail("");
+    if (id) statusFor(id).then(status=>{
+      if (live && owner === account()) set({key,status,choice:prefs(game)});
+    }).catch(()=>{if(live) fail("설치 상태를 읽지 못했습니다.");});
+    return ()=>{live=false};
+  },[key,retry]);
+  const ready = data?.key === key ? data : undefined;
+  const status = ready?.status;
+  const raw = ready?.choice ?? defaults;
+  const choice = forProfile(raw.renderer === "manual" ? {...raw,renderer:"lsfg"} : raw,status);
+  function update(delta: Partial<Settings>) {
+    if (!ready || owner !== account() || ready.status.lsfgProfile === true) return;
+    const next = settings({...prefs(game),renderer:choice.renderer,...delta});
+    if (!savePrefs(next,game)) return fail("게임별 설정을 저장하지 못했습니다.");
+    set({...ready,choice:next});
+    fail("");
+  }
+  let preview = "", problem = error;
+  if (status && current !== null) {
+    try { preview = framePlan(current,wanted,choice,status).text; }
+    catch (e) { problem = String(e instanceof Error ? e.message : e); }
+  }
+  async function verify(original:string, request:string) {
+    if (!status || owner !== account() || original !== current || request !== wanted || !preview || problem)
+      throw Error("시작 옵션 또는 게임 상태가 바뀌었습니다. 다시 확인하세요.");
+    const fresh = await statusFor(id);
+    if (owner !== account() || fresh.lsfgProfile !== status.lsfgProfile ||
+        JSON.stringify(prefs(game)) !== JSON.stringify(raw) ||
+        framePlan(original,request,choice,fresh).text !== preview)
+      throw Error("프레임 생성 설정이 바뀌었습니다. 다시 확인하세요.");
+    return preview;
+  }
+  return {status,choice,update,problem,preview,verify,refresh:()=>reload(n=>n+1)};
+}
+
+export function LaunchFrame({frame,busy}: {frame:ReturnType<typeof useLaunchFrame>; busy:boolean}) {
+  const {status,choice,update,preview,problem}=frame;
+  return <div className="dfsr" style={{padding:"4px 12px 10px",fontSize:15}}>
+    <style>{css}</style>
+    <div className="stack">
+      <div className="h"><span className="grow">SteamDeck=0</span><span className="tag">전역 적용</span></div>
+      {status && <div>
+        <FrameControls s={choice} status={status} opti update={v=>{if(!busy) update(v)}}/>
+      </div>}
+      {status && status.lsfgProfile !== true && <div className="hint">
+        {status.lsfgProfile == null ? "LSFG-VK 자동 적용 상태 확인 필요" :
+          [!status.mako && "MAKO 미설치", (!status.lsfg || !status.lsfgLayer || status.lsfgDll !== true) && "LSFG-VK 설치 확인 필요"].filter(Boolean).join(" · ")}
+      </div>}
+      <div className="h"><span className="grow">시작 옵션 미리보기</span>
+        <DialogButton style={{width:"auto"}} className="b" disabled={busy} onClick={frame.refresh}>새로고침</DialogButton>
+      </div>
+      {problem ? <div className="warn">{problem}</div> : <div className="code">{preview || (status ? "Steam 시작 옵션을 확인할 수 없습니다." : "설치 상태 확인 중…")}</div>}
+    </div>
+  </div>;
+}

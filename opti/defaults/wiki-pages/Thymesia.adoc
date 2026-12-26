@@ -1,0 +1,35 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11 24H2 / Windows 10
+
+|**GPU**
+|AMD Radeon 6950XT / RTX 3080
+
+|**Upscaler Inputs**
+|FSR2-only game
+
+|**Settings**
+|`Dxgi=false` for **AMD/Intel**
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Requires an upscaling ratio of atleast 1.01, value of 1.0 disables upscaling. 
+
+|**Notes**
+a|
+* Game itself doesn’t have DLSS - **Nvidia users** need to also provide the usual `nvngx_dlss.dll` to use DLSS  
+** **_Use Opti as `d3d12.dll` in this case, as newer DLSS versions crash otherwise_**
+
+|**Reported By**
+|TheRazerMD
+|=== 

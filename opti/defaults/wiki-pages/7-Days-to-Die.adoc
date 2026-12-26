@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.7.9
+
+|**Filename**
+|`version.dll`, `dxgi.dll`
+
+|**OS**
+|W10 22H2, W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|None
+
+|**Settings**
+a|
+* For Vulkan:
+** `Vulkan = true` and `VulkanExtensionSpoofing = true` in OptiScaler.ini
+
+|**Known Issues**
+a|
+* Requires disabling Easy Anti-Cheat for OptiScaler to work.
+* FSR3 inputs aren't supported.
+
+|**Notes**
+|-
+
+|**Reported By**
+|TotallySkr3wd
+|=== 

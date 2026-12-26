@@ -1,0 +1,40 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `version.dll`
+
+|**OS**
+|W11 25H2
+
+|**GPU**
+|Radeon 890M, 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* DLSSG via Streamline -> FSR FG / XeFG
+* Nukems
+
+|**Known Issues**
+a|
+* Must select *TSR* or *TAA* as anti-aliasing in the game settings for DLSS or FSR to be hooked.
+* Enable *Non-linear sRGB Input* to fix white screen flickering at the cost of increased ghosting, or just use another preset quality to avoid the flickering.
+* Upscaler preset cannot be overriden through OptiScaler.
+
+|**Notes**
+a|
+* *Upscaler preset* can be changed by increasing or decreasing your `*Graphics Quality*` preset in the game settings.
+** *Since Update 1.4.000*, there are five levels: Low, Medium, High, Very High, and Ultra High.
+** _When set to *Ultra High*, ratio is 1.0, equivalent of DLAA/FSRAA/XeAA, *High* should be 1.5/Quality preset_
+
+|**Reported By**
+|Nero Young, TheRazerMD
+|=== 

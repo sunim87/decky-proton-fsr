@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.10
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT, RTX 5070 Ti
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline, FSR 3.1 FG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|* Nukem's DLSSG will cause intense flickering if Non-Linear sRGB Input is enabled with FG active.
+
+|**Notes**
+a|
+* Reflex is unlocked without spoofing.
+
+|**Reported By**
+|IceAmaura, san9
+|=== 

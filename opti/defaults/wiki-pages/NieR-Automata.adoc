@@ -1,0 +1,48 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|Opti v10 Nightly 1123
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS from mod
+
+|**FG Inputs**
+|-
+
+|**Known Issues**
+a|
+* Wasn't tested with other mod combinations thoroughly - DXVK uses the same `d3d11.dll` naming which conflicts with the DLSS mod
+
+|**Notes**
+a|
+#### Install for vanilla game
+* Download OptiScaler _(tested with v10 Nightly)_
+* Download https://www.nexusmods.com/nierautomata/mods/826[DLSS Anti Aliasing for Nier Automata]
+* Extract DLSS mod and OptiScaler files by `NieRAutomata.exe`
+** *DLSS mod* remains as `d3d11.dll`, *OptiScaler* should be installed/renamed as `dxgi.dll` _(works as `winmm.dll` too)_
+
+---
+
+#### If using YP (YoRHa Protocol) Launcher
+* https://www.nexusmods.com/nierautomata/mods/772[YP (YoRHa Protocol)]
+* DLSS mod and OptiScaler files go together inside a folder under `\NieRAutomata\nams\thirdparty\graphic`
+** For example - `\NieRAutomata\nams\thirdparty\graphic\OptiScaler`, https://github.com/user-attachments/assets/61769883-eb3f-47ea-821c-6a727a4e32a4[Folder layout]
+* The DLLs will be visible in the Launcher under *Third Party/Graphic Proxies*
+** https://github.com/user-attachments/assets/a5c57a80-72b7-4832-9b73-736f16a31e55[Launcher screenshot]
+
+---
+
+* Useful mod - https://www.nexusmods.com/nierautomata/mods/5[HD Texture Pack]
+
+|**Reported By**
+|TheRazerMD, DDXDB
+|=== 

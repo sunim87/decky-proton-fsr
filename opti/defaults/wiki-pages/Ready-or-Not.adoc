@@ -1,0 +1,41 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `d3d12.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 7800 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3
+
+|**FG Inputs**
+|DLSSG via Streamline (unavailable on Microsoft Store version)
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* The preset slider doesn't work, you need to use the `Resolution Scale` option at `GRAPHICS` -> `BASIC GRAPHICS OPTIONS`.
+* The HUD data provided to DLSSG via Streamline is incorrect, resulting in the interpolation of only a part of the screen. Use the `Disable hudless` option under `Advanced FG Settings` in OptiScaler to interpolate the entire screen, including the HUD.
+* Reflex is broken. To force enable it, create/edit a file called `Engine.ini` at `%LOCALAPPDATA%\ReadyOrNot\Saved\Config\Windows` and paste the following lines into it:
+```ini
+[SystemSettings]
+t.Streamline.Reflex.Enable=1
+t.Streamline.Reflex.Mode=2
+```
+
+|**Notes**
+a|
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.
+
+|**Reported By**
+|realdody, krispy
+|=== 

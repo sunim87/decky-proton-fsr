@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `winmm.dll`
+
+|**OS**
+|W11 25H2, Manjaro (Linux)
+
+|**GPU**
+|RTX 5060 Ti, RX 6700 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|OptiFG (DX12 only)
+
+|**Known Issues**
+|-
+
+|**Notes**
+a|
+* Motion blur is forced by default. Paste these lines in `%LOCALAPPDATA%\HellbladeGame\Saved\Config\WindowsNoEditor\Engine.ini` to disable it:
+```ini
+[SystemSettings]
+r.MotionBlurQuality=0
+```
+* HUDFix with OptiFG works but is unnecessary due to the game's lack of HUD.
+* DLSS inputs are unlocked without spoofing using https://github.com/optiscaler/fakenvapi[fakenvapi] (already included with OptiScaler 0.9 onwards).
+
+|**Reported By**
+|VoodaGod, Keu
+|=== 

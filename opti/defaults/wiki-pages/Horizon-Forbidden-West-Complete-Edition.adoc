@@ -1,0 +1,42 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**Settings**
+a|
+* `Dxgi = false` for Intel/AMD as Spoofing is unnecessary 
+** DLSS-FG is unlocked already without Dxgi spoofing
+** DLSS is locked without spoofing, but FSR/XeSS upscaling inputs work just fine, use them instead.
+
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* Nukems mod not feeling correctly paced - disable in-game Sharpness as it seems to be included in the HUDless
+* Game seems to force extra sharpness depending on the upscaler preset - DLAA/Native AA no sharpening, Quality and below are full of it
+* Disable motion blur as it may cause ghosting/blur artifacts around the character.
+
+|**Notes**
+a|
+* _Below commands might be useful for other Nixxes games too_
+* *Reflex* can be unlocked with the following launch commands
+** `-unlockReflexOptions` or `-unlockreflexoptions`
+
+|**Reported By**
+|TheRazerMD
+|=== 

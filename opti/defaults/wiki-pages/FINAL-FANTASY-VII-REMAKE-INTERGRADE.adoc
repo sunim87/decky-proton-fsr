@@ -1,0 +1,79 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|_Check below for methods_
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS with Luma Framework
+
+|**FG-Settings**
+|N/A
+
+|**Known Issues**
+a|
+* *Requires running in DX11 mode!*
+** Add `-dx11` to Steam launch options for the game in the properties setting.
+** _If you run in default DX12 mode, you'll get the Luma error about non-DX11 device_
+
+---
+
+* *Linux* users and *Win 10 + FSR4* users might require setting `DontCreateD3D12DeviceForLuma=true` in *OptiScaler.ini* if crashing or seeing the non-DX11 device error.
+
+|**Notes**
+a|
+* *HOW TO GET OPTISCALER WORKING WITH LUMA*  
+* Download **FF7 Remake Luma mod** - https://github.com/Filoppi/Luma-Framework/releases[Github link] - look for `Luma-Final_Fantasy_VII_Remake.zip` under Assets
+** or the old https://www.nexusmods.com/finalfantasy7remake/mods/1974[NexusMods link]  
+* Extract *FF7 Remake Luma mod* and *OptiScaler files* to the game exe folder
+
+---
+
+* *Open Luma/Reshade overlay* with `Home` and set `Upscaler/Super Resolution` to *DLSS*
+
+---
+
+* *METHOD 1 - loading Luma (ReShade) through OptiScaler*
+* **_Most reliable approach for Luma_**
+* _Useful if other methods crash on e.g. non-Steam versions, or try using Win 10 + FSR4 + AgilitySDK Update_
+** Rename *Luma's* `dxgi.dll` to `*ReShade64.dll*`
+** Either install *OptiScaler* as `*dxgi.dll*` or manually rename `OptiScaler.dll` to `*dxgi.dll*`
+** In `OptiScaler.ini`, set `*LoadReshade=true*`
+** _https://github.com/user-attachments/assets/508dab95-6a49-4ac0-8e5e-92b39582b9c4[Folder structure] example_
+
+---
+---
+---
+
+*Possible alternatives that work for other Luma games*
+
+* *METHOD 2 - using Ultimate ASI Loader*
+** Rename *Luma's* `dxgi.dll` to `*ReShade.asi*`
+** Either install *OptiScaler* as `*OptiScaler.asi*` or manually rename `OptiScaler.dll` to `*OptiScaler.asi*`
+** Download https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases[Ultimate ASI Loader x64], extract its `*dinput8.dll*` to game folder
+** Rename UASI Loader's `dinput8.dll` to `**winmm.dll**`
+** Might require setting `DontCreateD3D12DeviceForLuma=true` in *OptiScaler.ini*
+** _https://github.com/user-attachments/assets/76a453a1-7c0e-4950-ada0-377d61fbdb6b[Folder structure] example_
+
+---
+
+* *METHOD 3*
+** Keep *Luma UE's* default `dxgi.dll`
+** Either install *OptiScaler* as `*winmm.dll*` or manually rename `OptiScaler.dll` to `*winmm.dll*` (might also work as `version.dll`)
+** Might require setting `DontCreateD3D12DeviceForLuma=true` in *OptiScaler.ini*
+
+---
+
+
+|**Reported By**
+|TheRazerMD, Bayu, san9
+|=== 
+

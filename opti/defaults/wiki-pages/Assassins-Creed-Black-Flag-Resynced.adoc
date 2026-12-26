@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+a|
+* DLSSG via SL
+
+|**Known Issues**
+a|
+* Nukems FG is broken, use DLSSG via SL instead
+
+|**Notes**
+a|
+* SL spoofing already unlocks everything DLSS - use `Dxgi=false` in **OptiScaler.ini**
+** Already autoapplied in Opti 0.9.4
+
+|**Reported By**
+|TheRazerMD
+|=== 

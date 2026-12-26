@@ -1,0 +1,43 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll` (Steam/Battle.net), `version.dll`/`winmm.dll` (Xbox)
+
+|**OS**
+|W10 22H2, W11 24H2
+
+|**GPU**
+|RTX 2080S, RX 6950 XT, RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3 (check below)
+
+|**FG Inputs**
+|DLSSG via Streamline, OptiFG
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* To fix freezes during NPC conversations on Ultrawide screens (https://github.com/optiscaler/OptiScaler/issues/332[source]):
+** Install https://codeberg.org/Lyall/UltrawidePatches/src/branch/main/Avowed[Lyall's UltrawidePatches] (doesn't work on game version 2.0+).
++
+or
+** Use OptiFG with HudFix enabled.
+
+|**Notes**
+a|
+* FSR3 inputs are disabled by default due to startup and 3rd person switch crashes. Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS and DLSS-FG inputs without spoofing.
+** To fix them:
+1. In `%LOCALAPPDATA%\Alabama\Saved\Config\Windows\Engine.ini` (Steam/Battle.net) or `%LOCALAPPDATA%\Alabama\Saved\Config\WinGDK\Engine.ini` (Xbox), add https://github.com/optiscaler/OptiScaler/wiki/Unreal-Engine-Tweaks#when-using-fsr31-inputs-and-the-game-is-crashing[these lines], and make it read-only.
+2. Set `EnableFsr3Inputs=true` in `OptiScaler.ini`.
+
+* Slight ghosting on weapons seems to be a lingering effect, not related to Nukem's mod.
+
+|**Reported By**
+|congle, 𝔏𝔲𝔠𝔦𝔣𝔢𝔯, TheRazerMD
+|===

@@ -1,0 +1,40 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`, `d3d12.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS, XeSS, +++<s>FSR3</s>+++
+
+|**FG-Settings**
+a|
+* DLSSG via SL -> XeFG/FSR-FG
+* Nukems
+
+** _**All FG options seem to require enabled `Set Depth as ValidNow` and `Set Velocity as ValidNow` (under Advanced FG Settings) to work properly if weird flickering/white spots are happening**_
+
+
+|**Known Issues**
+a|
+* FSR3 inputs don't work and end up crashing - use either DLSS or XeSS instead
+** _Autodisabled since Opti 0.9_
+
+
+|**Notes**
+a|
+* Regarding crashes on boot when using https://www.nexusmods.com/starfield/mods/106[Starfield Script Extender SFSE] and https://www.nexusmods.com/starfield/mods/16760[BetterConsole - Free lanes compatibility] 
+** Check the https://github.com/optiscaler/OptiScaler/issues/1075#issuecomment-5225861182[link here] on more info
+
+
+|**Reported By**
+|Nitec, TheRazerMD
+|=== 

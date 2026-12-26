@@ -1,0 +1,39 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`d3d12.dll`, `dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR4, XeSS
+
+|**FG Inputs**
+|DLSSG via SL
+
+|**Known Issues**
+a|
+### Only useable in Offline mode with EAC disabler
+
+---
+
+* OptiScaler needs to be installed as `d3d12.dll` in order for OptiPatcher to load properly
+* **FSR-FG output freezes on boot** - requires `AlwaysCaptureFSRFGSwapchain=true` in OptiScaler.ini
+** _Autoapplied with Opti 0.9.5_
+* **XeFG output freezes on boot** - requires Opti 0.9.5 or Opti v10 due to code fixes
+
+|**Notes**
+a|
+* OptiScaler is useable *offline* - requires using https://community.pcgamingwiki.com/files/file/4133-gears-of-war-e-day-eac-bypass-offline-play/[EAC Bypass Offline] or similar mods
+* FGs are coupled with upscalers and vendor locked
+
+|**Reported By**
+|TheRazerMD, nitec
+|=== 

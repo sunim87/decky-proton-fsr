@@ -1,0 +1,72 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT, 5070 Ti
+
+|**Upscaler Inputs**
+|DLSS + DLSS FG, FSR3.1 + FSR FG
+
+|**FG Inputs**
+a|
+* DLSSG via SL -> FSR-FG/XeFG
+
+|**Known Issues**
+a|
+* Disable Motion Blur as it messes with FG options - causes graphical artifacts for DLSSG SL inputs
+** FSR3-FG also requires https://www.nexusmods.com/monsterhunterwilds/mods/245[Disable Lens Distortion] mod to remove ghosting on character
+** Might also have to disable Vignette through REF (under Camera options)
+* Recommended to disable FG in game settings before adjusting FG Options in OptiScaler to avoid crashes
+** Also for DLSSG via SL inputs, set in-game option to DLSS-FG 2x, as setting to Auto is crash-prone
+
+---
+
+* _OptiScaler depends on REF bypassing Crapcom's anti-modding DRM, so expect crashes after new game updates until REF gets updated_
+* *REF + XeFG currently cause heavy intermittent stuttering (REF issue due to no proper XeFG support)* - _check below for solution with **forked REF**_
+** _Original REF - *Adding SpecialK* to the mix fixes the stuttering issue_
+** _Original REF - *XeFG* also disables the **REF overlay**_
+
+|**Notes**
+a|
+* If you have RTSS running and the game is crashing, close/shut down RTSS from the tray
+* *Requires REFramework to work*
+** _Also *recommended to change REF overlay's shortcut to `Delete` or any other button* in `Configuration - Menu key` as both REF and Opti use *Insert* as the default shortcut key_
+** *Download* - https://github.com/praydog/REFramework-nightly/releases[REF Nightly] (_find the appropriate game file under Assets_)
+* *To use XeFG properly* without stutters and REF overlay being broken
+** Check https://github.com/onehoon/REFramework/releases[onehoon's REF fork] which adds proper XeFG support
+
+---
+
+* *INSTALL METHOD 1*
+** Keep *REFramework's* default `dinput8.dll`
+** Either install *OptiScaler* as `*dxgi.dll*` or manually rename `OptiScaler.dll` to `*dxgi.dll*`
+
+---
+---
+---
+
+_**OLD**_
+
+* *Additional SpecialK method* - seems to fix the new XeFG stutters + makes REF overlay show up, along with working scripting
+** Download https://github.com/SpecialKO/SpecialK/releases[SpecialK]
+** Create `plugins` folder, transfer SpecialK64.dll inside
+** Rename SpecialK64.dll to `dxgi.dll` to match Opti install
+*** _Tested working on 9070XT_
+
+* Other possible combos with SpecialK
+** OptiScaler as `d3d12.dll` + SK as `dxgi.dll` + REF as `dinput8.dll`
+*** _Tested working on 9070XT_
+** Opti as `d3d12.dll` + SK as `dxgi.dll` + REF as `ReShade64.dll`
+** Opti as `dxgi.dll` + SK as `dxgi.dll` in `plugins` + REF as `ReShade64.dll`
+
+|**Reported By**
+|Bayu, TheRazerMD, onehoon
+|=== 

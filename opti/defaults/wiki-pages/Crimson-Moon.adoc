@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|dxgi.dll
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+a|
+* DLSSG via SL
+
+|**Known Issues**
+a|
+* The in-game upscaler sharpness setting feeds sharpness into the FG HUDless resource
+** Recommended to disable it and just use Override Sharpness in Opti
+
+|**Notes**
+a|
+* -
+
+|**Reported By**
+|TheRazerMD
+|=== 

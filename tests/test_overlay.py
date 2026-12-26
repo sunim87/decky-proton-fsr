@@ -22,6 +22,29 @@ class OverlayTests(unittest.IsolatedAsyncioTestCase):
         await self.p._main()
         self.addAsyncCleanup(self.p._unload)
 
+    async def test_manager_never_adopts_unimported_profiles(self):
+        legacy = self.p.hud.folder.parent / "mangopeel_neo/config.json"
+        legacy.parent.mkdir(parents=True)
+        values = {"perAppSetting":{"123":{"index":2,"overwrite":True}},"paramSettings":{"1":{}}}
+        legacy.write_text(json.dumps({"settings":values}))
+        self.p.hud.load()
+        self.assertFalse(await self.p.overlay_clear_game("123",2))
+        self.assertFalse(self.p.hud.file.exists())
+        self.assertEqual(await self.p.overlay_game_profiles(),{})
+        self.assertTrue(await self.p.overlay_enable(False))
+        self.assertEqual(await self.p.overlay_game_profiles(),values["perAppSetting"])
+        self.assertTrue(await self.p.overlay_clear_game("123",2))
+        self.assertEqual(await self.p.overlay_game_profiles(),{})
+        self.assertEqual(json.loads(legacy.read_text())["settings"],values)
+
+    async def test_manager_recovers_array_profile_without_renumbering(self):
+        profiles=[{"index":1,"overwrite":False},None,{"index":2,"overwrite":True},{"index":3,"overwrite":True}]
+        self.assertTrue(self.p.hud.persist(False,{"perAppSetting":profiles}))
+        self.assertTrue(await self.p.overlay_clear_game("2",2))
+        result=(await self.p.get_settings())["perAppSetting"]
+        self.assertEqual(result,[profiles[0],None,None,profiles[3]])
+        self.assertFalse(await self.p.overlay_clear_game("2",2))
+
     async def test_levels(self):
         self.assertFalse((await self.p.overlay_status())["enabled"])
         await self.p.overlay_enable(True)

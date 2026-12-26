@@ -1,0 +1,50 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|FSR3.1/4, DLSS (not showing)
+
+|**FG Inputs**
+a|
+* With below commands added to Engine.ini
+** DLSSG via SL -> FSR-FG/XeFG
+** Nukems
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* DLSS inputs don't show up, even with spoofing on AMD/Intel
+** FSR inputs work fine, and don't matter for forced DLSS-FG
+
+|**Notes**
+a|
+* *Streamline and DLSS-FG plugin* can be force activated through *Engine.ini*
+** Add below commands to *Engine.ini* in `%localappdata%\Everholm\Saved\Config\Windows` - if missing, then *create Engine.ini* and make it *read-only*
+
+```ini
+[SystemSettings]
+r.streamline.dlssg.enable=1
+t.streamline.reflex.enable=1
+
+[/Script/StreamlineRHI.StreamlineSettings]
+bEnableStreamlineD3D12=True
+bEnableStreamlineD3D11=True
+bEnableDLSSFGInPlayInEditorViewports=True
+```
+
+|**Reported By**
+|TheRazerMD
+|=== 

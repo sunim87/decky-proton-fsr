@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`; `d3d12.dll` needed for Linux
+
+|**OS**
+|Win 11
+
+|**GPU**
+|AMD
+
+|**Upscaler Inputs**
+|DLSS, FSR2, XeSS
+
+|**Settings**
+|-
+
+|**FG-Settings**
+a|
+* Nukems FSR FG or OptiFG -> XeFG
+* If crashing with XeFG, force `ForceBorderless = true`, run game in **Fullscreen** mode
+
+|**Known Issues**
+a|
+* In-game borderless setting may not be working properly for XeFG, workaround in the above section
+* *DLSSG via Streamline inputs require an enabled frame cap/limit*, otherwise corruptions happen - game screws up SL input timing without frame cap
+
+|**Notes**
+a|
+
+|**Reported By**
+|san9
+|=== 

@@ -1,0 +1,86 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v10.0.0-dev-20261213
+
+|**Filename**
+|`winmm.dll`, `winhttp.dll`, `d3d12.dll`
+
+|**OS**
+|W11 26H2
+
+|**GPU**
+|RTX 3080 Ti
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|DLSSG via Streamline, Nvngx
+
+|**Known Issues**
+a|
+* *DLSSG/Nvngx input and XeFG output need the tweaks below* (see https://github.com/optiscaler/OptiScaler/wiki/Unreal-Engine-Tweaks#enable-outputscaling-and-xefg[UE Tweaks])
+. Open `Engine.ini` in `C:\Program Files\SilverPalaceLauncherGlobal\Silver Palace\SilverPalace\Saved\Config\WindowsClient`
+. Edit it to be like this:
++
+[source,ini]
+----
+[/Script/Engine.RendererSettings]
+r.Streamline.DLSSG.Load=1 ; Streamline ON
+r.XeFG.Load=0
+r.FidelityFX.FI.Load=0
+
+[SystemSettings]
+r.ngx.dlss.enable=1 ; Force DLSS-G
+r.NGX.DLSS.DilateMotionVectors=0 ; For XeFG output
+r.Streamline.DilateMotionVectors=0 ; For XeFG output
+----
+. Save and set it to *read-only*
+
+|**Notes**
+|
+
+|**Reported By**
+|Shiko, biri
+|===
+
+---
+
+=== AMD / Linux (FSR inputs)
+
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v10.0.0-dev-20261220 (badcda70)
+
+|**Filename**
+|`dxgi.dll` (loaded by the Proton build's OptiScaler support, `WINE_OPTISCALER_NAME=dxgi.dll`)
+
+|**OS**
+|CachyOS (Linux 7.3), Proton-wineland 11.0, launched through Heroic (Epic)
+
+|**GPU**
+|RX 9060 XT (RADV, Mesa 26.3)
+
+|**Upscaler Inputs**
+|FFX (the game's native FSR) - `EnableFfxInputs=true`, other inputs `false`
+
+|**FG Inputs**
+|FSR FG (FFX) -> FSR FG output (`FGInput=fsrfg`, `FGOutput=fsrfg`)
+
+|**Known Issues**
+a|
+* With FFX inputs `UpscaleRatioOverride` has no effect
+* With OptiScaler FG, `FramerateLimit` is the *output* cap (e.g. 120 = 60 base + 60 generated)
+* The game has no working Vulkan renderer: forcing `DefaultGraphicsRHI_Vulkan` in `Engine.ini` gives a fatal error (`WindowsDynamicRHI.cpp`), so stay on DX12
+
+|**Notes**
+a|
+* Anti-Lag 2 through the built-in fakenvapi: `[fakenvapi] ForceReflex=2`, `LowLatencyOutput=3`
+* `Dxgi=true` and `StreamlineSpoofing=true`
+* Pick FSR + FSR Frame Generation in the game's own graphics menu
+
+|**Reported By**
+|francomeisterm
+|===

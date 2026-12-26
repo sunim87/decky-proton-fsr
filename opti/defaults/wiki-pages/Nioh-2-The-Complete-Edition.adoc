@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`, `version.dll` (for Mod Loader)
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|RX 6950XT, RX 9070XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**Settings**
+|`Dxgi=false`
+
+|**FG-Settings**
+|-
+
+|**Known Issues**
+a|
+* XeSS requires **AutoExposure ON** - otherwise flickery
+
+|**Notes**
+a|
+* To make it work with *Nioh 2 Mod Enabler* (which uses 3DMigoto), requires the following:
+** Install https://www.nexusmods.com/nioh2/mods/18[Nioh 2 Mod Enabler] (as mentioned on Nexus, extract to game folder)
+** Install *Optiscaler* as `version.dll`
+** Rename *Mod Enabler's* `d3d11.dll` to `ReShade64.dll`
+** Set `LoadReshade=true` in *OptiScaler.ini*
+
+|**Reported By**
+|TheRazerMD, Bayu, Galachad
+|=== 

@@ -1,0 +1,70 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`, `version.dll`, `winmm.dll`, `OptiScaler.asi`
+
+|**OS**
+|W11 25H2
+
+|**GPU**
+|RX 9070 XT, RTX 5060 Ti
+
+|**Upscaler Inputs**
+|DLSS, XeSS (read notes)
+
+|**FG Inputs**
+|None
+
+|**Settings**
+a|
+* `Dxgi=false`, `OverlayMenu=false` (required for OptiScaler menu to function correctly)
+** _Autoapplied since Opti 0.9_
+
+|**Known Issues**
+a|
+* UpscalerBasePlugin cannot isolate the HUD, so *it also gets upscaled!*
+* **_Since OptiScaler is forced to use the Old Overlay menu, Opti overlay only shows up when the upscaling is running._** If you don't see the overlay, then TemporalUpscaler is not active, meaning bad install.
+* If applying Output Scaling is crashing the game, then manually enable it in *OptiScaler.ini*
+** Find `[OutputScaling]` in the config, set `Enabled=true` and the desired multiplier (e.g. `Multiplier=2.0`)
+
+|**Notes**
+a|
+* *To get OptiScaler to work with REFramework + UpscalerBasePlugin*:
+. Download **REFramework's** +++<s>https://nightly.link/praydog/REFramework/workflows/dev-release/pd-upscaler[pd-upscaler branch]</s>+++. Download the appropriate ZIP https://github.com/TheRazerMD/REFramework/releases[from here] - _since the official repo artifact links are currently expired, and PDPerfPlugin doesn't support the new unified monolithic REF_
+. Download PureDark's https://www.nexusmods.com/site/mods/502?tab=files&file_id=2293[UpscalerBasePlugin] **1.1.2** (as 1.2.0 doesn't load the back-end properly).
+. Extract *REFramework*, *UpscalerBasePlugin*, and *OptiScaler* _(*Nvidia cards* also need `nvngx_dlss.dll`)_ to the game folder.  
+** *PDPerfPlugin.dll* _from UpscalerBasePlugin also goes onto the root - REF's *`dinput8.dll`*, *`OptiScaler.dll`* and *`PDPerfPlugin.dll`* all need to be by the game exe_
+. Run the OptiScaler setup file and install as `dxgi.dll` or `version.dll`
+** _https://github.com/user-attachments/assets/346d1289-c939-4be1-8ea0-c6b728f92692[Final folder screenshot]_
+* _Due to *Opti v10* subfolder changes, TemporalUpscaler will fail to initialize due to missing upscaler files. Copy pasting the `libxess.dll` to the root (next to `PDPerfPlugin.dll`) is enough to make it work again (or Nvidia users with `nvngx_dlss.dll`)._
+
+---
+
+* *Recommended to change either REFramework's or OptiScaler's shortcut keys as they both use the same key*:
+** *REFramework*: `Configuration` -> `Menu Key`.
+** *OptiScaler*: set `ShortcutKey=0x24` (changes to home key, follow instructions above that line for other keys) in `OptiScaler.ini`.
+
+---
+---
+---
+
+* *Alternate Method 1 — using Ultimate ASI Loader*:
+. Rename REFramework's `dinput8.dll` to `*REF.asi*`.
+. Install OptiScaler as `*OptiScaler.asi*`.
+. Download and extract https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/latest/download/Ultimate-ASI-Loader_x64.zip[Ultimate ASI Loader] to game folder.
+. `PDPerfPlugin.dll` should either be in the game folder or in `reframework\plugins`.
+** Folder structure example: https://github.com/user-attachments/assets/cec7da35-62f0-49e3-90bd-06e7b247945b[1].
+
+---
+
+* *Alternate Method 2 — using REFramework to load OptiScaler*:
+. Create a `reframework` folder, then a `plugins` folder inside that folder.
+. Move **PDPerfPlugin.dll** and the **OptiScaler** files to the `reframework/plugins` folder (running the OptiScaler setup is unnecessary with this method).
+** Folder structure example: https://github.com/user-attachments/assets/00ed669c-39c7-4049-b508-fdf128a22d5d[1].
+
+|**Reported By**
+|TheRazerMD, Keu
+|===

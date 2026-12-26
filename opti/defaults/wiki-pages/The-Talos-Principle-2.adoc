@@ -1,0 +1,38 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Windows 11 24H2
+
+|**GPU**
+|AMD 6950XT, 9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3, XeSS
+
+|**FG-Settings**
+a|
+* Nukems
+* DLSSG via SL -> XeFG/FSR-FG output
+
+|**Known Issues**
+a|
+* Spoofing causes blue texture corruptions on AMD/Intel - hence `Dxgi=false`
+** **_Solved by using https://github.com/optiscaler/OptiPatcher[OptiPatcher] to expose DLSS/DLSSG inputs_**
+* Hardcoded FSR 3.0 scale ratios (preset override doesn't work)
+* Native coupled FSR 3.0 FG doesn't play well with Optiscaler when replacing upscaler (not smooth, drunken feeling)
+** Just use DLSS-FG inputs instead
+
+|**Notes**
+a|
+* XeSS requires AutoExposure ON, otherwise everything flickers
+* For AMD/Intel, best FG combination is using OptiPatcher + DLSS-FG inputs
+
+|**Reported By**
+|TheRazerMD
+|=== 

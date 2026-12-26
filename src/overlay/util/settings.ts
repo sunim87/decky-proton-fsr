@@ -881,13 +881,26 @@ export class Settings {
 
   /// 現在の設定をバックエンドへ保存する。
   private static saveTimer?:number;
+  public static async clearGame(id:string, index:number) {
+    if(!this.editing) return null;
+    const profiles=this._instance.perAppSetting, entry=profiles[id];
+    if(id==="0" || !entry?.overwrite || entry.index!==index || RunningApps.currentId()===id) return false;
+    delete profiles[id];
+    if(await this.saveSettingsToStorage()) return true;
+    // A late failure belongs to the old editor, never to a new session or replacement profile.
+    if(!this.editing || profiles!==this._instance.perAppSetting || Object.prototype.hasOwnProperty.call(profiles,id)) return false;
+    profiles[id]=entry;
+    await this.saveSettingsToStorage();
+    return false;
+  }
+
   public static async saveSettingsToStorage() {
     window.clearTimeout(this.saveTimer);
     this.saveTimer=undefined;
     try {
       const settingsJson = JSON.parse(JSON.stringify(this._instance, (key,value) => key === "bVisible" ? undefined : value));
       if (!this.hasGlobalLevel) delete settingsJson.perAppSetting[DEFAULT_APP];
-      await Backend.setSettings(settingsJson);
+      return await Backend.setSettings(settingsJson);
     } catch (error) {
       console.error("오버레이 설정 저장 실패", error);
     }

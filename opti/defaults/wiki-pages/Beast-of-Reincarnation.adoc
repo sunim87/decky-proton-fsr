@@ -1,0 +1,48 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR4, +++<s>FSR3</s>+++
+
+|**FG Inputs**
+a|
+* DLSSG via SL
+** _**Update 1.0.9** added native DLSS-FG and exposed FSR-FG_
+* FSR3.1-FG
+** _**Only relevant for old game versions pre-1.0.9**_
+** _Requires adding these commands to *Engine.ini*, works even with DLSS upscaler inputs_
+*** *Engine.ini* needs to be created and made read-only in `%localappdata%\BeastOfReincarnation\Saved\Config\Windows`
+```ini
+[SystemSettings]
+r.FidelityFX.FI.OverrideSwapChainDX12=1
+r.FidelityFX.FI.Enabled=1
+```
+
+|**Known Issues**
+a|
+* +++<s>Game reverts to FSR1 on every boot, doesn't save the selected upscaler</s>+++
+** _Fixed with **Update 1.0.7**_
+* FSR3 inputs are crashing and are not useable
+** Requires setting `EnableFsr3Inputs=false` in *OptiScaler.ini*
+*** _Autoapplied with Opti 0.9.5+_
+
+|**Notes**
+a|
+* DLSS inputs cause some flickering with FSR4 in cutscenes and skill menus
+** Might be best to use Non-Linear sRGB in Input Colour Space
+** _Should be fixed with Opti 0.9.5+_
+
+|**Reported By**
+|onehoon, Bayu, TheRazerMD
+|=== 

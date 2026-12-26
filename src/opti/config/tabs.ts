@@ -1,0 +1,142 @@
+import { GENERATED_OPTIONS } from "./generatedSchema";
+import { localizeOption } from "./koOptions";
+import type { OptionMeta } from "../types";
+
+export interface TabDefinition {
+  id: string;
+  title: string;
+  /** INI sections shown on this tab, in display order. */
+  sections: string[];
+  blurb?: string;
+}
+
+/** Friendlier headings than the raw INI section names. */
+export const SECTION_TITLES: Record<string, string> = {
+  Upscalers: "업스케일러 선택",
+  FrameGen: "프레임 생성",
+  FSRFG: "FSR 프레임 생성",
+  XeFG: "XeSS 프레임 생성",
+  OptiFG: "OptiFG 및 HUD 보정",
+  Nukems: "Nukem's dlssg-to-fsr3",
+  FSRFGInputs: "FSR 프레임 생성 입력",
+  Inputs: "업스케일러 입력",
+  Framerate: "프레임 제한",
+  XeSS: "XeSS",
+  FSR: "FSR / FidelityFX",
+  DLSS: "DLSS",
+  DLSSD: "DLSS 레이 재구성",
+  Libraries: "라이브러리 경로",
+  Menu: "게임 내 오버레이",
+  Spoofing: "GPU 위장",
+  Plugins: "ASI 플러그인",
+  NvApi: "NvAPI",
+  Dx11withDx12: "DX12 기반 DX11",
+  Hooks: "후킹",
+  Sharpness: "선명도",
+  OutputScaling: "출력 크기 조정",
+  CAS: "대비 적응형 선명화",
+  Log: "로그 기록",
+  InitFlags: "초기화 플래그",
+  UpscaleRatio: "업스케일 비율 재정의",
+  QualityOverrides: "품질별 비율 재정의",
+  DRS: "동적 해상도",
+  HDR: "HDR",
+  "V-Sync": "수직 동기화",
+  Anisotropy: "이방성 필터링",
+  Mipmap: "밉맵 바이어스",
+  ProcessFilter: "프로세스 필터",
+  Hotfix: "핫픽스 및 우회 설정",
+};
+
+export const TABS: TabDefinition[] = [
+  {
+    id: "framegen",
+    title: "프레임 생성",
+    sections: ["FrameGen", "FSRFG", "XeFG", "Nukems", "FSRFGInputs"],
+    blurb:
+      "프레임 생성 입력(프레임 공급 경로)과 출력(프레임 생성기)을 선택하세요.",
+  },
+  {
+    id: "upscaling",
+    title: "업스케일링",
+    sections: [
+      "Upscalers",
+      "Inputs",
+      "FSR",
+      "XeSS",
+      "DLSS",
+      "DLSSD",
+      "OutputScaling",
+      "UpscaleRatio",
+      "QualityOverrides",
+      "DRS",
+    ],
+    blurb: "게임이 요청하는 업스케일러를 대체할 백엔드입니다.",
+  },
+  {
+    id: "hudfix",
+    title: "HUD 보정",
+    sections: ["OptiFG"],
+    blurb: "프레임 생성 사용 시 UI 잔상과 깜빡임을 보정합니다.",
+  },
+  {
+    id: "image",
+    title: "화질",
+    sections: ["Sharpness", "CAS", "HDR", "InitFlags", "Anisotropy", "Mipmap", "V-Sync", "Framerate"],
+  },
+  {
+    id: "compat",
+    title: "호환성",
+    sections: [
+      "Spoofing",
+      "Hotfix",
+      "Hooks",
+      "NvApi",
+      "Dx11withDx12",
+      "Plugins",
+      "ProcessFilter",
+      "Libraries",
+    ],
+    blurb: "게임별 호환성 우회 설정입니다. 위키에서 안내하는 경우에만 변경하세요.",
+  },
+  { id: "overlay", title: "오버레이", sections: ["Menu", "Log"] },
+];
+
+/** Options surfaced at the top of a tab and in the quick panel. */
+export const FEATURED: Record<string, string[]> = {
+  framegen: ["FrameGen.Enabled", "FrameGen.FGInput", "FrameGen.FGOutput", "FrameGen.FTInput"],
+  upscaling: ["Upscalers.Dx12Upscaler", "Upscalers.Dx11Upscaler", "Upscalers.VulkanUpscaler"],
+  hudfix: ["OptiFG.HUDFix", "OptiFG.HUDFixExtended", "OptiFG.HUDLimit"],
+  image: ["Sharpness.OverrideSharpness", "Sharpness.Sharpness", "Framerate.FramerateLimit"],
+  compat: ["Spoofing.Dxgi", "Spoofing.StreamlineSpoofing"],
+  overlay: ["Menu.OverlayMenu", "Menu.ShowFps", "Log.LogToFile"],
+};
+
+/** Quick controls shown in the Quick Access panel while a game is running. */
+export const QUICK_KEYS = [
+  "FrameGen.Enabled",
+  "FrameGen.FGInput",
+  "FrameGen.FGOutput",
+  "Upscalers.Dx12Upscaler",
+  "Framerate.FramerateLimit",
+];
+
+const BY_ID = new Map<string, OptionMeta>();
+const BY_SECTION = new Map<string, OptionMeta[]>();
+
+for (const source of GENERATED_OPTIONS) {
+  const option = localizeOption(source);
+  BY_ID.set(`${option.section}.${option.key}`, option);
+  const list = BY_SECTION.get(option.section) ?? [];
+  list.push(option);
+  BY_SECTION.set(option.section, list);
+}
+
+export const optionById = (id: string): OptionMeta | undefined => BY_ID.get(id);
+export const optionsInSection = (section: string): OptionMeta[] => BY_SECTION.get(section) ?? [];
+export const sectionTitle = (section: string): string => SECTION_TITLES[section] ?? section;
+
+/** Sections that exist in the INI but are not on any tab. */
+export const UNGROUPED_SECTIONS = Array.from(BY_SECTION.keys()).filter(
+  (section) => !TABS.some((tab) => tab.sections.includes(section))
+);

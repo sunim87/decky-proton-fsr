@@ -1,0 +1,33 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`d3d12.dll`
+
+|**OS**
+|W11 25H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|OptiFG
+
+|**Known Issues**
+a|
+* Turn off `City Glow Effect` in the game settings to *fix startup crashes*.
+* Installing OptiScaler as `d3d12.dll` and setting the launch command `-dx12` may be required to *avoid crashes*.
+
+|**Notes**
+a|
+* Use https://github.com/optiscaler/OptiPatcher[OptiPatcher] to unlock DLSS inputs without spoofing.
+* Enable HUDFix in the OptiScaler menu to prevent HUD ghosting using OptiFG.
+
+|**Reported By**
+|Switchwise
+|===

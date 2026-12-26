@@ -1,0 +1,44 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 25H2
+
+|**GPU**
+|RTX 5060 Ti,9070XT
+
+|**Upscaler Inputs**
+|DLSS (read notes)
+
+|**FG Inputs**
+|None
+
+|**Known Issues**
+a|
+* Luma is *incompatible* with DXVK on Windows.
+* FSR3 inputs *don't get hooked*. Use DLSS inputs instead.
+* OptiScaler's Upscale Ratio Override *doesn't work*.
+** The input resolution can be changed in 25% intervals from 50% to 200% in-game using the *Rendering Scale* option inside the *Graphics Settings*.
+
+|**Notes**
+a|
+* *To install OptiScaler:*
+1. Download and extract https://github.com/Filoppi/Luma-Framework/releases/latest/download/Luma-Persona_5.zip[Luma] into the game folder (next to P5R.exe).
+2. Rename `dxgi.dll` to `ReShade64.dll`.
+3. Extract the OptiScaler files into the game folder, run the setup file, and select `dxgi.dll` for the filename.
+4. Set `LoadReshade=true` in `OptiScaler.ini`.
+5. Launch the game and open the Reshade menu using the Home button.
+6. Go to the Luma tab and select DLSS for the Super Resolution option.
+
+___
+* Game is locked to 120 fps. Use this https://gamebanana.com/mods/565381[mod] to unlock it (requires the https://github.com/Reloaded-Project/Reloaded-II[Reloaded-II] mod loader).
+* Huutaiii's https://www.patreon.com/huutaiii/posts/p5r-enhanced-fsr-157194073[P5R Enhanced] mod seems to have inferior performance and visuals compared to Luma.
+
+|**Reported By**
+|Keu
+|=== 

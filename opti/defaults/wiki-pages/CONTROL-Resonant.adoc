@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1/4
+
+|**FG Inputs**
+|DLSSG via SL
+
+|**Known Issues**
+a|
+* Game currently has issues with *Opti's DLSSG inputs* with freezing on Remedy logo
+** *Requires setting `SimulateWaitableObject=true` in OptiScaler.ini*
+** _Above method confirmed working on 9070XT_
+
+
+|**Notes**
+a|
+* DLSS and DLSS-FG are all unlocked already without spoofing
+** Recommended to set `Dxgi=false` in OptiScaler.ini
+*** _**Autoapplied with Opti 0.9.5+**_
+
+|**Reported By**
+|TheRazerMD, onehoon
+|=== 

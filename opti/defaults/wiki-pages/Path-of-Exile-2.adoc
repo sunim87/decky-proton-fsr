@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.4
+
+|**Filename**
+|dxgi.dll
+
+|**OS**
+|W11 24H2, Linux
+
+|**GPU**
+|RTX 4070S, RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline _(despite no DLSS-FG)_, OptiFG
+
+|**Known Issues**
+a|
+* Dynamic resolution crashes with XeFG as XeFG doesn't support it.
+* Possible stability issues with HDR.
+* OptiFG -> FSR 4 FG may not generate any frames, FSR 3.1 FG and XeFG work.
+
+|**Notes**
+a|
+* To enable HUDFix with *OptiFG*, set Limit to 4 and enable Immediate Capture.
+** *Engine Multithreading* seems to mess with HUDFix resources and break them.
+* *DLSSG via SL -> XeFG* probably the best option if you can run it, as XeFG deals well with the HUD generally
+* Spoofing is disabled by default as DLSS and Reflex are unlocked without it.
+
+|**Reported By**
+|FakeMichau, onehoon, Bestfast
+|=== 

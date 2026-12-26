@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 6700 XT, Arc 140V
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* DLSS-FG interpolates the HUD. XeFG output is recommended for the least HUD ghosting.
+* Intel Arc users might need to set `Dxgi=true` to unlock DLSS/DLSS-FG.
+
+|**Notes**
+|-
+
+|**Reported By**
+|Bayu, onehoon
+|=== 

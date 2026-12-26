@@ -1,0 +1,36 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS
+
+|**FG Inputs**
+|None
+
+|**Settings**
+|-
+
+|**Known Issues**
+a|
+* FSR2 inputs aren't supported for this game.
+
+|**Notes**
+a|
+* Requires https://github.com/optiscaler/fakenvapi[fakenvapi] (included with OptiScaler 0.9 and higher) for DLSS inputs, but no spoofing is required to access DLSS inputs.
+* Spoofing is disabled by default as it has a big performance overhead.
+** https://github.com/user-attachments/assets/2aaf2c98-992d-49d8-8c8b-319c3f637e6d[Spoofing], https://github.com/user-attachments/assets/130285ee-0104-4c2e-a137-cba48fc183a3[No Spoofing]
+
+|**Reported By**
+|TheRazerMD
+|=== 

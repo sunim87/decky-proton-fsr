@@ -1,0 +1,34 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9.5
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|Win 11 24H2
+
+|**GPU**
+|9070XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via SL
+
+|**Known Issues**
+a|
+* Game uses non-standard UE folder layout
+** OptiScaler goes inside `\PBZ\platform\steam` where the main/big PBZ.exe is located
+* Required to use *OptiScaler 0.9.5+* due to required fixes
+
+|**Notes**
+a|
+* Keep **Super Resolution Output Scale** to 100% as lowering it will break upscaling and introduce artifacts
+** Only change the upscaler preset
+
+|**Reported By**
+|TheRazerMD, onehoon
+|=== 

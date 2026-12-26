@@ -1,0 +1,41 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|0.9
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W11 24H2
+
+|**GPU**
+|RX 9070 XT
+
+|**Upscaler Inputs**
+|DLSS, FSR3.1, XeSS
+
+|**FG Inputs**
+|DLSSG via Streamline, FSR 3.1 FG
+
+|**Known Issues**
+a|
+* Brightness must be set to 0 in-game to properly detect UI.
+
+|**Notes**
+a|
+* DLSS-FG is unlocked without spoofing.
+** DLSS remains locked, but FSR3.1/XeSS inputs work, so use them instead.
+
+---
+*Useful Nixxes games launch commands:*
+
+* `-unlockreflexoptions` +
+Unlocks Reflex (recommended for AMD/Intel).
+* `-disallowdlssgoffinmenu` +
+Unlocks DLSS-FG.
+** *Unnecessary for this game since DLSS-FG is already unlocked.*
+
+|**Reported By**
+|TheRazerMD, reimner
+|=== 

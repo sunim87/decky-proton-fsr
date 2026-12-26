@@ -9,10 +9,12 @@ const w = window as any;
 w.flushSync = flushSync;
 let view: React.ReactNode, modal: React.ReactNode;
 const root = createRoot(document.getElementById("root")!);
+let hidden = false;
+w.hidePanel = (value: boolean) => { hidden = value; flushSync(render); };
 function render() {
   root.render(
     <>
-      {view}
+      {!hidden && view}
       {modal && <div className="shade">{modal}</div>}
     </>,
   );
@@ -41,14 +43,19 @@ const ui = {
     <button data-reorder onFocus={onGamepadFocus} onBlur={onGamepadBlur} onClick={onActivate}>{children}</button>,
   DropdownItem: ({label,selectedOption,rgOptions,onChange}:any)=><label>{label}<select value={selectedOption} onChange={e=>onChange(rgOptions[e.target.selectedIndex])}>{rgOptions.map((x:any,i:number)=><option key={i} value={x.data}>{x.label}</option>)}</select></label>,
   Router: w.overlayRouter={},
-  DialogButton: ({ className, disabled, onClick, children }: any) => (
-    <button className={className} disabled={disabled} onClick={onClick}>
+  Navigation: {Navigate:(route:string)=>{w.visited=route},CloseSideMenus:()=>{}},
+  DialogButton: ({ className, disabled, onClick, children, style, "aria-label":label }: any) => (
+    <button aria-label={label} className={className} disabled={disabled} onClick={onClick} style={style}>
       {children}
     </button>
   ),
-  GamepadButton:{BUMPER_LEFT:5,BUMPER_RIGHT:6},
-  Focusable: ({ children, className, onButtonDown }: any) => <div className={className}
-    onKeyDown={e=>onButtonDown?.({detail:{button:e.key==="q"?5:e.key==="e"?6:0},preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation()})}>{children}</div>,
+  GamepadButton:{BUMPER_LEFT:5,BUMPER_RIGHT:6,DIR_DOWN:10},
+  Tabs: ({tabs,activeTab}:any)=><>
+    <button role="tab" aria-selected="true" aria-controls="test-content">{activeTab}</button>
+    <div id="test-content">{tabs.find((t:any)=>t.id===activeTab)?.content}</div>
+  </>,
+  Focusable: React.forwardRef<HTMLDivElement,any>(({ children, className, onButtonDown, style },ref) => <div ref={ref} className={className} style={style}
+    onKeyDown={e=>onButtonDown?.({detail:{button:e.key==="q"?5:e.key==="e"?6:0},preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation()})}>{children}</div>),
   TextField: ({ value, placeholder, onChange }: any) => (
     <input value={value} onChange={onChange} placeholder={placeholder} />
   ),
@@ -93,6 +100,7 @@ function profileFor(appid: number, config: LSFGConfig | null) {
   return config.profile.some(({ active_in }) => active_in.includes(String(appid)));
 }
 const api = {
+  routerHook: {addRoute:(path:string, component:any)=>{w.optiRoute={path,component}},removeRoute:()=>{}},
   call: async (method:string, arg:any, body:any) => {
     if(w.dropRequests?.delete(method)) throw Error("simulated interrupted edit");
     if(method==="overlay_status"){
@@ -117,6 +125,11 @@ const api = {
     }
     if(method==="get_steamIndex")return 2;
     if(method==="get_steamChannel")return "main";
+    if(method==="overlay_game_profiles")return structuredClone(w.ovSettings?.perAppSetting||{});
+    if(method==="overlay_clear_game"){
+      delete w.ovSettings.perAppSetting[arg];
+      return true;
+    }
     if(method==="get_settings")return structuredClone(w.ovSettings||{});
     if(method==="set_settings"){
       if(!w.service)return false;
@@ -129,7 +142,28 @@ const api = {
   },
   _version: 2,
   toaster: { toast: () => {} },
-  callable: (method: string) => async (appid = 0) => {
+  callable: (method: string) => async (appid = 0, action?:string) => {
+    if (method === "eclipse_available") return !w.standaloneEclipse;
+    if (method === "eclipse_catalog") return {needs_refresh:false};
+    if (method === "eclipse_download") {
+      w.testTransfer={...w.testTransfer,jobs:[{appid:action,slug:appid,token:"other",phase:"download",message:"다른 게임 다운로드",percent:17,workers:6}]};
+      return {ok:true};
+    }
+    if (method === "eclipse_download_control") {
+      if(appid!==w.testTransfer?.token)return false;
+      w.testTransfer={...w.testTransfer,paused:action==="pause"};
+      return true;
+    }
+    if (method === "eclipse_status") return structuredClone(w.testTransfer) ?? {phase:"idle",message:"",percent:0,appid:null};
+    if (method === "eclipse_launch_task") return null;
+    if (method === "eclipse_games") return [
+      {appid:"3489700",name:"Stellar Blade™",build:"123",installed:false,mod_available:true,mod_slug:"stellar",mod_version:"1.0",can_install:true},
+      {appid:"1091500",name:"Cyberpunk 2077",build:"27201887",installed:true,mod_available:true,mod_slug:"cyberpunk-2077-2",can_install:true},
+    ];
+    if (method === "list_all_games") return [
+      ...(w.mockPending?[{name:"Backup Game",appid:"4567",path:"/games/Backup",pending_launch_dir:"/games/Backup/bin",installed:false}]:[]),
+      {managed:!!w.mockManaged,installed:!!w.mockManaged,installed_version:"0.9.0",filename:"dxgi.dll",name:"Stellar Blade™", appid:"3489700", path:"/games/Stellar Blade", source:"steam", library:"Internal Storage", size_on_disk:0},
+    ];
     if (method === "read_options") return w.diskOnly ?? null;
     const lsfgProfile = profileFor(appid, w.lsfgConfig);
     if (method === "install_dll" && w.failDownload) {
@@ -171,6 +205,11 @@ w.SteamClient = {
   },
 };
 w.SP_REACT = React;
+w.showManager = () => {
+  const manager=createRoot(document.getElementById("manager")!);
+  manager.render(React.createElement(w.optiRoute.component));
+  w.closeManager=()=>manager.unmount();
+};
 w.SP_JSX = JSXRuntime;
 w.DFL = ui;
 w.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = { connect: () => api };

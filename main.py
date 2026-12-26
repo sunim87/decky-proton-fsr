@@ -1216,9 +1216,26 @@ def _valid_hud(body):
     return True
 
 
-class Plugin:
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from opti import Plugin as OptiPlugin
+    from eclipse_mod.bridge import Plugin as EclipsePlugin
+finally:
+    sys.path.pop(0)
+
+
+class Plugin(OptiPlugin, EclipsePlugin):
     async def _main(self):
+        self._mods_lock = asyncio.Lock()
         self.hud = Overlay()
+        runtime = getattr(decky, "DECKY_PLUGIN_RUNTIME_DIR", None)
+        if runtime and ((Path(runtime) / "eclipse" / "active-download.json").is_file()
+                        or any((Path(runtime) / "eclipse").glob("job-*.json"))):
+            try:
+                if await self.eclipse_available():
+                    self._resume_task = asyncio.create_task(asyncio.to_thread(self.eclipse_manager.downloads.resume))
+            except (OSError, RuntimeError) as exc:
+                decky.logger.warning("Eclipse resume unavailable: %s", exc)
 
     async def _unload(self):
         h = self.hud
@@ -1327,6 +1344,47 @@ class Plugin:
 
     async def get_settings(self):
         return self.hud.values
+
+    async def overlay_game_profiles(self):
+        hud = self.hud
+        if hud.read_failed:
+            raise ValueError("오버레이 설정을 읽을 수 없습니다.")
+        # The editor may preview a legacy config before the user imports it.
+        # Management must only show settings owned by this plugin.
+        if not hud.own_file:
+            return {}
+        profiles = hud.values.get("perAppSetting", {})
+        entries = enumerate(profiles) if isinstance(profiles, list) else profiles.items()
+        return {str(key): {"index": item.get("index"), "overwrite": item.get("overwrite") is True}
+                for key, item in entries if isinstance(item, dict)}
+
+    async def overlay_clear_game(self, appid, level):
+        hud = self.hud
+        if (not hud.own_file or hud.read_failed or hud.closed or hud.running or hud.transition.locked() or not isinstance(appid, str)
+                or not re.fullmatch(r"[1-9][0-9]{0,9}", appid) or int(appid) > 0xffffffff):
+            return False
+        profiles = hud.values.get("perAppSetting")
+        if not isinstance(profiles, (dict,list)):
+            return False
+        keys = {appid}
+        if int(appid) >= 0x80000000:
+            keys.add(str(int(appid) - 0x100000000))
+        if isinstance(profiles,list):
+            matches = [profiles[int(appid)]] if int(appid) < len(profiles) else []
+        else:
+            matches = [profiles[key] for key in keys if key in profiles]
+        if len(matches) != 1:
+            return False
+        entry = matches[0]
+        if (not isinstance(entry, dict) or entry.get("overwrite") is not True
+                or type(level) is not int or not 0 <= level <= 4 or type(entry.get("index")) is not int or entry.get("index") != level):
+            return False
+        if isinstance(profiles,list):
+            updated = profiles.copy()
+            updated[int(appid)] = None
+        else:
+            updated = {key:value for key,value in profiles.items() if key not in keys}
+        return hud.persist(hud.enabled, {**hud.values, "perAppSetting": updated})
 
     async def set_settings(self, settings):
         if not isinstance(settings, dict) or not self.hud.running:

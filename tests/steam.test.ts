@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
+  optionGame,sendOptions,liveOptions,account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
   copy, prefs, savePrefs, forget, verifySource, canSet,
 } from "../src/steam";
 import { defaults, parts, type Status } from "../src/commands";
@@ -667,4 +667,21 @@ test("fallback clipboard completion does not steal focus from a newly selected c
   });
   await copy("text");
   assert.equal(stolen, false);
+});
+test("mod options reject non-decimal Steam app ids before choosing a setter",()=>{
+ for (const item of ["1e2","0x10"," 9","23.0","0012","+4","-0","4294967296"])assert.throws(()=>optionGame(item));
+ assert.equal(optionGame("-123").id,4294967173);
+});
+test("mod writes use Steam's shortcut designation even with a low numeric ID",async()=>{
+ const id=1234;
+ glob.appStore={GetAppOverviewByAppID:(app:number)=>({appid:app,BIsShortcut:()=>true})};
+ glob.SteamClient.Apps.SetShortcutLaunchOptions=(actual:number,next:string)=>{assert.equal(actual,id);value=next};
+ assert.equal(await liveOptions(String(id)),"");
+ await sendOptions(String(id),"%command% -dx12");
+ assert.equal(await liveOptions(String(id)),"%command% -dx12");
+});
+test("a missing account cannot leave an anonymous undo that disappears after reload",async()=>{
+ glob.g_AccountID=0;
+ await assert.rejects(commit(game,"","-dx12",false,0,null),/계정/);
+ assert.equal(called,0);
 });

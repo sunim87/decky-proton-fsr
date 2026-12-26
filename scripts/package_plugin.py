@@ -34,12 +34,16 @@ def digest(file):
 def zip_member(zipfile, name, data):
     member = ZipInfo(f"{FOLDER}/{name}", date_time=(2026, 12, 16, 0, 0, 0))
     member.create_system = 3
-    member.external_attr = 0o100644 << 16
+    member.external_attr = (0o100755 if name == "eclipse_mod/bin/7zzs" else 0o100644) << 16
     zipfile.writestr(member, data, compress_type=ZIP_DEFLATED, compresslevel=6)
 
 
 async def exercise(folder, home, *, live=False):
-    decky = SimpleNamespace(DECKY_PLUGIN_DIR=str(folder), DECKY_USER_HOME=str(home))
+    import logging
+    decky = SimpleNamespace(DECKY_PLUGIN_DIR=str(folder), DECKY_USER_HOME=str(home),
+                            DECKY_PLUGIN_SETTINGS_DIR=str(home / "settings"),
+                            DECKY_PLUGIN_RUNTIME_DIR=str(home / "runtime"),
+                            logger=logging.getLogger("opti-test"))
     spec = importlib.util.spec_from_file_location("decky_proton_fsr_package", folder / "main.py")
     backend = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, decky=decky):
@@ -55,6 +59,89 @@ async def exercise(folder, home, *, live=False):
         plugin = backend.Plugin()
         await plugin._main()
         check((await plugin.get_status())["state"] == "missing", "Unexpected initial DLL")
+        check(await plugin.eclipse_available(), "Unexpected standalone Eclipse")
+        check((await plugin.eclipse_status())["phase"] == "idle", "Eclipse did not initialize")
+        check(isinstance(await plugin.eclipse_games(), list), "Eclipse game scan failed")
+        check(any(item["supported"] for item in (await plugin.eclipse_catalog())["items"]), "Missing Eclipse catalog")
+        check(await plugin.eclipse_launch_task() is None, "Unexpected Eclipse launch task")
+        check((folder / "eclipse_mod/bin/7zzs").is_file(), "Missing Eclipse extractor")
+        with patch("opti.OptiScalerService.prime_wiki"):
+            info = await plugin.opti_get_status()
+            check(info["plugin_version"] == "0.0.27", "Wrong OptiScaler version")
+            check(isinstance(await plugin.list_all_games(), list), "OptiScaler library")
+            check(plugin.service.plugin_dir == folder / "opti", "Wrong OptiScaler path")
+            check(plugin.service._mutation_lock is plugin._mods_lock, "Mod writes are not serialized")
+            game_root = home / "test-mod-record"
+            game_root.mkdir()
+            launch_record = game_root / "decky_optiscaler_previous_launch_options.txt"
+            launch_record.write_text("")
+            row = {"name":"Test", "path":str(game_root)}
+            plugin.service._annotate_install(row)
+            check(row.get("pending_launch_dir") == str(game_root), "Missing empty Opti launch backup")
+            launch_record.unlink()
+            plugin.service._annotate_install(row)
+            check(not row.get("pending_launch_dir"), "Removed backup still listed")
+            journal = plugin.eclipse_manager.journal("12345")
+            journal.parent.mkdir(parents=True, exist_ok=True)
+            journal.write_text(json.dumps({"root":str(home),"entries":[{"path":"bin/DXGI.dll"}]}))
+            try:
+                plugin.service._check_eclipse_files(home/"bin", "dxgi.dll", False, False)
+            except ValueError as exc:
+                check("이클립스" in str(exc), "Unexpected mod conflict")
+            else:
+                raise AssertionError("OptiScaler would overwrite Eclipse")
+            plugin.service._check_eclipse_files(home/"bin", "version.dll", False, False)
+            payload_probe = home / "payload-probe"
+            payload_probe.mkdir()
+            extra = "amd_fidelityfx_upscaler_dx12.dll"
+            (payload_probe / extra).write_bytes(b"test")
+            journal.write_text(json.dumps({"root":str(home),"entries":[{"path":"bin/"+extra}]}))
+            try:
+                plugin.service._check_eclipse_files(home/"bin", "version.dll", False, False, payload_probe)
+            except ValueError as exc:
+                check(extra in str(exc), "Wrong companion conflict")
+            else:
+                raise AssertionError("OptiScaler would overwrite an Eclipse companion")
+            def expect_sdk_conflict(restore):
+                try:
+                    plugin.service._check_eclipse_sdk(home/"bin", restore)
+                except ValueError as exc:
+                    check("이클립스" in str(exc), "Wrong SDK conflict")
+                else:
+                    raise AssertionError("SDK switch would overwrite an Eclipse file")
+            expect_sdk_conflict(False)
+            expect_sdk_conflict(True)
+            private = "DeckyOptiFFX24/"
+            (home/"bin").mkdir(exist_ok=True)
+            sdk_record = home/"bin"/".decky-optiscaler.json"
+            sdk_record.write_text(json.dumps({"plugin":"decky-optiscaler","files":[private+extra]}))
+            plugin.service._check_eclipse_sdk(home/"bin", True)
+            journal.write_text(json.dumps({"root":str(home),"entries":[{"path":"bin/"+private+"amd_fidelityfx_dx12.dll"}]}))
+            plugin.service._check_eclipse_sdk(home/"bin", False)
+            expect_sdk_conflict(True)
+            sdk_record.unlink()
+            journal.unlink()
+            plugin.service.payload.verify_archive()
+            check(plugin.service.optipatcher_path(), "Invalid OptiPatcher")
+            catalog = await plugin.service.compatibility_catalog()
+            check(catalog["ok"], "Bundled compatibility catalog unavailable")
+            entries = {row["name"]: row for row in catalog["entries"]}
+            check(len(entries) == len(catalog["entries"]), "Duplicate OptiScaler game")
+            check(entries["1000xRESIST"]["status"] == "bridge", "Missing Unity Bridge indicator")
+            check(entries["Cities: Skylines II"]["status"] == "working", "Native plan hidden")
+            for title in ("1000xRESIST", "Cities: Skylines II", "Judgment", "Yakuza Kiwami 2", "FINAL FANTASY XVI"):
+                detail = await plugin.service.compatibility_detail(title, catalog["revision"])
+                check(detail["ok"], "Offline wiki lookup failed for " + title)
+                plan = detail["plan"]
+                if title == "1000xRESIST":
+                    check(not plan["available"] and not plan["launch_options"] and "DLAA" in plan["blocked_reason"],
+                          "Unity Bridge treated as native")
+                elif title == "Cities: Skylines II":
+                    check(plan["available"] and "-force-d3d12" in plan["launch_options"], "Native flags lost")
+                elif title == "Judgment":
+                    check(not plan["optipatcher"] and "OptiPatcher" in str(plan["warnings"]), "Optional patch forced")
+                else:
+                    check(plan["optipatcher"], "Missing new patcher support")
         installed = await plugin.install_dll(2358720)
         check(installed["state"] == "installed", installed["message"])
         target = Path(installed["path"])
@@ -90,6 +177,12 @@ def build(*, live=False):
         "licenses/decky-LGPL-2.1.txt": (PROJECT / "node_modules/@decky/api/LICENSE").read_bytes(),
     }
     files["OVERLAY.md"] = (PROJECT / "OVERLAY.md").read_bytes()
+    for path in sorted((PROJECT / "eclipse_mod").rglob("*")):
+        if path.is_file() and not {"tests","__pycache__"}.intersection(path.parts) and path.suffix != ".pyc":
+            files[path.relative_to(PROJECT).as_posix()] = path.read_bytes()
+    for path in sorted((PROJECT / "opti").rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+            files[path.relative_to(PROJECT).as_posix()] = path.read_bytes()
     for dep in ("color", "color-string", "color-name", "color-convert", "merge-anything", "is-what", "react-icons"):
         files[f"licenses/{dep}.txt"] = (PROJECT / "node_modules" / dep / "LICENSE").read_bytes()
     with TemporaryDirectory(dir=DIST) as work:

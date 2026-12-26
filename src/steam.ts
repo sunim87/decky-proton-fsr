@@ -2,7 +2,12 @@ import { callable } from "@decky/api";
 import { Router } from "@decky/ui";
 import { settings, type Status, type Settings } from "./commands";
 
-export const statusFor = callable<[number], Status>("get_status");
+const requestStatus = callable<[number], Status>("get_status");
+export async function statusFor(id:number){
+  const result=await response(requestStatus(id),12000);
+  if(!result)throw Error("상태 조회가 지연되고 있습니다. 잠시 후 새로고침하세요.");
+  return result;
+}
 export const install = callable<[number], Status>("install_dll");
 export const remove = callable<[number], Status>("remove_dll");
 const readFile = callable<[number, number], string | null>("read_options");
@@ -251,6 +256,28 @@ async function readOptions(g: Game, owner: number): Promise<Snapshot | null> {
     } catch {}
   return null;
 }
+export function optionGame(appid: string): Game {
+  const id = appId(appid);
+  if (!id || !/^-?[1-9]\d*$/.test(appid)) throw Error("Steam 게임 ID를 확인하세요.");
+  let shortcut = id >= 0x80000000;
+  try {
+    const overview = steam.appStore?.GetAppOverviewByAppID?.(id);
+    if (overview && appId(overview.appid) === id)
+      shortcut ||= overview.app_type === 1073741824 || !!overview.BIsShortcut?.();
+  } catch { /* The overview store may be reconnecting. */ }
+  return {id, shortcut, name:appid, last:0};
+}
+export async function liveOptions(appid:string){
+  const snap=await read(optionGame(appid));
+  return snap&&!snap.disk&&!snap.launcher?snap.value:null;
+}
+export async function sendOptions(appid:string,value:string){
+  const g=optionGame(appid),set=writer(g);
+  if(!set)throw Error("Steam 시작 옵션 저장 API를 사용할 수 없습니다.");
+  // A missing acknowledgement is inconclusive. Both callers verify the
+  // live Steam field before recording success, without repeating the write.
+  return await response(set(g.id,value),1800);
+}
 function writer(g: Game) {
   try {
     const a = steam.SteamClient?.Apps;
@@ -334,6 +361,25 @@ export function backup(g: Game): Backup | null {
   const b = load<Backup>(key(g) + ":undo");
   return b && typeof b.before === "string" && typeof b.after === "string" ? b : null;
 }
+export function replaceComboBackup(g:Game, prior:Backup|null,before:string,after:string,retain=false){
+  if(JSON.stringify(backup(g))!==JSON.stringify(prior))throw Error("조합 백업이 변경되었습니다.");
+  if(!prior)return;
+  if(before===after&&!retain)localStorage.removeItem(key(g)+":undo");
+  else localStorage.setItem(key(g)+":undo",JSON.stringify({name:prior.name,before,after,pending:false}));
+}
+export function backedGames():Game[] {
+  const result:Game[] = [], prefix=ns();
+  for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);
+    if(!k?.startsWith(prefix)) continue;
+    const match=/^(app|shortcut):(\d+):undo$/.exec(k.slice(prefix.length));
+    if(!match) continue;
+    const game={id:Number(match[2]),shortcut:match[1]==="shortcut",name:match[2],last:0};
+    const b=backup(game);
+    if(b) result.push({...game,name:typeof b.name==="string"?b.name:game.name});
+  }
+  return result;
+}
 export function linked(path: string): string[] {
   const games: string[] = [];
   if (!path) return games;
@@ -351,8 +397,9 @@ export function linked(path: string): string[] {
 const active = new Set<string>();
 export async function commit(
   g: Game, expected: string, next: string, restore = false,
-  expectedAccount = account(), expectedBackup = backup(g),
+  expectedAccount = account(), expectedBackup = backup(g), beforeWrite?:()=> (()=>void),
 ): Promise<void> {
+  if (!expectedAccount) throw Error("Steam 계정을 확인한 뒤 다시 시도하세요.");
   if (account() !== expectedAccount) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
   if (!Number.isSafeInteger(g.id) || g.id <= 0 || g.id > 0xffffffff) throw Error("게임 ID를 확인하세요.");
   const k = key(g) + ":undo";
@@ -378,6 +425,7 @@ export async function commit(
       previousAfter: prior && expected !== prior.before ? expected : undefined,
     });
     if (!submitted) throw Error("복원할 백업을 다시 확인하세요.");
+    const rejected=beforeWrite?.();
     if (!restore) {
       localStorage.setItem(k, submitted);
       if (localStorage.getItem(k) !== submitted)
@@ -389,6 +437,7 @@ export async function commit(
     // without sending a second write or discarding the pending backup.
     const result = await response(setter(g.id, next), 1800);
     if (result === false) {
+      rejected?.();
       if (!restore && localStorage.getItem(k) === submitted) {
         if (prior) localStorage.setItem(k, JSON.stringify(prior));
         else localStorage.removeItem(k);
