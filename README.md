@@ -1,8 +1,10 @@
 # Decky Proton FSR
 
-Steam Deck 게임 모드에서 **FSR 4.1.2와 프레임 생성, OptiScaler, 이클립스 모드, 성능 오버레이**를 게임별로 설정하는 한국어 Decky 플러그인입니다. 여러 기능을 함께 쓸 때는 Steam 시작 옵션을 병합하고, 관리 화면에서 적용 내역을 확인하거나 필요한 항목만 복구할 수 있습니다.
+Steam Deck에서 게임마다 다른 그래픽 설정과 최적화 모드를 쓰고 싶을 때, 게임 모드의 빠른 설정 메뉴에서 네 가지 기능을 한곳에 모아 관리할 수 있는 한국어 Decky 플러그인입니다.
 
-**[v0.1.2 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.2/Decky-Proton-FSR-v0.1.2.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.2/Decky-Proton-FSR-v0.1.2.zip.sha256) · [전체 변경 내역](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.2)
+한 게임에 OptiScaler와 이클립스 모드를 함께 적용할 때는 Steam 시작 옵션을 병합합니다. 관리 화면에서 적용 내역을 확인하고 필요한 항목만 복구할 수 있습니다.
+
+**[v0.1.3 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.3/Decky-Proton-FSR-v0.1.3.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.3/Decky-Proton-FSR-v0.1.3.zip.sha256) · [전체 변경 내역](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.3)
 
 | 원하는 작업 | 시작 위치 |
 | --- | --- |
@@ -14,11 +16,11 @@ Steam Deck 게임 모드에서 **FSR 4.1.2와 프레임 생성, OptiScaler, 이�
 
 ## 설치와 업데이트
 
-1. [Decky Loader](https://decky.xyz/)가 설치된 기기에 위의 **Decky-Proton-FSR-v0.1.2.zip**을 저장하세요. ZIP은 압축을 풀지 않습니다. GitHub의 **Source code**는 개발용입니다.
+1. [Decky Loader](https://decky.xyz/)가 설치된 기기에 위의 **Decky-Proton-FSR-v0.1.3.zip**을 저장하세요. ZIP은 압축을 풀지 않습니다. GitHub의 **Source code**는 개발용입니다.
 2. Decky 설정에서 **일반 → 개발자 모드**를 켜고 **개발자 → Install Plugin from ZIP File**에서 ZIP을 선택하세요.
 3. 빠른 접근 메뉴에서 **Decky Proton FSR**을 엽니다. 상단에는 네 개의 탭이 있고, 제목 오른쪽 **톱니바퀴**를 누르면 관리 화면이 열립니다.
 
-> **v0.1.2 업데이트 안내** — 같은 버전 번호로 수정 ZIP을 다시 배포했습니다. 진행 중인 모드 다운로드를 완료하거나 일시정지한 뒤 새 ZIP을 설치하세요. 기존 게임별 설정과 복구 백업은 지우지 마세요.
+> **v0.1.3 업데이트 안내** — 이클립스 이어받기, 캐시 공간 계산, 중복 다운로드 방지와 Steam 계정 변경 시 시작 옵션 보호를 개선했습니다. 진행 중인 다운로드를 완료하거나 일시정지한 뒤 설치하세요. 기존 설정과 복구 백업은 유지하세요.
 
 <!-- screenshots:start -->
 ## 화면 미리보기

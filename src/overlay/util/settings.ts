@@ -887,9 +887,10 @@ export class Settings {
     const running=RunningApps.currentId();
     if(running===undefined || id==="0" || !entry?.overwrite || entry.index!==index || running===id) return false;
     delete profiles[id];
-    if(await this.saveSettingsToStorage()) return true;
-    // A late failure belongs to the old editor, never to a new session or replacement profile.
+    const saved=await this.saveSettingsToStorage();
+    // Both success and failure belong to the editor and profile that started this write.
     if(!this.editing || profiles!==this._instance.perAppSetting || Object.prototype.hasOwnProperty.call(profiles,id)) return false;
+    if(saved) return true;
     profiles[id]=entry;
     await this.saveSettingsToStorage();
     return false;

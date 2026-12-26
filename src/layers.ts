@@ -86,13 +86,22 @@ function stage(s: Snapshot, next: Layers, combo = false, task?: string) {
     throw Error(mismatch);
   const record: Intent = { raw: s.raw, undo: s.undo, next, combo, task };
   const value = JSON.stringify(record),
-    key = s.key + ":saving";
-  localStorage.setItem(key, value);
-  if (localStorage.getItem(key) !== value) throw Error("시작 옵션 복구 기록을 저장할 수 없습니다.");
-  // An explicit rejection is final. Keep the intent on disconnect or timeout.
-  return () => {
-    if (localStorage.getItem(key) === value) localStorage.removeItem(key);
+    key = s.key + ":saving",
+    previous = localStorage.getItem(key);
+  // A rejected retry says nothing about a previous write whose reply was lost.
+  const rollback = () => {
+    if (localStorage.getItem(key) !== value) return;
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
   };
+  try {
+    localStorage.setItem(key, value);
+    if (localStorage.getItem(key) !== value) throw Error("시작 옵션 복구 기록을 저장할 수 없습니다.");
+  } catch (err) {
+    rollback();
+    throw err;
+  }
+  return rollback;
 }
 function completeIntent(key: string, task?: string) {
   if (task) localStorage.setItem(key + ":done", task);
