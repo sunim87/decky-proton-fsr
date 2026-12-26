@@ -92,3 +92,10 @@ test("Zenless real bash preserves Proton argv and launch environment",{skip:!exi
     assert.deepEqual(args,["d3d12=n,b","proton","run","/steam library/games/ZenlessZoneZero Game/ZenlessZoneZero.exe","two words","-use-d3d12"]);
   }
 });
+
+test("MAKO-only Opti install does not require an LSFG config, unreadable profiles remain blocked",()=>{
+  const only={...status,lsfg:false,lsfgLayer:false,lsfgProfile:null,lsfgDll:null,lsfgAbsent:true};
+  const choice={...defaults,renderer:"mako" as const};
+  assert.match(framePlan("",wanted,choice,only).text,/mako-run/);
+  assert.throws(()=>framePlan("",wanted,choice,{...only,lsfgAbsent:false}),/자동 적용/);
+});

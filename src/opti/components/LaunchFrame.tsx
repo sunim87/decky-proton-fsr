@@ -62,7 +62,7 @@ export function LaunchFrame({frame,busy}: {frame:ReturnType<typeof useLaunchFram
         <FrameControls s={choice} status={status} opti update={v=>{if(!busy) update(v)}}/>
       </div>}
       {status && status.lsfgProfile !== true && <div className="hint">
-        {status.lsfgProfile == null ? "LSFG-VK 자동 적용 상태 확인 필요" :
+        {status.lsfgProfile == null && !status.lsfgAbsent ? "LSFG-VK 자동 적용 상태 확인 필요" :
           [!status.mako && "MAKO 미설치", (!status.lsfg || !status.lsfgLayer || status.lsfgDll !== true) && "LSFG-VK 설치 확인 필요"].filter(Boolean).join(" · ")}
       </div>}
       <div className="h"><span className="grow">시작 옵션 미리보기</span>

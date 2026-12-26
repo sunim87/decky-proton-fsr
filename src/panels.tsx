@@ -124,7 +124,7 @@ export function FrameControls({s, status, update, opti = false}: {
           {(["keep", "mako", "lsfg"] as Renderer[]).map((k, i) => (
             <Btn
               key={k}
-              disabled={k !== "keep" && (managed || (opti && (status.lsfgProfile == null ||
+              disabled={k !== "keep" && (managed || (opti && ((status.lsfgProfile == null && !(k==="mako" && status.lsfgAbsent)) ||
                 (k === "mako" ? !status.mako : !status.lsfg || !status.lsfgLayer || status.lsfgDll !== true))))}
               cls={k === s.renderer ? "active" : "flat"}
               onClick={() => update({ renderer: k })}

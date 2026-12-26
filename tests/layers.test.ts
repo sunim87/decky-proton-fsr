@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  reconcile,
+  reconcile, discardCombo, keepOptiChecked,
   optiRemoval,
   comboPlan,
   commitCombo,
@@ -413,4 +413,38 @@ test("Eclipse install preflight cannot race a write from another tab",async()=>{
   });
   assert.ok(eclipseChange(id,t.read(),spec,false,[t.read()]).value.includes("version=n,b"));
   assert.equal(localStorage.length,0);
+});
+
+test("forgetting a combo cannot discard Opti history on missing or edited Steam values",async()=>{
+  const t=setup();
+  await t.change("C");await t.change("O");
+  const b=backup(g),current=t.read(),before=withoutOpti(id,current);
+  assert.equal(discardCombo(g,b,undefined),false);
+  assert.equal(discardCombo(g,b,current+" -edited"),false);
+  assert.deepEqual(backup(g),b);
+  assert.equal(withoutOpti(id,current),before);
+  assert.equal(discardCombo(g,b,current),true);
+  assert.equal(backup(g),null);
+  assert.equal(withoutOpti(id,current),before);
+});
+test("storage full during adoption preserves both undo and layer records",async()=>{
+  const t=setup();await t.change("C");await t.change("O");
+  const b=backup(g),before=withoutOpti(id,t.read());
+  w.localStorage.setItem=()=>{throw Error("full")};
+  assert.equal(discardCombo(g,b,t.read()),false);
+  assert.deepEqual(backup(g),b);
+  assert.equal(withoutOpti(id,t.read()),before);
+});
+test("Opti keep after file removal checks live options and owner before consuming history",async()=>{
+  const t=setup();await t.change("O");const current=t.read();
+  await assert.rejects(keepOptiChecked(id,current,16),/계정/);
+  t.edit();
+  await assert.rejects(keepOptiChecked(id,current,15),/옵션/);
+  assert.equal(withoutOpti(id,current),original);
+});
+test("Eclipse cannot add a contradictory renderer to an Opti DX12 launch",()=>{
+  for(const args of ["-dx11","-vulkan","-force-d3d11","-use-d3d11"])
+    assert.throws(()=>renderLayers({base:"%command% -use-d3d12", eclipse:{args}}),/충돌/);
+  assert.equal(renderLayers({base:"%command% -use-d3d12",eclipse:{args:"-dx12"}}),"%command% -use-d3d12 -dx12");
+  assert.equal(renderLayers({base:"%command% -title -dx11",eclipse:{args:"-dx12"}}),"%command% -title -dx11 -dx12");
 });

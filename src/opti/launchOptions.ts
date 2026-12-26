@@ -287,6 +287,9 @@ export function mergeRecipeArgs(command:string, request:string){
     if(!/^(?:\+[\w.]+|-[\w.-]+(?:=[\w.+-]+)?)$/.test(flag))throw manual();
     const operand=pair?tokens[++i]:undefined;
     if(pair && (!operand || !/^-?[\w.]+$/.test(operand)))throw manual();
+    const api = (arg:string) => arg.toLowerCase().endsWith("vulkan") ? "vulkan" : arg.slice(-2);
+    if (renderer.test(flag) && existing.some(arg=>renderer.test(arg) && api(arg)!==api(flag)))
+      throw Error("그래픽 API 설정이 이클립스와 충돌합니다. Steam 시작 옵션을 확인하세요.");
     const name=flag.split("=")[0].toLowerCase();
     let found=false;
     for(let j=0;j<existing.length;j++){

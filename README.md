@@ -6,6 +6,10 @@
 
 ## v0.1.2의 주요 변경 사항
 
+[v0.1.1 이후 전체 변경 내역](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.2)
+
+기존 v0.1.2에서 이클립스 다운로드를 진행 중이면 완료하거나 일시정지한 뒤 교체하세요. 게임별 복구 백업은 유지하세요.
+
 - **조합**에서 FSR과 프레임 생성 옵션을 설정합니다. 옵티와 이클립스를 함께 사용하면 기존 시작 옵션과 병합하고, 복구할 때 다른 탭의 설정을 유지합니다.
 - **옵티**에서 OptiScaler를 설치하고 게임별 위키 권장 설정을 적용합니다. Steam판 젠레스 존 제로는 게임 본체 설치 후 시작 옵션 설정을 켜면 런처를 건너뛰고 DX12로 실행됩니다. 게임 그래픽 설정에서 FSR을 켜고 플레이 화면에서 Insert를 눌러 활성 모델을 확인하세요. 업데이트가 필요하면 런처를 이용하세요. 온라인 게임에서는 모드 사용에 따른 제재 위험을 확인하세요.
 - **이클립스**에서 여러 게임의 모드를 동시에 다운로드하고 설치·복구합니다. 새로고침하면 [이 저장소의 설치 규칙](eclipse_mod/recipes.json)과 [배포처의 모드 목록](https://steamdeckbase.org/optimization)을 읽습니다. 모드 파일은 배포처에서 내려받습니다.
@@ -141,7 +145,7 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 
 - **MAKO**는 [MAKO Decky](https://github.com/eugeniosegala/MAKO/releases/tag/plugin-v5.5.0)의 렌더러를 설치한 뒤 사용합니다. `/home/deck/.local/bin/mako-run %command%`을 사용하며 배율과 품질은 [MAKO 프로필](https://github.com/eugeniosegala/MAKO/blob/plugin-v5.5.0/plugin/docs/CONFIGURATION.md)에서 설정합니다.
 - **LSFG**는 [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk/releases/tag/v0.15.0)에서 게임 프로필을 관리합니다. 해당 게임이 자동 적용 대상으로 등록되어 있으면 `~/.lsfg %command%`을 따로 추가할 필요가 없습니다. LSFG-VK와 필요한 Lossless Scaling 구성 요소를 먼저 설치하세요.
-- **LSFG 설치 확인**은 실행 래퍼, Vulkan 레이어와 연결된 라이브러리, 설정 파일에서 지정한 DLL, 게임 프로필을 구분합니다. Decky LSFG 모드에서 래퍼·기본 레이어를 찾지 못하거나 지정한 DLL을 읽을 수 없거나 자동 적용 중이면 게임에 직접 적용하지 않습니다. 경로 또는 프로필을 확인할 수 없는 경우 별도 경고가 표시됩니다. 파일 확인만으로 실행 중 프레임 생성 여부까지 판단할 수는 없습니다.
+- **LSFG 설치 확인**은 실행 래퍼, Vulkan 레이어와 연결된 라이브러리, 설정 파일에서 지정한 DLL, 게임 프로필을 구분합니다. Decky LSFG 모드에서 래퍼·기본 레이어를 찾지 못하거나 지정한 DLL을 읽을 수 없거나 자동 적용 중이면 게임에 직접 적용하지 않습니다. DLL 경로나 자동 적용 상태를 확인할 수 없으면 LSFG-VK 래퍼 적용을 중단합니다. LSFG-VK가 없는 기기에서도 옵티에서 MAKO를 선택할 수 있습니다. 파일 확인만으로 실행 중 프레임 생성 여부까지 판단할 수는 없습니다.
 - **MAKO ↔ LSFG 교체** 시 이전 기기의 `/home/사용자`와 `/var/home/사용자` 아래에서 사용한 표준 실행 경로도 인식합니다. 따옴표와 공백이 포함된 경로를 지원합니다. `%command%` 뒤 게임 인수는 유지하고 래퍼 인수인지 구별하기 어려운 명령은 자동 변경하지 않습니다.
 - **LSFG-VK**를 선택하면 `~/.lsfg`만 추가합니다. 배율과 화질은 Decky LSFG-VK에서 설정하세요.
 - [MAKO가 외부 LSFG를 비활성화](https://github.com/eugeniosegala/MAKO/blob/main/engine/docs/WSI-ISOLATION.md)하므로 MAKO와 LSFG 중 하나만 선택합니다. 두 플러그인의 자동 설정과 이 플러그인에서 같은 게임의 시작 옵션을 동시에 바꾸지 마세요.

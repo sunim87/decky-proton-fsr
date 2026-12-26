@@ -4,7 +4,7 @@ import {mergeLaunchOptions} from "./launchOptions";
 export function framePlan(current: string, wanted: string, choice: Settings, status: Status) {
   const base = mergeLaunchOptions(current, wanted);
   const s = forProfile({...choice, fsr:false, mlfg:false}, status);
-  if (s.renderer !== "keep" && status.lsfgProfile == null)
+  if (s.renderer !== "keep" && status.lsfgProfile == null && !(s.renderer==="mako" && status.lsfgAbsent))
     throw Error("LSFG-VK 자동 적용 상태를 확인할 수 없습니다.");
   if (s.renderer === "mako" && (!status.mako || !status.makopath))
     throw Error("MAKO 렌더러를 먼저 설치하세요.");

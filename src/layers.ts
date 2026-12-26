@@ -1,5 +1,6 @@
 import {
   optionGame as gameFor,
+  liveOptions,
   account,
   backup,
   commit,
@@ -150,23 +151,28 @@ function persist(s: Snapshot, next: Layers, combo = false, task?: string) {
 }
 // Explicitly forgetting an old combo adopts Steam's value. On an external
 // edit we can no longer infer which parts still belong to each tab.
-export function discardCombo(g: Game, record: ReturnType<typeof backup>, current?: string) {
-  if (locks.has(g.id) || !record) return false;
-  const key = storage(g),
-    raw = localStorage.getItem(key);
-  const s: Layers | null = raw ? JSON.parse(raw) : null;
-  if (!forget(g, record)) return false;
-  localStorage.removeItem(key + ":saving");
-  if (s) {
-    if (current !== undefined && renderLayers(s) === current) {
-      if (s.skipFrame && s.opti) s.opti = { wanted: s.opti.wanted };
-      localStorage.setItem(
-        key,
-        JSON.stringify({ ...s, base: s.combo ?? s.base, combo: undefined, skipFrame: false }),
-      );
-    } else localStorage.removeItem(key);
-  }
-  return true;
+export function discardCombo(g: Game, record: ReturnType<typeof backup>, current?: string, adoptExternal=false) {
+  if (locks.has(g.id) || !record || current===undefined) return false;
+  const key=storage(g);
+  try {
+    if (localStorage.getItem(key+":saving")) return false;
+    const raw=localStorage.getItem(key);
+    if (!raw) return forget(g,record);
+    const s: Layers=JSON.parse(raw);
+    let next:string|null=null;
+    if (renderLayers(s)===current) {
+      if (s.skipFrame && s.opti) s.opti={wanted:s.opti.wanted};
+      next=JSON.stringify({...s,base:s.combo??s.base,combo:undefined,skipFrame:false});
+    } else if (renderLayers(s,false)===current) {
+      next=JSON.stringify({...s,combo:undefined,skipFrame:false});
+    } else if (!adoptExternal) return false;
+    // Write the replacement first. A quota error must not consume the undo record.
+    if (next===null) localStorage.removeItem(key);
+    else localStorage.setItem(key,next);
+    if (localStorage.getItem(key)===next && forget(g,record)) return true;
+    localStorage.setItem(key,raw);
+    return false;
+  } catch { return false; }
 }
 export function comboPlan(g: Game, current: string, base: string, choice: Settings, status: Status) {
   if (!localStorage.getItem(storage(g))) return combine(base, choice, status);
@@ -228,6 +234,13 @@ export function eclipseChange(
 export function acknowledgeEclipse(appid: string, task: string) {
   const key = storage(gameFor(appid)) + ":done";
   if (localStorage.getItem(key) === task) localStorage.removeItem(key);
+}
+export async function keepOptiChecked(appid:string, expected:string, owner:number) {
+  checkOptiAccount(appid,owner,true);
+  const live=await liveOptions(appid);
+  checkOptiAccount(appid,owner,true);
+  if (live !== expected) throw Error("작업 중 Steam 시작 옵션이 변경되어 복구 기록을 유지했습니다.");
+  keepOpti(appid,expected);
 }
 export function keepOpti(appid: string, current: string) {
   const s = snapshot(gameFor(appid), current);

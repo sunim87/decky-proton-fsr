@@ -57,7 +57,7 @@ import type {
 import { blockedPlanTitle, notifyPreservedFiles, Mono, Notice, Pill } from "./Common";
 import { watchMonitor } from "../hooks/monitorEvents";
 import {account} from "../../steam";
-import {saveOpti,withoutOpti,keepOpti,optiRemoval,checkOptiAccount} from "../../layers";
+import {saveOpti,withoutOpti,keepOptiChecked,optiRemoval,checkOptiAccount} from "../../layers";
 import { RemovePrompt } from "./RemovePrompt";
 
 /**
@@ -895,13 +895,17 @@ export function SetupChecklist({
       if (!stillCurrent(id)) return;
       // Keeping an unreadable field is not a decision to discard its backup.
       const deferred = (state.current === null || state.preserveOnly) && edit == null && state.recorded !== null;
-      const backup = deferred || (appid && edit != null && detail.install.managed) ? state.recorded : null;
+      const keepingLayer = !!appid && state.layered!==undefined && edit==null && state.current!==null;
+      const backup = deferred || (appid && (edit != null || keepingLayer) && detail.install.managed) ? state.recorded : null;
       const expected = {...preview, recorded: state.recorded};
       const result = await uninstall(detail.install.path, true, backup, expected);
       if (!result.ok) throw new Error(result.error || "게임 폴더를 확인하세요.");
       notifyPreservedFiles(detail.name, result.preserved_folder);
       if(appid && steamOwner!==account())throw Error("파일 제거 후 Steam 계정이 변경되어 시작 옵션 작업을 중단했습니다.");
-      if(appid && state.layered!==undefined && edit==null && state.current!==null)keepOpti(appid,state.current);
+      if(appid && keepingLayer && state.current!==null) {
+        await keepOptiChecked(appid,state.current,steamOwner);
+        if (!deferred && backup!==null) await cleanupLaunchRecord(detail.install.path,backup);
+      }
       let completed = edit == null;
       setSavedLaunch(null);
       if (appid && edit != null) {
@@ -996,7 +1000,7 @@ export function SetupChecklist({
               throw Error("현재 시작 옵션이 변경되었습니다. 다시 확인하세요.");
             checkOptiAccount(appid,steamOwner,true);
             if(!restore&&before!==null&&optiRemoval(appid,before).layered!==undefined)
-              keepOpti(appid,before);
+              await keepOptiChecked(appid,before,steamOwner);
             if (await cleanupLaunchRecord(recovery.target, recovery.value)) {
               toaster.toast({ title: restore ? "시작 옵션 복원 완료" : "시작 옵션 백업 삭제 완료", body: detail.name });
             }

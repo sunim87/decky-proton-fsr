@@ -20,6 +20,8 @@ test("Decky LSFG checks its wrapper, layer, configured DLL and per-game profile 
   const registered = { ...deck, lsfgProfile: true };
   assert.equal(lsfgIssue("lsfg", registered), undefined);
   assert.equal(lsfgIssue("lsfg", deck), undefined);
+  assert.equal(lsfgIssue("lsfg",{...deck,lsfgDll:null})?.block,true);
+  assert.equal(lsfgIssue("lsfg",{...deck,lsfgProfile:null})?.block,true);
   for (const [key, message] of [
     ["lsfg", /래퍼/],
     ["lsfgLayer", /레이어/],

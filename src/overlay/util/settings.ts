@@ -884,7 +884,8 @@ export class Settings {
   public static async clearGame(id:string, index:number) {
     if(!this.editing) return null;
     const profiles=this._instance.perAppSetting, entry=profiles[id];
-    if(id==="0" || !entry?.overwrite || entry.index!==index || RunningApps.currentId()===id) return false;
+    const running=RunningApps.currentId();
+    if(running===undefined || id==="0" || !entry?.overwrite || entry.index!==index || running===id) return false;
     delete profiles[id];
     if(await this.saveSettingsToStorage()) return true;
     // A late failure belongs to the old editor, never to a new session or replacement profile.

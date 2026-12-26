@@ -11,6 +11,7 @@ export type Status = {
   lsfgLayer: boolean;
   lsfgDll?: boolean | null;
   lsfgProfile: boolean | null;
+  lsfgAbsent?: boolean;
   protons: string[];
   protonVersions?: Record<string, string | null>;
 };
@@ -78,14 +79,14 @@ export function lsfgIssue(renderer: Renderer, status: Status) {
       block: profile,
       message: "LSFG-VK에 지정한 DLL을 읽을 수 없습니다. Lossless Scaling 설치 경로를 확인하세요.",
     };
-  if (profile && status.lsfgProfile == null)
+  if (profile && status.lsfgProfile == null && status.lsfgDll === true)
     return {
-      block: false,
+      block: true,
       message: "게임 프로필을 확인할 수 없습니다. Decky LSFG-VK에서 등록 여부를 확인하세요.",
     };
   if (status.lsfgDll !== true)
     return {
-      block: false,
+      block: profile,
       message: "LSFG-VK의 DLL 경로를 확인할 수 없습니다. Lossless Scaling 설정을 확인하세요.",
     };
 }

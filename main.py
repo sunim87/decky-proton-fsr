@@ -554,6 +554,16 @@ def _status(action, appid):
     result["protons"], result["protonVersions"] = _protons(home)
     result["lsfgDll"], result["lsfgProfile"] = _lsfg_config(
         home, evaluate=lambda config: (_lsfg_dll(config), _profile(config, appid))) or (None, None)
+    # A MAKO-only setup has no LSFG profile to query. A broken, unreadable
+    # or half-written LSFG configuration is still an unknown state.
+    result["lsfgAbsent"] = False
+    if not result["lsfg"] and not result["lsfgLayer"] and result["lsfgProfile"] is None:
+        try:
+            (home / ".config/lsfg-vk/conf.toml").lstat()
+        except FileNotFoundError:
+            result["lsfgAbsent"] = True
+        except OSError:
+            pass
     return result
 
 

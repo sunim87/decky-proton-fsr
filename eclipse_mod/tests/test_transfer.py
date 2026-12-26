@@ -40,6 +40,42 @@ class TransferTests(unittest.TestCase):
         return transfer.Transfer(self.manager,self.recipe,self.target,request or self.request,1024,
                                  lambda p:hashlib.sha256(p.read_bytes()).hexdigest())
 
+    def test_small_archive_resumes_at_last_received_byte(self):
+        calls = []
+        def request(headers):
+            calls.append(headers["Range"])
+            if len(calls) == 1:
+                response = Response(self.data[:17],0,250,250)
+                response.headers["Content-Length"] = "250"
+                return response
+            return self.request(headers)
+        with patch.object(transfer,"PART",512):
+            self.job(request).run()
+        self.assertEqual(calls, ["bytes=0-249","bytes=17-249"])
+        self.assertEqual(self.target.read_bytes(),self.data)
+
+    def test_small_resume_restarts_on_full_response_and_rejects_wrong_range(self):
+        with patch.object(transfer, "PART", 512):
+            job=self.job(lambda _:Response(self.data,0,250,250))
+            job.root.mkdir(parents=True)
+            job.part(0).write_bytes(self.data[:17])
+            with self.assertRaises(ValueError):
+                job.run()
+            self.assertFalse(self.target.exists())
+            self.job(lambda _:Response(self.data)).run()
+            self.assertEqual(self.target.read_bytes(),self.data)
+
+    def test_interrupted_assembly_keeps_parts_but_releases_staging_space(self):
+        job = self.job()
+        with patch.object(transfer.shutil, "copyfileobj", side_effect=OSError("no space")):
+            with self.assertRaises(OSError):
+                job.run()
+        self.assertFalse((job.root/"assembling.tmp").exists())
+        self.assertTrue(job.part(0).is_file())
+        self.calls.clear()
+        self.job().run()
+        self.assertEqual(self.calls, [])
+
     def test_restart_preserves_full_and_partial_ranges(self):
         old = self.job()
         old.root.mkdir(parents=True)

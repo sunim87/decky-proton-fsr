@@ -357,7 +357,7 @@ function Panel() {
     if ((confirmation === undefined ? serial !== gen.current : confirmation !== selectionRevision) ||
         request !== statusRequest.current)
       throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
-    if ((fresh.lsfgProfile === true) !== (st?.lsfgProfile === true)) {
+    if (fresh.lsfgProfile !== st?.lsfgProfile || !!fresh.lsfgAbsent !== !!st?.lsfgAbsent) {
       show(fresh);
       check(false);
       throw Error("LSFG-VK 자동 적용 설정이 바뀌었습니다. 시작 옵션을 다시 확인하세요.");
@@ -427,10 +427,12 @@ function Panel() {
       "기존 백업을 지울까요?",
       <>
         <div className="code">{prev.before || "비어 있음"}</div>
+        {external && <p>외부에서 수정한 시작 옵션을 새 기준으로 사용합니다. 기존 옵티·이클립스 옵션 병합 기록도 초기화됩니다.</p>}
         <p>Steam의 현재 옵션은 유지합니다. 이 백업을 지우면 위 값으로 자동 복원할 수 없습니다.</p>
       </>,
       "백업만 삭제",
-      () => {
+      async () => {
+        const latest=await panelOptions(game,loadedAccount).catch(()=>null);
         if (opened !== gen.current) {
           tell("선택한 게임이 바뀌었습니다. 다시 확인하세요.");
           return;
@@ -439,7 +441,9 @@ function Panel() {
           tell("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
           return;
         }
-        if (!discardCombo(game,prev,current?.value)) tell("백업이 변경됐거나 삭제되지 않았습니다. 다시 확인하세요.");
+        if (!latest || latest.disk || latest.launcher || latest.value!==current?.value ||
+            !discardCombo(game,prev,latest.value,!!external))
+          tell("현재 시작 옵션이나 복구 기록을 확인하지 못해 백업을 유지했습니다.");
         void load(game);
       },
       true,

@@ -131,7 +131,9 @@ class Transfer:
                 self.check()
                 if attempt == 3:
                     raise
-                if not ranged or self.size <= PART:
+                # A server returning 200 resets the offset above. For 206, keep
+                # verified byte boundaries even when the file fits in one part.
+                if not ranged:
                     self.sizes[index] = 0
                 with self.lock:
                     self.retries += 1
@@ -162,6 +164,8 @@ class Transfer:
         with self.lock:
             self.report(True)
         clean = False
+        staging = self.root / "assembling.tmp"
+        staging.unlink(missing_ok=True)
         try:
             ranges = [(i, pos, min(pos+PART, self.size)) for i, pos in enumerate(range(0,self.size,PART))]
             complete = bool(ranges) and all(self.part(i).is_file() and self.part(i).stat().st_size == end-start
@@ -200,8 +204,6 @@ class Transfer:
                 self.closed = True
             self.manager.update("verify", "다운로드 파일 검사 중", self.end)
             # Publish only a verified archive. Interrupted assembly leaves all parts intact.
-            staging = self.root / "assembling.tmp"
-            staging.unlink(missing_ok=True)
             with staging.open("xb") as dest:
                 for i, _, _ in ranges:
                     with self.part(i).open("rb") as src:
@@ -214,5 +216,6 @@ class Transfer:
         finally:
             with self.lock:
                 self.closed = True
+            staging.unlink(missing_ok=True)
             if clean or self.cancel:
                 shutil.rmtree(self.root, ignore_errors=True)

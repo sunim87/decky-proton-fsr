@@ -418,6 +418,14 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.backend.get_status())["protons"], ["GE-Proton11-19"])
         self.assertEqual((await self.backend.get_status())["protons"], ["DW-Proton Latest", "GE-Proton11-19"])
 
+    async def test_mako_only_distinguishes_missing_and_unreadable_lsfg(self):
+        put(self.home / ".local/bin/mako-run", b"#!/bin/sh\n").chmod(0o700)
+        self.assertTrue((await self.backend.get_status(19))["lsfgAbsent"])
+        put(self.conf, b"[[invalid")
+        self.assertFalse((await self.backend.get_status(19))["lsfgAbsent"])
+        with deny_path("open",self.conf):
+            self.assertFalse((await self.backend.get_status(19))["lsfgAbsent"])
+
     async def test_tool_hints(self):
         self.assertIsNone((await self.backend.get_status(19))["lsfgProfile"])
         put(self.home / ".local/bin/mako-run", b"#!/bin/sh\n").chmod(0o700)

@@ -1150,3 +1150,14 @@ test("failed game reset cannot save over a newly opened overlay session",async t
   assert.equal(await reset,false);
   assert.equal(writes.mock.callCount(),1);
 });
+
+test("do not clear a profile while Steam is still resolving the running app",async t=>{
+  saved={perAppSetting:{"4567":{overwrite:true,index:3}}};
+  await PluginManager.register();
+  router.MainRunningApp={};
+  const writes=t.mock.method(Backend,"setSettings",async()=>true);
+  assert.equal(await Settings.clearGame("4567",3),false);
+  assert.equal(writes.mock.callCount(),0);
+  router.MainRunningApp={appid:4567};
+  assert.equal(await Settings.clearGame("4567",3),false);
+});

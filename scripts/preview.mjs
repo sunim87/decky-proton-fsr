@@ -708,17 +708,21 @@ try {
   await refreshTools({ lsfgDll: true });
   assert.ok(await btn("게임에 적용").isEnabled());
   assert.match(await page.locator(".code").textContent(), /~\/\.lsfg %command%/);
+  const beforeUnknownProfile=await page.evaluate(() => window.options[3489700]);
+  assert.match(beforeUnknownProfile,/mako-run/);
   await setProfiles(null);
   await refreshTools();
   await page
     .getByText(/게임 프로필을 확인할 수 없습니다/)
     .first()
     .waitFor();
+  // Unknown LSFG automation cannot authorize a second renderer.
+  assert.ok(await btn("게임에 적용").isDisabled());
+  assert.equal(await page.evaluate(() => window.options[3489700]), beforeUnknownProfile);
+  await setProfiles([]);
+  await refreshTools();
+  assert.ok(await btn("게임에 적용").isEnabled());
   await click("게임에 적용");
-  await page
-    .getByRole("dialog")
-    .getByText(/게임 프로필을 확인할 수 없습니다/)
-    .waitFor();
   await click("취소");
   await click("게임에 적용");
   await click("적용");
