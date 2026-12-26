@@ -1161,3 +1161,42 @@ test("do not clear a profile while Steam is still resolving the running app",asy
   router.MainRunningApp={appid:4567};
   assert.equal(await Settings.clearGame("4567",3),false);
 });
+
+test("a late overlay success cannot confirm a reset in a replacement editor",async t=>{
+  saved={perAppSetting:{"4567":{overwrite:true,index:3}}};
+  await PluginManager.register();
+  let finish!:(ok:boolean)=>void;
+  const pending=new Promise<boolean>(resolve=>{finish=resolve;});
+  t.mock.method(Backend,"setSettings",()=>pending);
+  const reset=Settings.clearGame("4567",3);
+  Settings.unregister();
+  await Settings.init();
+  finish(true);
+  assert.equal(await reset,false);
+});
+
+test("Audit4 skipped profile reset follows replacement failure and restores the game", async t => {
+  saved={perAppSetting:{"4567":{overwrite:true,index:3}}};
+  await PluginManager.register();
+  const original=glob.backend;
+  let writes=0;
+  glob.backend=async(method:string,arg:any)=>{
+    if(method==="set_settings" && ++writes===1) return false;
+    return original(method,arg);
+  };
+  const reset=Settings.clearGame("4567",3);
+  const newer=Settings.saveSettingsToStorage();
+  assert.equal(await newer,false);
+  assert.equal(await reset,false);
+  assert.equal(writes,2);
+  assert.equal(saved.perAppSetting["4567"].index,3);
+});
+
+test("Audit5 closed editor blocks fallback reset while Steam resolves the active game",async()=>{
+  await PluginManager.unregister();
+  router.MainRunningApp={};
+  assert.equal(await Settings.clearGame("4567",3),false);
+  router.MainRunningApp={appid:-123};
+  assert.equal(await Settings.clearGame(String(-123>>>0),3),false);
+  assert.equal(await Settings.clearGame("4567",3),null);
+});

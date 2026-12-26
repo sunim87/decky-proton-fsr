@@ -364,8 +364,11 @@ export function backup(g: Game): Backup | null {
 export function replaceComboBackup(g:Game, prior:Backup|null,before:string,after:string,retain=false){
   if(JSON.stringify(backup(g))!==JSON.stringify(prior))throw Error("조합 백업이 변경되었습니다.");
   if(!prior)return;
-  if(before===after&&!retain)localStorage.removeItem(key(g)+":undo");
-  else localStorage.setItem(key(g)+":undo",JSON.stringify({name:prior.name,before,after,pending:false}));
+  const k = key(g) + ":undo";
+  const value = before === after && !retain ? null : JSON.stringify({name:prior.name,before,after,pending:false});
+  if (value === null) localStorage.removeItem(k);
+  else localStorage.setItem(k, value);
+  if (localStorage.getItem(k) !== value) throw Error("조합 백업을 저장하지 못했습니다. 새로고침하세요.");
 }
 export function backedGames():Game[] {
   const result:Game[] = [], prefix=ns();
@@ -374,7 +377,9 @@ export function backedGames():Game[] {
     if(!k?.startsWith(prefix)) continue;
     const match=/^(app|shortcut):(\d+):undo$/.exec(k.slice(prefix.length));
     if(!match) continue;
-    const game={id:Number(match[2]),shortcut:match[1]==="shortcut",name:match[2],last:0};
+    const id = appId(match[2]);
+    if (!id || String(id) !== match[2]) continue;
+    const game={id,shortcut:match[1]==="shortcut",name:match[2],last:0};
     const b=backup(game);
     if(b) result.push({...game,name:typeof b.name==="string"?b.name:game.name});
   }
@@ -427,9 +432,15 @@ export async function commit(
     if (!submitted) throw Error("복원할 백업을 다시 확인하세요.");
     const rejected=beforeWrite?.();
     if (!restore) {
-      localStorage.setItem(k, submitted);
-      if (localStorage.getItem(k) !== submitted)
-        throw Error("원래 시작 옵션의 백업을 확인하지 못해 적용을 중단했습니다.");
+      try {
+        localStorage.setItem(k, submitted);
+        if (localStorage.getItem(k) !== submitted)
+          throw Error("원래 시작 옵션의 백업을 확인하지 못해 적용을 중단했습니다.");
+      } catch (err) {
+        // No Steam setter has run. A pending layer would claim an unrelated later edit.
+        rejected?.();
+        throw err;
+      }
     }
     // Only an explicit rejection is definitive. A timeout or disconnect can
     // precede a late successful write, so retain both candidates until verified.

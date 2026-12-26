@@ -4,6 +4,7 @@ export class Backend {
   private static pending = new Map<number, number>();
   private static applying = new Map<number, Promise<void>>();
   private static upload: Promise<void> = Promise.resolve();
+  private static saveQueue: Promise<void> = Promise.resolve();
   private static saving: Promise<boolean> = Promise.resolve(true);
   private static latest?: unknown;
   private static generation = 0;
@@ -13,6 +14,7 @@ export class Backend {
   public static init() {
     this.cancel();
     this.latest = undefined;
+    this.saveQueue = Promise.resolve();
     this.saving = Promise.resolve(true);
   }
 
@@ -126,17 +128,21 @@ export class Backend {
     this.interruptedSave = false;
     const generation = this.generation;
     const save = async () => {
-      // Each request is a full snapshot. Skip obsolete queued writes.
-      if (this.latest !== settings) return true;
+      // Do not report a skipped snapshot as a successful profile reset.
+      if (this.latest !== settings) return { replacement: this.saving };
       try {
-        return await call<[unknown], boolean>("set_settings", settings);
+        return (await call<[unknown], boolean>("set_settings", settings)) === true;
       } catch (error) {
         if (this.latest === settings && generation === this.generation) this.interruptedSave = true;
         console.error(error);
         return false;
       }
     };
-    this.saving = this.saving.then(save, save);
+    // Only serialize the RPCs. A skipped caller can then await its successor
+    // without making that successor wait for the skipped caller.
+    const queued = this.saveQueue.then(save, save);
+    this.saveQueue = queued.then(() => {}, () => {});
+    this.saving = queued.then(result => typeof result === "boolean" ? result : result.replacement);
     return this.saving;
   }
 }

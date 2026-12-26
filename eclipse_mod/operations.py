@@ -294,7 +294,11 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         work.mkdir()
         total_download = sum(a.get('size',0) for a in assets)
         unpacked = sum(a.get('unpacked_size',a.get('size',0)*4) for a in assets)
-        if shutil.disk_usage(manager.runtime).free < total_download + max(a.get("size", 0) for a in assets) + unpacked + 64*1024**2:
+        # A verified .ready file is renamed into work on the same filesystem.
+        # Only uncached archives need space for parts and a second assembly copy.
+        missing = [a.get("size", 0) for a in assets if not manager.downloads._ready(a)]
+        required = sum(missing) + max(missing, default=0) + unpacked + 64*1024**2
+        if shutil.disk_usage(manager.runtime).free < required:
             raise ValueError('모드 다운로드와 압축 해제를 위한 공간이 부족합니다.')
         downloaded = 0
         for n,asset in enumerate(assets):

@@ -710,3 +710,11 @@ test("env's end-of-options marker keeps a preceding MAKO wrapper replaceable", (
   }
   assert.throws(()=>plan("mako-run --profile other -- %command%", {renderer:"lsfg"}),/래퍼/);
 });
+
+test("Audit4 reapplying a wrapper after env signal switches preserves those switches", () => {
+  for (const value of ["--ignore-signal", "--default-signal", "--block-signal", "--list-signal-handling"]) {
+    const base = "env " + value + " %command%";
+    const old = plan(base, {renderer:"mako"}).text;
+    assert.equal(plan(old, {renderer:"lsfg"}).text, plan(base, {renderer:"lsfg"}).text);
+  }
+});

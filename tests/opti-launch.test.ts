@@ -99,3 +99,27 @@ test("MAKO-only Opti install does not require an LSFG config, unreadable profile
   assert.match(framePlan("",wanted,choice,only).text,/mako-run/);
   assert.throws(()=>framePlan("",wanted,choice,{...only,lsfgAbsent:false}),/자동 적용/);
 });
+
+import { mergeRecipeArgs } from "../src/opti/launchOptions";
+import { wrapZenless } from "../src/zenless";
+
+test("Audit4 rejects env reset after the env delimiter", () => {
+  for (const prefix of ["env -- -", "/usr/bin/env '--' '-'"]) {
+    assert.throws(() => mergeLaunchOptions(prefix + " %command%", wanted));
+    assert.throws(() => mergeRecipeArgs(prefix + " %command%", "-dx12"));
+  }
+  assert.match(mergeLaunchOptions("env -- gamescope -- %command%", wanted), /gamescope/);
+});
+
+test("Audit4 renderer detection uses the complete quoted argument", () => {
+  for (const arg of ['-dx"11"', "'-dx'11", "-dx\\11"]) {
+    const original = "%command% --title " + arg + " " + arg;
+    assert.throws(() => mergeRecipeArgs(original, "-dx12"));
+    assert.equal(mergeLaunchOptions(original, "%command% -dx12"), "%command% --title " + arg + " -dx12");
+    assert.equal(hasLaunchFlags(original + " -dx12", ["-dx12"]), false);
+  }
+});
+
+test("Audit4 Zenless must never replace a placeholder inside a wrapper argument", () => {
+  assert.throws(() => wrapZenless('gamescope --title="see %command% here" -- %command%'));
+});

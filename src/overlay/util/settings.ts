@@ -882,14 +882,17 @@ export class Settings {
   /// 現在の設定をバックエンドへ保存する。
   private static saveTimer?:number;
   public static async clearGame(id:string, index:number) {
+    // null authorizes the management tab to fall back to a direct file edit.
+    const running=RunningApps.currentId();
+    if(running===undefined || id==="0" || RunningApps.normalizeId(id)!==id || running===id) return false;
     if(!this.editing) return null;
     const profiles=this._instance.perAppSetting, entry=profiles[id];
-    const running=RunningApps.currentId();
-    if(running===undefined || id==="0" || !entry?.overwrite || entry.index!==index || running===id) return false;
+    if(!entry?.overwrite || entry.index!==index) return false;
     delete profiles[id];
-    if(await this.saveSettingsToStorage()) return true;
-    // A late failure belongs to the old editor, never to a new session or replacement profile.
+    const saved=await this.saveSettingsToStorage();
+    // Both success and failure belong to the editor and profile that started this write.
     if(!this.editing || profiles!==this._instance.perAppSetting || Object.prototype.hasOwnProperty.call(profiles,id)) return false;
+    if(saved) return true;
     profiles[id]=entry;
     await this.saveSettingsToStorage();
     return false;

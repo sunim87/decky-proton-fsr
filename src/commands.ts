@@ -301,7 +301,7 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
       if (option === "--") break;
       if (/^(?:-v*[Ca]|--chdir|--argv0)$/.test(option) && j + 1 < prefix.length)
         envOperands.add(prefix[++j]);
-      else if (/^(?:-v+|--debug|-v*[Ca].+)$/.test(option)) envSwitches.add(prefix[j]);
+      else if (/^(?:-v+|--debug|--(?:ignore|default|block)-signal|--list-signal-handling|-v*[Ca].+)$/.test(option)) envSwitches.add(prefix[j]);
     }
   }
   const followsOption = (i: number) => {

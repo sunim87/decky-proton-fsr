@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  optionGame,sendOptions,liveOptions,account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
+  backedGames,optionGame,sendOptions,liveOptions,account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
   copy, prefs, savePrefs, forget, verifySource, canSet,
 } from "../src/steam";
 import { defaults, parts, type Status } from "../src/commands";
@@ -684,4 +684,11 @@ test("a missing account cannot leave an anonymous undo that disappears after rel
  glob.g_AccountID=0;
  await assert.rejects(commit(game,"","-dx12",false,0,null),/계정/);
  assert.equal(called,0);
+});
+
+test("Audit5 management ignores noncanonical or out-of-range backup keys",()=>{
+  for (const id of ["0", "123", "0123", "4294967296", "4294967295"]) {
+    map.set("decky-fsr:v1:15:app:"+id+":undo",JSON.stringify({before:"",after:"test"}));
+  }
+  assert.deepEqual(backedGames().map(g=>g.id),[123,4294967295]);
 });

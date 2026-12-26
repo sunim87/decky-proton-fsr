@@ -5,6 +5,7 @@ import {
   backup,
   commit,
   replaceComboBackup,
+  matchesApplied,
   forget,
   type Game,
 } from "./steam";
@@ -86,17 +87,31 @@ function stage(s: Snapshot, next: Layers, combo = false, task?: string) {
     throw Error(mismatch);
   const record: Intent = { raw: s.raw, undo: s.undo, next, combo, task };
   const value = JSON.stringify(record),
-    key = s.key + ":saving";
-  localStorage.setItem(key, value);
-  if (localStorage.getItem(key) !== value) throw Error("시작 옵션 복구 기록을 저장할 수 없습니다.");
-  // An explicit rejection is final. Keep the intent on disconnect or timeout.
-  return () => {
-    if (localStorage.getItem(key) === value) localStorage.removeItem(key);
+    key = s.key + ":saving",
+    previous = localStorage.getItem(key);
+  // A rejected retry says nothing about a previous write whose reply was lost.
+  const rollback = () => {
+    if (localStorage.getItem(key) !== value) return;
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
   };
+  try {
+    localStorage.setItem(key, value);
+    if (localStorage.getItem(key) !== value) throw Error("시작 옵션 복구 기록을 저장할 수 없습니다.");
+  } catch (err) {
+    rollback();
+    throw err;
+  }
+  return rollback;
+}
+function saveChecked(key: string, value: string | null) {
+  if (value === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, value);
+  if (localStorage.getItem(key) !== value) throw Error("시작 옵션 복구 기록을 저장하지 못했습니다. 새로고침하세요.");
 }
 function completeIntent(key: string, task?: string) {
-  if (task) localStorage.setItem(key + ":done", task);
-  localStorage.removeItem(key + ":saving");
+  if (task) saveChecked(key + ":done", task);
+  saveChecked(key + ":saving", null);
 }
 export function reconcile(g: Game, current: string, inside = false) {
   if (!inside && locks.has(g.id)) return false;
@@ -118,8 +133,7 @@ export function reconcile(g: Game, current: string, inside = false) {
   if (combo && before !== current && !updated) return false;
   if (prior && (same || prior.pending))
     replaceComboBackup(g, prior, before, current, next.combo !== undefined);
-  if (target === null) localStorage.removeItem(key);
-  else localStorage.setItem(key, target);
+  saveChecked(key, target);
   completeIntent(key, task);
   return true;
 }
@@ -132,10 +146,10 @@ function snapshot(g: Game, current: string, inside = false) {
     undo = backup(g);
   const state: Layers = raw
     ? JSON.parse(raw)
-    : undo && undo.after === current
+    : undo && matchesApplied(undo, current)
       ? { base: undo.before, combo: current }
       : { base: current };
-  if (renderLayers(state) !== current || (undo && undo.after !== current && undo.before !== current))
+  if (renderLayers(state) !== current || (undo && !matchesApplied(undo, current) && undo.before !== current))
     throw Error(mismatch);
   return { key, raw, undo, state, g };
 }
@@ -145,8 +159,7 @@ function persist(s: Snapshot, next: Layers, combo = false, task?: string) {
   const before = renderLayers(next, false),
     after = renderLayers(next);
   if (!combo) replaceComboBackup(s.g, s.undo, before, after, next.combo !== undefined);
-  if (next.opti || next.eclipse) localStorage.setItem(s.key, JSON.stringify(next));
-  else localStorage.removeItem(s.key);
+  saveChecked(s.key, next.opti || next.eclipse ? JSON.stringify(next) : null);
   completeIntent(s.key, task);
 }
 // Explicitly forgetting an old combo adopts Steam's value. On an external

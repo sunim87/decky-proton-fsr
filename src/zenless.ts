@@ -9,7 +9,7 @@ export const zenlessCommand = "bash -c '" + script + "' -- %command%";
 
 export function wrapZenless(text: string) {
   if (text.includes(zenlessCommand)) return text;
-  if (!/(?:^|\s)%command%(?=\s|$)/.test(text) ||
+  if (text.split(/%command%/i).length !== 2 || !/(?:^|\s)%command%(?=\s|$)/.test(text) ||
       /(?:^|\s)(?:\S*\/)?(?:bash|sh|zsh|dash)\s|HYP\.exe|ZenlessZoneZero\.exe/i.test(text))
     throw Error("기존 런처 명령을 확인하세요. 젠레스 존 제로 런처 건너뛰기를 중복 적용할 수 없습니다.");
   return text.replace("%command%", () => zenlessCommand);

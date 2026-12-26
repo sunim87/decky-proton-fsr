@@ -21,7 +21,7 @@
  *   the grounds that it is not ours to guess about.
  */
 import { recordLaunchOptions } from "./api";
-import { liveOptions, sendOptions } from "../steam";
+import { canSet, optionGame, liveOptions, sendOptions } from "../steam";
 import type { AutoPlan, LaunchRecord } from "./types";
 
 /** What to do with the launch options when OptiScaler is removed. */
@@ -127,9 +127,12 @@ function completeTokens(text: string) {
   // env options can erase a variable inserted before the wrapper or
   // consume a later word as an option argument. Keep such scopes manual.
   const prefix = environmentPrefix(text);
-  let env = false;
+  let env = false, afterEnvDelimiter = false;
   for (const word of prefix.matchAll(launchToken)) {
     const token = envWord(word[0]);
+    // GNU env still treats a lone dash immediately after -- as a reset.
+    if (afterEnvDelimiter && token === "-") return false;
+    afterEnvDelimiter = env && token === "--";
     if (env && token.startsWith("-") && token !== "--") return false;
     env = envCommand.test(token);
   }
@@ -233,10 +236,10 @@ function argumentReader() {
   let literal = false;
   return (token: string) => {
     const raw = token.trim();
-    // Only fold adjacent quoted or escaped dashes, never a title or a
-    // variable. The exact spelling of the original argument stays intact.
-    const word = /^(?:-|\\-|'[-]*'|"[-]*")+$/.test(raw) && raw.replace(/['"\\]/g, "") === "--"
-      ? "--" : envWord(raw);
+    // Fold only static fragments of simple switches. Do not expand variables
+    // or strip backslashes inside quotes. Keep the original spelling on output.
+    const word = /^(?:[\w.+-]|\\[\w.+-]|'[\w.+-]*'|"[\w.+-]*")+$/.test(raw)
+      ? raw.replace(/['"\\]/g, "") : envWord(raw);
     const value = literal ? "" : word;
     literal = !literal && literalOption.test(word);
     return value.toLowerCase();
@@ -594,6 +597,8 @@ export async function writeLaunchOptions(
     return { state: "unconfirmed", current: initial?.value ?? null };
   }
   if(!active())return {state:"refused",current:before};
+  if (before!==value && !canSet(optionGame(appid)))
+    throw Error("Steam 시작 옵션 저장 API를 사용할 수 없습니다.");
   const rejected=beforeWrite?.();
   if (before!==value && await sendOptions(appid,value)===false) {
     rejected?.();

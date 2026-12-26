@@ -27,7 +27,10 @@ export async function currentLaunchOptions(appid: string): Promise<string> {
 }
 
 const unchanged = (a: Task, b: Task | null) =>
-  a.appid === b?.appid && a.task_id === b.task_id && a.phase === b.phase;
+  a.appid === b?.appid && a.task_id === b.task_id && a.phase === b.phase &&
+  a.owner === b.owner && a.options === b.options &&
+  JSON.stringify(a.allowed) === JSON.stringify(b.allowed) &&
+  JSON.stringify(a.spec) === JSON.stringify(b.spec);
 const conflict = "시작 옵션이 작업 중 변경되었습니다. 기존 옵션을 보호하기 위해 중단했습니다.";
 
 async function writeAndVerify(pending: Task) {
@@ -36,6 +39,7 @@ async function writeAndVerify(pending: Task) {
   if (pending.owner != null && pending.owner !== owner) throw Error("Steam 계정이 변경되었습니다.");
   try {
     let current = await currentLaunchOptions(appid);
+    if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
     const change = pending.spec
       ? eclipseChange(
           appid,
@@ -90,8 +94,10 @@ async function writeAndVerify(pending: Task) {
 }
 
 export async function syncLaunch(appid: string, restoreOnly = false): Promise<void> {
+  const caller = account();
   const pending = await launchTask(appid);
   if (!pending) return;
+  if (!caller || caller !== account()) throw Error("Steam 계정이 변경되었습니다.");
   if (
     pending.appid !== appid ||
     !pending.task_id ||
@@ -104,12 +110,13 @@ export async function syncLaunch(appid: string, restoreOnly = false): Promise<vo
   if (restoreOnly && pending.phase !== "restore_launch_pending") {
     throw new Error("설치가 보류된 모드입니다. 원상 복구를 진행하세요.");
   }
-  const id = pending.phase + "/" + pending.task_id;
+  const id = caller + "/" + pending.phase + "/" + pending.task_id;
   const existing = syncing.get(appid);
   if (existing) {
     if (existing.id === id) return existing.work;
     // A restore superseding an old install needs a fresh task and a fresh Steam value.
     await existing.work.catch(() => {});
+    if (caller !== account()) throw Error("Steam 계정이 변경되었습니다.");
     return syncLaunch(appid, restoreOnly);
   }
   const work = exclusive(Number(appid) >>> 0, () => writeAndVerify(pending)).finally(() =>
