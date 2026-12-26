@@ -427,15 +427,9 @@ export async function commit(
     if (!submitted) throw Error("복원할 백업을 다시 확인하세요.");
     const rejected=beforeWrite?.();
     if (!restore) {
-      try {
-        localStorage.setItem(k, submitted);
-        if (localStorage.getItem(k) !== submitted)
-          throw Error("원래 시작 옵션의 백업을 확인하지 못해 적용을 중단했습니다.");
-      } catch (err) {
-        // No Steam setter has run. A pending layer would claim an unrelated later edit.
-        rejected?.();
-        throw err;
-      }
+      localStorage.setItem(k, submitted);
+      if (localStorage.getItem(k) !== submitted)
+        throw Error("원래 시작 옵션의 백업을 확인하지 못해 적용을 중단했습니다.");
     }
     // Only an explicit rejection is definitive. A timeout or disconnect can
     // precede a late successful write, so retain both candidates until verified.

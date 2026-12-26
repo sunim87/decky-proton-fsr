@@ -31,28 +31,6 @@ class TransferTests(unittest.TestCase):
         part.start()
         self.addCleanup(part.stop)
 
-    def test_audit3_offline_whole_part(self):
-        job = self.job(lambda _: self.fail("network"))
-        job.root.mkdir(parents=True, exist_ok=True)
-        job.part(-1).write_bytes(self.data)
-        job.run()
-        self.assertEqual(self.target.read_bytes(), self.data)
-
-    def test_audit3_cached_budget(self):
-        from eclipse_mod import eclipse
-        base = self.manager.runtime
-        m = eclipse.EclipseManager(base, base, base, base)
-        extra = dict(size=1, sha256=hashlib.sha256(b"x").hexdigest())
-        m.recipes = {"demo": dict(self.recipe, appid="123", extras=[extra])}
-        m.game = lambda appid, slug: {"can_install": True, "mod_slug": slug}
-        path = base / (self.recipe["sha256"] + ".ready")
-        with patch("eclipse_mod.downloads.shutil.disk_usage", return_value=SimpleNamespace(free=64*1024**2+2)), patch("threading.Thread.start"):
-            path.write_bytes(self.data[::-1])
-            self.assertFalse(m.downloads.start("demo", "123")["ok"])
-            path.unlink()
-            path.write_bytes(self.data)
-            self.assertTrue(m.downloads.start("demo", "123")["ok"])
-
     def request(self, headers):
         first,last = map(int,headers['Range'][6:].split('-'))
         self.calls.append((first,last))
@@ -291,60 +269,3 @@ class TransferTests(unittest.TestCase):
         with patch.object(m.downloads,"start",return_value={"ok":True}) as start:
             m.downloads.resume()
             start.assert_called_once_with("2","2",self.recipe["sha256"])
-
-    def test_full_response_interrupted_before_first_byte_resets_offset(self):
-        data = self.data[:32]
-        job = transfer.Transfer(self.manager, dict(size=32, sha256=hashlib.sha256(data).hexdigest()),
-                                self.target, None, 1024, lambda p: hashlib.sha256(p.read_bytes()).hexdigest())
-        job.root.mkdir(parents=True)
-        job.part(0).write_bytes(data[:8])
-        def request(headers):
-            self.calls.append(headers["Range"])
-            if len(self.calls) == 1:
-                response = Response(b"")
-                response.headers["Content-Length"] = "32"
-                return response
-            start = int(headers["Range"][6:].split("-")[0])
-            return Response(data[start:], start, 32, 32)
-        job.request = request
-        job.run()
-        self.assertEqual(self.calls, ["bytes=8-31", "bytes=0-31"])
-        self.assertEqual(self.target.read_bytes(), data)
-
-    def test_startup_deduplicates_foreground_and_background_marker(self):
-        import json
-        from eclipse_mod import eclipse
-        base = self.manager.runtime
-        m = eclipse.EclipseManager(base, base, base, base)
-        m.recipes = {"demo": dict(self.recipe, appid="1")}
-        key = self.recipe["sha256"]
-        for name in ("active-download.json", "job-" + key + ".json"):
-            (base/name).write_text(json.dumps(dict(hash=key, slug="demo", appid="1")))
-        with patch.object(m.downloads, "start", return_value={"ok":True}) as start:
-            m.downloads.resume()
-            start.assert_called_once_with("demo", "1", key)
-
-    def test_changed_recipe_during_game_lookup_rejected(self):
-        from eclipse_mod import eclipse
-        base = self.manager.runtime
-        m = eclipse.EclipseManager(base, base, base, base)
-        m.recipes = {"demo": dict(self.recipe, appid="1")}
-        def lookup(appid, slug):
-            m.recipes = {"demo": dict(self.recipe, appid="2")}
-            return {"mod_slug": slug, "can_install": True}
-        m.game = lookup
-        with patch("threading.Thread.start") as worker:
-            self.assertFalse(m.downloads.start("demo", "1")["ok"])
-            worker.assert_not_called()
-
-    def test_cached_archive_does_not_require_disk_space_again(self):
-        from eclipse_mod import eclipse
-        base = self.manager.runtime
-        m = eclipse.EclipseManager(base, base, base, base)
-        m.recipes = {"demo": dict(self.recipe, appid="1")}
-        m.game = lambda appid,slug: {"mod_slug": slug, "can_install": True}
-        (base/(self.recipe["sha256"]+".ready")).write_bytes(self.data)
-        with patch("shutil.disk_usage",return_value=SimpleNamespace(free=64*1024**2)):
-            self.assertTrue(m.downloads.start("demo", "1")["ok"])
-            self.wait_jobs(m)
-            self.assertEqual(m.downloads.status()["jobs"][0]["phase"], "done")

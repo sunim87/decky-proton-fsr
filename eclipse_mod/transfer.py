@@ -108,9 +108,6 @@ class Transfer:
                         raise ValueError("배포 파일 크기가 변경되었습니다.")
                     read = getattr(response, "read1", response.read)
                     with path.open("ab" if offset else "wb", buffering=0) as out:
-                        # A 200 fallback truncates the part even if the first read fails.
-                        with self.lock:
-                            self.sizes[index] = offset
                         while True:
                             self.check()
                             block = read(128 * 1024)
@@ -173,13 +170,6 @@ class Transfer:
             ranges = [(i, pos, min(pos+PART, self.size)) for i, pos in enumerate(range(0,self.size,PART))]
             complete = bool(ranges) and all(self.part(i).is_file() and self.part(i).stat().st_size == end-start
                                             for i, start, end in ranges)
-            # A non-range response can survive a restart before assembly.
-            # Reuse it offline, still checking the full digest before publication.
-            if self.size and not complete:
-                whole = self.part(-1)
-                if whole.is_file() and whole.stat().st_size == self.size:
-                    ranges = [(-1, 0, self.size)]
-                    complete = True
             ranged = bool(self.size) and (complete or self.size <= PART or self.supports_ranges())
             if not ranged:
                 ranges = [(-1,0,self.size)]

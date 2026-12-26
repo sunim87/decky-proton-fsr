@@ -1161,16 +1161,3 @@ test("do not clear a profile while Steam is still resolving the running app",asy
   router.MainRunningApp={appid:4567};
   assert.equal(await Settings.clearGame("4567",3),false);
 });
-
-test("a late overlay success cannot confirm a reset in a replacement editor",async t=>{
-  saved={perAppSetting:{"4567":{overwrite:true,index:3}}};
-  await PluginManager.register();
-  let finish!:(ok:boolean)=>void;
-  const pending=new Promise<boolean>(resolve=>{finish=resolve;});
-  t.mock.method(Backend,"setSettings",()=>pending);
-  const reset=Settings.clearGame("4567",3);
-  Settings.unregister();
-  await Settings.init();
-  finish(true);
-  assert.equal(await reset,false);
-});

@@ -89,25 +89,21 @@ class Downloads:
     def start(self, slug, appid, expected=None):
         m = self.manager
         appid = str(appid)
-        recipe = m.recipes.get(slug)
         game = m.game(appid, slug)
+        recipe = m.recipes.get(slug)
         if (not recipe or not game or game.get("mod_slug") != slug or not game.get("can_install")
                 or game.get("installed") or game.get("blocked_reason") or slug in BLOCKED_SLUGS
                 or appid == BLOCKED_APPID or BLOCKED_HASH in keys(recipe)
                 or (expected and expected != recipe["sha256"])):
             return {"ok": False, "error": "배포본을 확인할 수 없습니다. 목록을 새로고침하세요."}
-        # Verify outside the control lock so a large archive cannot stall pause/cancel.
-        missing = [a["size"] for a in assets(recipe) if not self._ready(a)]
-        budget = sum(missing) + max(missing, default=0)
         with self.lock:
-            if recipe is not m.recipes.get(slug):
-                return {"ok": False, "error": "배포 정보가 변경되었습니다. 목록을 새로고침하세요."}
             hashes = keys(recipe)
             if self._conflict(appid, hashes) or (self.foreground and
                     (self.foreground[0] == appid or hashes & self.foreground[1])):
                 return {"ok": False, "error": "이미 진행 중인 게임 또는 파일입니다."}
             if len(self._busy()) + int(bool(self.foreground and self.foreground[2])) >= MAX_JOBS:
                 return {"ok": False, "error": "동시에 최대 3개 게임을 다운로드할 수 있습니다."}
+            budget = 2 * sum(a["size"] for a in assets(recipe))
             if shutil.disk_usage(m.runtime).free < budget + sum(j["budget"] for j in self._busy()) + 64*1024**2:
                 return {"ok": False, "error": "동시 다운로드를 위한 저장 공간이 부족합니다."}
             worker = copy(m)
@@ -158,15 +154,12 @@ class Downloads:
 
     def resume(self):
         m = self.manager
-        resumed = set()
         for marker in [m.runtime/"active-download.json", *m.runtime.glob("job-*.json")]:
             try:
                 if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 1024:
                     continue
                 record = json.loads(marker.read_text(encoding="utf8"))
                 key = record["hash"]
-                if key in resumed:
-                    continue
                 slug = record.get("slug")
                 if not slug:
                     candidates = [s for s,r in m.recipes.items() if r["sha256"] == key]
@@ -178,9 +171,7 @@ class Downloads:
                 if marker.name != "active-download.json" and marker.name != "job-"+key+".json":
                     continue
                 result = self.start(slug, record.get("appid", m.recipes[slug]["appid"]), key)
-                if result["ok"]:
-                    resumed.add(key)
-                    if marker.name == "active-download.json":
-                        marker.unlink(missing_ok=True)
+                if result["ok"] and marker.name == "active-download.json":
+                    marker.unlink(missing_ok=True)
             except (OSError, KeyError, ValueError, TypeError):
                 continue

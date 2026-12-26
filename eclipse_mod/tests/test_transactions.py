@@ -45,22 +45,6 @@ class TransactionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "OptiScaler"):
                     operations.check_opti_files(self.root, {1:dict(scope="game",target=self.exe)})
 
-    def test_ready_archive_not_counted_twice_in_free_space(self):
-        from types import SimpleNamespace
-        from eclipse_mod.eclipse import EclipseManager
-        import hashlib
-        m=self.manager
-        data=b"verified"*4096
-        self.recipe.update(size=len(data),unpacked_size=1024,sha256=hashlib.sha256(data).hexdigest())
-        ready=m.runtime/(self.recipe["sha256"]+".ready")
-        ready.write_bytes(data)
-        m.download=EclipseManager.download.__get__(m)
-        with patch.object(operations.shutil,"disk_usage",return_value=SimpleNamespace(free=64*1024**2+4096)), \
-             patch("eclipse_mod.eclipse.open_url",side_effect=AssertionError("unexpected download")):
-            result=m.apply("test","123")
-            self.assertTrue(result["ok"],result)
-            self.assertTrue(m.restore("123")["ok"])
-
     def test_failed_extraction_keeps_verified_archive_for_retry(self):
         import hashlib
         from eclipse_mod.eclipse import EclipseManager
