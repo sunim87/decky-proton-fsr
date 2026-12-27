@@ -5,6 +5,7 @@ import shutil
 import threading
 import stat
 
+from .transfer import Cancelled
 from .eclipse import BLOCKED_APPID, BLOCKED_HASH, BLOCKED_SLUGS, digest, save
 
 MAX_JOBS = 3
@@ -26,6 +27,7 @@ class Downloads:
         self.foreground = None
         self._verified = {}
         self._cache_lock = threading.Lock()
+        self._verify_locks = {}
 
     def _ready(self, asset):
         key = asset.get("sha256")
@@ -41,17 +43,28 @@ class Downloads:
             stamp = identity()
             if not stamp:
                 return False
+            # Polls and a new download may inspect the same large file at once.
+            # Never hold the job-control lock or block hashing other archives.
             with self._cache_lock:
                 record = self._verified.get(key)
-            # Tiny archives can be rewritten within one filesystem timestamp tick.
-            if asset["size"] >= 1024**2 and record and record[0] == stamp:
-                return record[1]
-            valid = digest(path) == key
-            if identity() != stamp:
-                return False
-            with self._cache_lock:
-                self._verified[key] = (stamp, valid)
-            return valid
+                if asset["size"] >= 1024**2 and record and record[0] == stamp:
+                    return record[1]
+                guard = self._verify_locks.setdefault(key, threading.Lock())
+            with guard:
+                stamp = identity()
+                if not stamp:
+                    return False
+                with self._cache_lock:
+                    record = self._verified.get(key)
+                # Tiny files can change within a single filesystem timestamp tick.
+                if asset["size"] >= 1024**2 and record and record[0] == stamp:
+                    return record[1]
+                valid = digest(path) == key
+                if identity() != stamp:
+                    return False
+                with self._cache_lock:
+                    self._verified[key] = (stamp, valid)
+                return valid
         except OSError:
             return False
 
@@ -137,6 +150,8 @@ class Downloads:
                 worker.download(a, worker.runtime / (a["sha256"]+".ready"))
                 done += a["size"]
             worker.update("done", "다운로드 완료 · 설치할 수 있습니다.", 100)
+        except Cancelled as exc:
+            worker.update("cancelled", str(exc), 0)
         except Exception as exc:
             worker.update("error", str(exc))
         finally:
@@ -149,11 +164,11 @@ class Downloads:
             return any(j["worker"].download_control(token, action) for j in self._busy())
 
     def status(self):
-        with self.lock:
-            jobs = [dict(j["worker"].status(), slug=j["slug"]) for j in self.jobs.values()]
         files = {p.stem for p in self.manager.runtime.glob("*.ready")}
         cached = [slug for slug,r in self.manager.recipes.items()
                   if r.get("sha256") in files and all(self._ready(a) for a in assets(r))]
+        with self.lock:
+            jobs = [dict(j["worker"].status(), slug=j["slug"]) for j in self.jobs.values()]
         return dict(self.manager.status(), jobs=jobs, cached=cached)
 
     def resume(self):

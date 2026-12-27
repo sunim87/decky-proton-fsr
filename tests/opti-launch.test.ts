@@ -123,3 +123,21 @@ test("Audit4 renderer detection uses the complete quoted argument", () => {
 test("Audit4 Zenless must never replace a placeholder inside a wrapper argument", () => {
   assert.throws(() => wrapZenless('gamescope --title="see %command% here" -- %command%'));
 });
+
+test("Fix5 env working directories and assignments stay separate during Opti and Eclipse merges",()=>{
+  for (const dir of ["-C /tmp","--chdir 'My Games'", "--chdir=/tmp", "-v -C SteamDeck=1 --", "-vC /tmp -v --", "-vC/tmp", "-C/tmp"]) {
+    const head = "env " + dir + " FOO=bar ";
+    const base = head + 'SteamDeck=1 WINEDLLOVERRIDES="version=n,b" %command% -quality 2';
+    const merged = mergeLaunchOptions(base,wanted);
+    assert.ok(merged.startsWith(head+"SteamDeck=0"));
+    assert.ok(merged.includes("version=n,b;dxgi=n,b"));
+    assert.equal(mergeLaunchOptions(merged,wanted),merged);
+    assert.ok(hasDeckOverride(merged));
+    assert.equal(mergeRecipeArgs(merged,"-dx12"),merged+" -dx12");
+  }
+});
+test("Fix5 broken env prefixes and resets after chdir stay manual",()=>{
+  for(const args of ["-C", "-vC", "-vC /tmp -i", "--chdir", "--chdir=", "-C /tmp -i", "-C /tmp -- -", "-v -S x", "--debug --unset=SteamDeck"]) {
+    assert.throws(()=>mergeLaunchOptions("env "+args+" %command%",wanted));
+  }
+});

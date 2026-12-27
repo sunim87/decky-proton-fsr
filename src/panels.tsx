@@ -1,3 +1,4 @@
+import { gameSearchText } from "./opti/gameSearch";
 import { AppliedGames } from "./AppliedGames";
 import { TextField } from "@decky/ui";
 import { useState } from "react";
@@ -156,12 +157,18 @@ export function FrameControls({s, status, update, opti = false}: {
 }
 
 export function Games({
+  names,
+  buildNotice,
+  updates,
   historyPath,
   games,
   selected,
   choose,
   refresh,
 }: {
+  names: Record<string,string>;
+  buildNotice: string;
+  updates: (id: string) => boolean;
   historyPath: string;
   games: Game[];
   selected?: Game;
@@ -171,20 +178,25 @@ export function Games({
   const [search, query] = useState("");
   const [limit, page] = useState(15);
   const [filter, setFilter] = useState(historyPath ? 3 : 0);
-  const visible = games.filter(
+  const updated = games.filter(g => !g.shortcut && updates(String(g.id)));
+  const term = gameSearchText(search);
+  const visible = (filter === 4 ? updated : games).filter(
     (g) =>
-      (filter === 3 ? usesDll(backup(g), historyPath) : !filter || (filter === 1 ? !!backup(g) : g.shortcut)) &&
-      (g.name + " " + g.id).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+      (filter === 3 ? usesDll(backup(g), historyPath) : filter === 4 || !filter || (filter === 1 ? !!backup(g) : g.shortcut)) &&
+      (gameSearchText(g.name).includes(term) || String(g.id).includes(term) ||
+        (!g.shortcut && gameSearchText(names[g.id] ?? "").includes(term))),
   );
+  const caption = filter === 3 ? "DLL 적용 기록" : filter === 4 ? "업데이트 감지" : filter === 1 ? "백업 있음" : filter === 2 ? "비 Steam" : "설치된 게임";
   return (
     <>
       <Row>
-        <div className="heading grow">{filter === 3 ? "DLL 적용 기록 · " + visible.length : "설치된 게임 · " + games.length}</div>
+        <div className="heading grow">{caption} · {visible.length}</div>
         <Btn cls="mini" onClick={refresh}>
           <Icon name="refresh" size={14} />
           새로고침
         </Btn>
       </Row>
+      {buildNotice && <div className="warn">{buildNotice}</div>}
       {filter === 3 && <div className="hint">현재 계정에서 이 공용 DLL을 사용한 설치 게임만 표시합니다. 다른 계정과 삭제한 게임은 제외됩니다.</div>}
       <TextField
         value={search}
@@ -209,6 +221,16 @@ export function Games({
           </Btn>
         ))}
       </Row>
+      {!historyPath && (updated.length > 0 || filter === 4) && (
+        <Btn cls={"line thin " + (filter === 4 ? "active" : "flat")} onClick={() => {
+          setFilter(filter === 4 ? 0 : 4);
+          page(15);
+        }}>
+          <Icon name="refresh" size={15}/>
+          <span className="grow">{filter === 4 ? "전체 게임으로 돌아가기" : "업데이트된 게임만 보기"}</span>
+          <span className="badge buildFlag">{updated.length}개</span>
+        </Btn>
+      )}
       <Btn cls="line" onClick={() => choose()}>
         <Icon name="copy" />
         <span className="grow">게임 선택 없이 조합</span>
@@ -222,6 +244,7 @@ export function Games({
             <span className="detail">
               {g.shortcut ? "비 Steam" : "Steam"} · {g.id}
               {backup(g) ? " · 백업 있음" : ""}
+              {!g.shortcut && updates(String(g.id)) && <span className="badge warntext"> · 업데이트</span>}
             </span>
           </span>
           {g.running && <span className="tag">실행 중</span>}
@@ -230,7 +253,7 @@ export function Games({
       ))}
       {!visible.length && (
         <div className="hint">
-          {games.length ? "일치하는 게임이 없습니다." : "Steam 라이브러리를 연 뒤 새로고침해 주세요."}
+          {filter === 4 && !updated.length ? buildNotice ? "표시할 업데이트 정보가 없습니다." : "모든 업데이트를 확인했습니다." : games.length ? "일치하는 게임이 없습니다." : "Steam 라이브러리를 연 뒤 새로고침해 주세요."}
         </div>
       )}
       {visible.length > limit && (

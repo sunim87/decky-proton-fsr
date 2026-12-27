@@ -232,9 +232,45 @@ class TransferTests(unittest.TestCase):
             self.assertTrue(pool.control(states["1"]["token"],"resume"))
             self.wait_jobs(m)
             self.assertCountEqual(pool.status()["cached"],["1","3"])
+            phases = {job["appid"]: job["phase"] for job in pool.status()["jobs"]}
+            self.assertEqual(phases, {"1": "done", "2": "cancelled", "3": "done"})
             self.assertFalse(list(base.glob("job-*.json")))
             self.assertTrue(pool.reserve("1","1"))
             pool.release()
+
+    def test_fix5_shared_archive_check_and_progress_during_hash(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from eclipse_mod import eclipse
+        base = self.manager.runtime
+        m = eclipse.EclipseManager(base, base, base, base)
+        body = b"a" * 1048576
+        key = hashlib.sha256(body).hexdigest()
+        m.recipes = {"demo": dict(sha256=key, size=len(body))}
+        (base / (key + ".ready")).write_bytes(body)
+        pool = m.downloads
+        entered, release, duplicate = threading.Event(), threading.Event(), threading.Event()
+        def verify(path):
+            if entered.is_set():
+                duplicate.set()
+            entered.set()
+            self.assertTrue(release.wait(4))
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        with patch("eclipse_mod.downloads.digest", side_effect=verify) as hashed, ThreadPoolExecutor(2) as executor:
+            one = executor.submit(pool.status)
+            self.assertTrue(entered.wait(2))
+            two = executor.submit(pool._ready, m.recipes["demo"])
+            try:
+                duplicate.wait(.15)
+                with pool.lock:
+                    worker = SimpleNamespace(status=lambda: {"phase":"done"})
+                    pool.jobs["demo"] = dict(slug="demo", worker=worker, finished=True)
+            finally:
+                release.set()
+            report = one.result()
+            self.assertTrue(two.result())
+            self.assertEqual(hashed.call_count, 1)
+            self.assertEqual(report["jobs"], [dict(phase="done", slug="demo")])
+            self.assertEqual(report["cached"], ["demo"])
 
     def test_cache_requires_matching_hash_not_just_size(self):
         from eclipse_mod import eclipse

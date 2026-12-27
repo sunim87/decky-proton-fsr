@@ -48,7 +48,11 @@ class OverlayRuntimeTests(unittest.TestCase):
             fields[field] = value
             return os.stat_result(fields)
 
-        return patch.object(Path, "stat", check)
+        # Python 3.14 delegates Path.lstat directly to os.lstat.
+        def check_link(path):
+            return check(path, follow_symlinks=False)
+
+        return patch.multiple(Path, stat=check, lstat=check_link)
 
     def test_hidden_mangoapp_uses_game_mode_steam(self):
         self.process(10, "steam", self.path, 1)

@@ -13,6 +13,7 @@ from contextlib import contextmanager, suppress
 
 from .eclipse import digest, inside, save
 from .steamdata import steam_root
+from .transfer import Cancelled
 
 
 def merge_launch(current, spec):
@@ -421,7 +422,10 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 if (not ready.exists() and not archive.is_symlink() and archive.is_file()
                         and archive.stat().st_nlink == 1 and digest(archive) == key):
                     archive.replace(ready)
-        manager.update('error',str(exc)+rollback)
+        if isinstance(exc, Cancelled) and not wrote_journal:
+            manager.update('cancelled', str(exc), 0)
+        else:
+            manager.update('error',str(exc)+rollback)
         return {'ok':False,'error':str(exc)+rollback}
     finally:
         if backups_started and not wrote_journal and not journal.exists():

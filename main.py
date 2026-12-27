@@ -444,7 +444,7 @@ def _lsfg_config(home, *, evaluate=None):
                 # parsing. Retry only if the snapshot actually changed.
                 config = None
             result = None
-            if isinstance(config, dict):
+            if isinstance(config, dict) and config:
                 # Resolving the DLL may block on removable storage. Discard
                 # both results if Decky LSFG changed profiles in the meantime.
                 result = evaluate(config) if evaluate else config
@@ -1230,6 +1230,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from opti import Plugin as OptiPlugin
     from eclipse_mod.bridge import Plugin as EclipsePlugin
+    from eclipse_mod import diagnostics
+    from eclipse_mod.eclipse import EclipseManager
 finally:
     sys.path.pop(0)
 
@@ -1443,6 +1445,18 @@ class Plugin(OptiPlugin, EclipsePlugin):
         self.hud.configs[index] = config
         return True
 
+
+    async def game_builds(self, include_names=False):
+        def scan():
+            games = EclipseManager.steam_games(_home())
+            builds = diagnostics.builds(games.values())
+            if include_names is True:
+                return {"builds": builds, "names": {k: g["name"] for k, g in games.items()}}
+            return builds
+        return await asyncio.to_thread(scan)
+
+    async def game_snapshot(self, appid: int):
+        return await asyncio.to_thread(diagnostics.snapshot, appid, _home().stat().st_uid)
 
     async def get_status(self, appid: int = 0) -> dict:
         return await asyncio.to_thread(_status, "status", appid)

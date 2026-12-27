@@ -2,10 +2,11 @@
 
 Steam Deck 게임 모드에서 **FSR 4.1.2와 프레임 생성, OptiScaler, 이클립스 모드, 성능 오버레이**를 게임별로 설정하는 한국어 Decky 플러그인입니다. 여러 기능을 함께 쓸 때는 Steam 시작 옵션을 병합하고, 관리 화면에서 적용 내역을 확인하거나 필요한 항목만 복구할 수 있습니다.
 
-**[v0.1.2 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.2/Decky-Proton-FSR-v0.1.2.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.2/Decky-Proton-FSR-v0.1.2.zip.sha256) · [전체 변경 내역](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.2)
+**[v0.1.3 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.3/Decky-Proton-FSR-v0.1.3.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.3/Decky-Proton-FSR-v0.1.3.zip.sha256) · [전체 변경 내역](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.3)
 
 | 원하는 작업 | 시작 위치 |
 | --- | --- |
+| 게임 업데이트, 시작 옵션 충돌, 실행 중인 게임 상태 확인 | [게임 진단](#diagnostics) |
 | FSR 모델 선택, MAKO·LSFG-VK 설정 | [조합](#combo) |
 | OptiScaler 설치 | [옵티](#opti) |
 | 최적화 모드 다운로드 및 설치 | [이클립스](#eclipse) |
@@ -14,20 +15,51 @@ Steam Deck 게임 모드에서 **FSR 4.1.2와 프레임 생성, OptiScaler, 이�
 
 ## 설치와 업데이트
 
-1. [Decky Loader](https://decky.xyz/)가 설치된 기기에 위의 **Decky-Proton-FSR-v0.1.2.zip**을 저장하세요. ZIP은 압축을 풀지 않습니다. GitHub의 **Source code**는 개발용입니다.
+1. [Decky Loader](https://decky.xyz/)가 설치된 기기에 위의 **Decky-Proton-FSR-v0.1.3.zip**을 저장하세요. ZIP은 압축을 풀지 않습니다. GitHub의 **Source code**는 개발용입니다.
 2. Decky 설정에서 **일반 → 개발자 모드**를 켜고 **개발자 → Install Plugin from ZIP File**에서 ZIP을 선택하세요.
 3. 빠른 접근 메뉴에서 **Decky Proton FSR**을 엽니다. 상단에는 네 개의 탭이 있고, 제목 오른쪽 **톱니바퀴**를 누르면 관리 화면이 열립니다.
 
-> **v0.1.2 업데이트 안내** — 같은 버전 번호로 수정 ZIP을 다시 배포했습니다. 진행 중인 모드 다운로드를 완료하거나 일시정지한 뒤 새 ZIP을 설치하세요. 기존 게임별 설정과 복구 백업은 지우지 마세요.
+기존 사용자는 진행 중인 모드 다운로드를 마치거나 일시정지하고 새 ZIP을 설치하세요. 게임별 설정과 복구 백업을 유지하려면 기존 플러그인의 설정 폴더를 삭제하지 마세요.
+
+<a id="diagnostics"></a>
+## v0.1.3에서 추가된 게임 진단
+
+### 게임 업데이트 감지
+
+**조합 → 게임 선택 → 새로고침**에서 Steam에 설치된 게임의 빌드 번호를 확인합니다. 처음 읽은 번호를 기준으로 저장하고, 다음 조회에서 번호가 달라지면 **업데이트**를 표시합니다. 변경된 게임이 있으면 **업데이트된 게임만 보기**로 목록을 좁힐 수 있습니다.
+
+게임을 선택한 뒤 게임 선택 화면을 다시 열거나, 적용 기록이 있다면 **관리 → 적용한 게임**에서 이전 빌드와 현재 빌드를 비교하세요. OptiScaler 설치 파일과 이클립스 지원 빌드를 점검한 뒤 **이 빌드 확인 완료**를 누르면 비교 기준만 갱신됩니다. 게임 파일이나 모드를 자동으로 바꾸지는 않습니다.
+
+### 시작 옵션 충돌 검사
+
+**조합 → 시작 옵션 → 기존 포함**에서 현재 명령과 적용 예정인 명령을 비교하세요. `%command%` 누락·중복, 같은 환경 변수의 값 충돌, DLL 재정의 중복, DX11·DX12·Vulkan 동시 지정, 여러 프레임 생성 방식의 중복을 검사합니다. **적용 후에도 남는 문제**가 보이면 해당 항목을 확인한 뒤 적용하세요. 복잡한 셸 구문은 직접 검토해야 합니다.
+
+### 실시간 적용 상태
+
+게임을 실행하고 **조합**에서 실행 중인 게임을 선택한 뒤 **실시간 적용 상태**를 펼치세요. 약 5초마다 확인하며, 패널을 접거나 게임을 종료하면 조회를 멈춥니다.
+
+| 화면 항목 | 확인할 수 있는 내용 |
+| --- | --- |
+| 환경 설정 | 게임 프로세스에서 읽은 FSR4 설정과 모델명, LSFG-VK 설정. 모델이 여러 개면 시작 옵션을 확인하세요. |
+| 로드 감지 | FSR SDK, OptiScaler, LSFG-VK, MangoHud, 그래픽 API 모듈 및 MAKO 프로세스 등 감지된 항목 |
+
+모듈이 로드돼도 실제 업스케일링이나 프레임 생성이 작동한다고 단정할 수 없습니다. 게임 내 설정과 버전 표시를 함께 확인하세요. 프로세스 접근이 제한되면 일부 항목이 표시되지 않을 수 있습니다.
 
 <!-- screenshots:start -->
 ## 화면 미리보기
 
-v0.1.2의 모의 Steam·Decky 환경에서 촬영한 예시입니다. 이미지를 누르면 원본 크기로 볼 수 있습니다.
+모의 Steam·Decky 환경에서 촬영한 v0.1.3 화면입니다. OptiScaler 설치 상세 예시는 v0.1.2 화면입니다.
+
+<details>
+<summary>실시간 적용 상태와 FSR 모델 설정 중복 경고 보기</summary>
+
+![실시간 상태에서 두 가지 FSR 모델 설정을 감지한 예시](docs/screenshots/v0.1.3/live-status.png)
+
+</details>
 
 | 조합 · FSR과 MAKO | 이클립스 · 다운로드 | 오버레이 · CPU 표시 |
 | :---: | :---: | :---: |
-| ![스텔라 블레이드에 INT8 Lite와 MAKO 적용](docs/screenshots/v0.1.2/mako.png) | ![모드 다운로드 진행률과 일시정지 및 취소](docs/screenshots/v0.1.2/eclipse-transfer.png) | ![오버레이 2단계의 CPU 세부 설정](docs/screenshots/v0.1.2/overlay-cpu.png) |
+| ![스텔라 블레이드에 INT8 Lite와 MAKO 적용](docs/screenshots/v0.1.3/mako.png) | ![모드 다운로드 진행률과 일시정지 및 취소](docs/screenshots/v0.1.3/eclipse-transfer.png) | ![오버레이 2단계의 CPU 세부 설정](docs/screenshots/v0.1.3/overlay-cpu.png) |
 
 <details>
 <summary><strong>옵티 설치 화면과 게임별 관리 화면 보기</strong></summary>
@@ -38,13 +70,15 @@ v0.1.2의 모의 Steam·Decky 환경에서 촬영한 예시입니다. 이미지�
 
 | 모델 선택 | LSFG-VK 자동 적용 감지 | 관리 · 적용한 게임 |
 | :---: | :---: | :---: |
-| ![모델별 대상 GPU](docs/screenshots/v0.1.2/models.png) | ![자동 적용 게임의 프레임 생성 중복 방지](docs/screenshots/v0.1.2/managed.png) | ![게임별 적용 기록과 공용 DLL 관리](docs/screenshots/v0.1.2/manage.png) |
+| ![모델별 대상 GPU](docs/screenshots/v0.1.3/models.png) | ![자동 적용 게임의 프레임 생성 중복 방지](docs/screenshots/v0.1.3/managed.png) | ![게임별 적용 기록과 공용 DLL 관리](docs/screenshots/v0.1.3/manage.png) |
 
 </details>
 
 <!-- screenshots:end -->
 <a id="combo"></a>
 ## 조합 · FSR과 프레임 생성
+
+게임 선택 화면에서는 Steam 표시명과 설치 정보에 기록된 원제, App ID를 검색할 수 있습니다. 예를 들어 설치 정보에 `Stellar Blade™`가 있으면 한글 표시명인 `스텔라 블레이드`와 `StellarBlade` 모두 같은 게임을 찾습니다. 띄어쓰기, 대소문자, 상표 기호와 전각 숫자는 구분하지 않습니다.
 
 ### Steam Deck에서 FSR 4.1.2 시작하기
 
@@ -100,14 +134,19 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 
 **LSFG-VK 자동 적용**이 보이면 해당 게임이 Decky LSFG-VK에 등록돼 있습니다. 중복 실행을 막기 위해 MAKO·LSFG-VK 선택이 잠기고 AMD MLFG도 제외됩니다. 다른 도구를 쓰려면 Decky LSFG-VK에서 자동 적용을 해제하고 이 플러그인의 **시작 옵션 다시 읽기**를 누르세요. 등록 표시만으로 실제 프레임 생성 작동 여부를 판단할 수는 없습니다.
 
+LSFG-VK가 설치돼 있지만 프로필을 읽을 수 없을 때는 다른 프레임 생성 설정의 복사·적용을 보류합니다. 프로필 저장을 마친 뒤 **시작 옵션 다시 읽기**를 누르세요.
+
 ### 복사와 직접 적용의 차이
 
 - **복사**는 미리보기의 문자열을 클립보드에 저장합니다. **조합만**은 선택한 항목만, **기존 포함**은 현재 시작 옵션과 합친 결과를 보여 줍니다. 직접 붙여 넣은 옵션은 Steam에서 직접 복원하세요.
 - **게임에 적용**은 원본을 백업하고 Steam에 저장한 뒤 값을 다시 읽습니다. 조합, 옵티, 이클립스를 함께 사용하면 다른 탭의 설정을 유지하면서 선택한 항목을 병합합니다.
+- `env -C`로 지정한 작업 폴더를 유지합니다. 경로가 빠졌거나 미리보기 이후 다른 탭의 복구 기록이 바뀌면 병합을 중단합니다. 시작 옵션을 다시 읽고 변경 사항을 검토하세요.
 - 수동으로 편집한 값이나 복잡한 셸 명령을 안전하게 병합할 수 없으면 자동 변경을 중단합니다. 기존 시작 옵션을 따로 보관한 뒤 변경할 부분을 확인하세요.
 
 <a id="opti"></a>
 ## 옵티 · OptiScaler
+
+**전체 설정 → 게임** 탭에서 방향 패드 아래를 누르면 게임 목록으로 이동합니다. 설치 상세 화면에서 **B**를 누르면 선택했던 게임으로 돌아갑니다. 게임 목록에서 **B**를 한 번 더 누르면 이전 Steam 화면으로 돌아갑니다.
 
 1. 게임을 완전히 종료하고 **옵티 → 게임 목록**에서 게임을 선택합니다. **호환성**에서 게임별 주의 사항을 먼저 읽으세요.
 2. 게임 실행 파일이 있는 폴더와 설치할 DLL 이름을 확인합니다. 권장 위치가 실제 설치 위치와 다르면 **전체 설정**에서 수동으로 지정하세요.
@@ -127,13 +166,17 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 
 **다른 게임도 함께 받으려면** 목록으로 돌아가 다음 게임을 선택하세요. 서로 다른 게임을 최대 3개까지 동시에 받을 수 있습니다. 같은 게임이나 같은 파일은 중복 다운로드할 수 없습니다.
 
+- 목록에서 동시 다운로드 수와 일시정지 수, 게임별 진행 상태를 확인할 수 있습니다. 검색창에 게임 이름이나 App ID를 입력하면 검색 결과에 맞춰 개수도 바뀝니다.
 - **일시정지**하면 받은 조각을 보존합니다. **취소**하면 해당 다운로드의 조각을 삭제합니다.
+- 다운로드 취소를 실패와 구분하고, 상태 조회와 다운로드 요청이 겹치면 같은 대용량 파일의 검증 결과를 공유합니다.
 - 서버가 구간 요청을 지원하면 파일당 최대 6개 연결을 사용합니다. 완료 파일은 SHA-256을 검사합니다.
 - 설치 규칙은 [Decky Proton FSR의 recipes.json](eclipse_mod/recipes.json)에서 갱신합니다. [SteamDeckBase](https://steamdeckbase.org/optimization)에서 모드 목록을 읽고 실제 파일은 배포처에서 받습니다.
 - 독립형 Decky Eclipse가 설치돼 있으면 통합 탭이 잠깁니다. 전환할 때 기존 설정과 `backups` 폴더를 보존하세요.
 
 <a id="overlay"></a>
 ## 오버레이 · 성능 표시
+
+v0.1.3에서는 SteamOS 3.10에서 성능 단계 설정을 찾는 방식을 보완했습니다. 편집 화면을 닫고 다시 열 때 이전 저장 응답이 새 화면의 저장 성공으로 표시되지 않도록 처리합니다.
 
 1. **오버레이 → 내장 오버레이 켜기**를 누르고 표시 단계 1~4를 선택하세요. 0단계는 기본적으로 숨김입니다.
 2. **프리셋 → Steam 기본 프리셋 사용**을 끄면 세부 항목을 편집할 수 있습니다.
@@ -155,6 +198,8 @@ PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTO
 | 게임별 오버레이 단계 | **전역 설정으로 복구** |
 
 **공용 DLL은 여러 게임이 함께 사용합니다.** 게임 한 개의 설정만 되돌리려면 위 표의 게임별 복구를 사용하세요. 공용 DLL 설치·삭제는 관리 첫 화면에만 있습니다.
+
+비 Steam 게임의 같은 앱 ID가 양수와 음수로 중복 저장돼 있으면 해당 오버레이 복구를 보류하고 앱 ID를 표시합니다. 다른 게임은 계속 복구할 수 있습니다.
 
 ### 플러그인을 제거하기 전에
 

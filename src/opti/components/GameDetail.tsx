@@ -146,6 +146,23 @@ function GameDetailView({
   // rather than as tabs of their own, because neither is a place to live.
   const [setupView, setSetupView] = useState<"checklist" | "manual" | "logs">("checklist");
 
+  const detailPanel = useRef<HTMLDivElement>(null);
+  const back = useCallback((event: Event) => {
+    if (event.defaultPrevented ||
+        (event.target as HTMLElement)?.closest?.('input,textarea,[contenteditable=true],[role=dialog]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (activeTab === "install" && setupView !== "checklist") setSetupView("checklist");
+    else onBack();
+  }, [activeTab, setupView, onBack]);
+  useEffect(() => {
+    const page = detailPanel.current;
+    if (!page || activeTab !== "install") return;
+    // The install tab otherwise takes the first B press to focus its header.
+    page.addEventListener("vgp_oncancel", back, true);
+    return () => page.removeEventListener("vgp_oncancel", back, true);
+  }, [activeTab, back, detail]);
+
   const detailRead = useRef(0);
   const load = useCallback(async () => {
     const id = ++detailRead.current;
@@ -494,13 +511,8 @@ function GameDetailView({
 
   return (
     <Focusable
-      onCancel={event => {
-        if (event.defaultPrevented || (event.target as HTMLElement)?.closest?.('input,textarea,[contenteditable=true]')) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (activeTab === "install" && setupView !== "checklist") setSetupView("checklist");
-        else onBack();
-      }}
+      ref={detailPanel}
+      onCancel={back}
       style={{
         height: "100%",
         display: "flex",

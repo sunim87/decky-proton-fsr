@@ -124,18 +124,7 @@ function completeTokens(text: string) {
   // Remove quoted and escaped text before checking shell punctuation.
   const plain = text.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'/g, "x").replace(/[<>]&[0-9]+(?=\s|$)/g, "x");
   if (/[;|&\r\n]/.test(plain) || /(?:^|\s)#/.test(plain)) return false;
-  // env options can erase a variable inserted before the wrapper or
-  // consume a later word as an option argument. Keep such scopes manual.
-  const prefix = environmentPrefix(text);
-  let env = false, afterEnvDelimiter = false;
-  for (const word of prefix.matchAll(launchToken)) {
-    const token = envWord(word[0]);
-    // GNU env still treats a lone dash immediately after -- as a reset.
-    if (afterEnvDelimiter && token === "-") return false;
-    afterEnvDelimiter = env && token === "--";
-    if (env && token.startsWith("-") && token !== "--") return false;
-    env = envCommand.test(token);
-  }
+  if (!envOptionOffsets(environmentPrefix(text))) return false;
   const commands = [...text.matchAll(launchToken)].filter(
     word => ["%command%", '"%command%"', "'%command%'"].includes(word[0]));
   return commands.length <= 1;
@@ -153,13 +142,43 @@ function environmentPrefix(text: string) {
   return text.slice(0, start);
 }
 
+// Track arguments consumed by env, so a directory named SteamDeck=1
+// remains a directory. Unknown options can reset or split the environment.
+function envOptionOffsets(prefix: string): Set<number> | null {
+  const skip = new Set<number>();
+  let options = false, directory = false, afterDelimiter = false;
+  for (const word of prefix.matchAll(launchToken)) {
+    const value = envWord(word[0]);
+    if (directory) {
+      if (!value || value.startsWith("-")) return null;
+      skip.add(word.index);
+      directory = false;
+      continue;
+    }
+    if (afterDelimiter && value === "-") return null;
+    afterDelimiter = false;
+    if (options && value.startsWith("-")) {
+      skip.add(word.index);
+      if (value === "--") { options = false; afterDelimiter = true; }
+      else if (/^-v*C$/.test(value) || value === "--chdir") directory = true;
+      else if (!/^(?:-v+|--debug|-v*C.+|--chdir=.+)$/.test(value)) return null;
+      continue;
+    }
+    options = envCommand.test(value);
+  }
+  return directory ? null : skip;
+}
+
 function mapEnvironment(text: string, edit: (token: string, at: number) => string) {
   const prefix = environmentPrefix(text);
+  const skip = envOptionOffsets(prefix);
+  if (!skip) return text;
   // A shell accepts assignments at the start, and env accepts them after
   // its name, including whole quoted arguments. Wrappers also take titles
   // and options whose values can look just like assignments.
   let scope: "shell" | "env" | "wrapper" = "shell";
   return prefix.replace(launchToken, (token: string, at: number) => {
+    if (skip.has(at)) return token;
     const word = envWord(token);
     if (envCommand.test(word)) scope = "env";
     else if (scope === "env" && word === "--") return token;

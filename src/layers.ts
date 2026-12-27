@@ -2,7 +2,7 @@ import {
   optionGame as gameFor,
   liveOptions,
   account,
-  backup,
+  checkedBackup,
   commit,
   replaceComboBackup,
   matchesApplied,
@@ -73,7 +73,7 @@ export function renderLayers(state: Layers, withCombo = true) {
 // Recovery only repairs this account's local records. It never writes to Steam.
 type Intent = {
   raw: string | null;
-  undo: ReturnType<typeof backup>;
+  undo: ReturnType<typeof checkedBackup>;
   next: Layers;
   combo: boolean;
   task?: string;
@@ -82,18 +82,18 @@ function stage(s: Snapshot, next: Layers, combo = false, task?: string) {
   if (
     storage(s.g) !== s.key ||
     localStorage.getItem(s.key) !== s.raw ||
-    JSON.stringify(backup(s.g)) !== JSON.stringify(s.undo)
+    localStorage.getItem(s.key + ":saving") !== s.pending ||
+    JSON.stringify(checkedBackup(s.g)) !== JSON.stringify(s.undo)
   )
     throw Error(mismatch);
   const record: Intent = { raw: s.raw, undo: s.undo, next, combo, task };
   const value = JSON.stringify(record),
     key = s.key + ":saving",
-    previous = localStorage.getItem(key);
+    previous = s.pending;
   // A rejected retry says nothing about a previous write whose reply was lost.
   const rollback = () => {
     if (localStorage.getItem(key) !== value) return;
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
+    saveChecked(key, previous);
   };
   try {
     localStorage.setItem(key, value);
@@ -102,6 +102,7 @@ function stage(s: Snapshot, next: Layers, combo = false, task?: string) {
     rollback();
     throw err;
   }
+  s.pending = value;
   return rollback;
 }
 function saveChecked(key: string, value: string | null) {
@@ -118,14 +119,15 @@ export function reconcile(g: Game, current: string, inside = false) {
   if (!account()) return false;
   const key = storage(g),
     pending = localStorage.getItem(key + ":saving");
-  if (!pending) return false;
+  if (pending === null) return false;
+  if (!pending) throw Error(mismatch);
   const intent: Intent = JSON.parse(pending);
   const { raw, undo, next, combo, task } = intent;
   if (renderLayers(next) !== current) return false;
   const saved = localStorage.getItem(key);
   const target = next.opti || next.eclipse ? JSON.stringify(next) : null;
   if (saved !== raw && saved !== target) return false;
-  const prior = backup(g),
+  const prior = checkedBackup(g),
     before = renderLayers(next, false);
   const same = JSON.stringify(undo) === JSON.stringify(prior);
   const updated = prior?.after === current && prior.before === before;
@@ -143,19 +145,22 @@ function snapshot(g: Game, current: string, inside = false) {
   if (!account()) throw Error("Steam 계정을 확인한 뒤 다시 시도하세요.");
   const key = storage(g),
     raw = localStorage.getItem(key),
-    undo = backup(g);
-  const state: Layers = raw
+    undo = checkedBackup(g);
+  if (raw === "") throw Error(mismatch);
+  const state: Layers = raw !== null
     ? JSON.parse(raw)
     : undo && matchesApplied(undo, current)
       ? { base: undo.before, combo: current }
       : { base: current };
   if (renderLayers(state) !== current || (undo && !matchesApplied(undo, current) && undo.before !== current))
     throw Error(mismatch);
-  return { key, raw, undo, state, g };
+  return { key, raw, undo, state, g, pending: localStorage.getItem(key + ":saving") };
 }
 type Snapshot = ReturnType<typeof snapshot>;
 function persist(s: Snapshot, next: Layers, combo = false, task?: string) {
-  if (storage(s.g) !== s.key || localStorage.getItem(s.key) !== s.raw) throw Error(mismatch);
+  // A delayed reply must not consume another window's recovery transaction.
+  if (storage(s.g) !== s.key || localStorage.getItem(s.key) !== s.raw ||
+      localStorage.getItem(s.key + ":saving") !== s.pending) throw Error(mismatch);
   const before = renderLayers(next, false),
     after = renderLayers(next);
   if (!combo) replaceComboBackup(s.g, s.undo, before, after, next.combo !== undefined);
@@ -164,13 +169,13 @@ function persist(s: Snapshot, next: Layers, combo = false, task?: string) {
 }
 // Explicitly forgetting an old combo adopts Steam's value. On an external
 // edit we can no longer infer which parts still belong to each tab.
-export function discardCombo(g: Game, record: ReturnType<typeof backup>, current?: string, adoptExternal=false) {
+export function discardCombo(g: Game, record: ReturnType<typeof checkedBackup>, current?: string, adoptExternal=false) {
   if (locks.has(g.id) || !record || current===undefined) return false;
   const key=storage(g);
   try {
-    if (localStorage.getItem(key+":saving")) return false;
+    if (localStorage.getItem(key+":saving") !== null) return false;
     const raw=localStorage.getItem(key);
-    if (!raw) return forget(g,record);
+    if (raw === null) return forget(g,record);
     const s: Layers=JSON.parse(raw);
     let next:string|null=null;
     if (renderLayers(s)===current) {
@@ -188,13 +193,22 @@ export function discardCombo(g: Game, record: ReturnType<typeof backup>, current
   } catch { return false; }
 }
 export function comboPlan(g: Game, current: string, base: string, choice: Settings, status: Status) {
-  if (!localStorage.getItem(storage(g))) return combine(base, choice, status);
+  const key = storage(g);
+  if (localStorage.getItem(key) === null)
+    return { ...combine(base, choice, status), previewRaw: null, previewPending: localStorage.getItem(key + ":saving") };
   const s = snapshot(g, current);
   const plan = combine(s.state.base, choice, status);
   const next = { ...s.state, combo: plan.text, skipFrame: false };
-  if (next.opti?.frame && (choice.renderer !== "keep" || status.lsfgProfile || choice.mlfg))
+  if (next.opti?.frame && (choice.renderer !== "keep" || status.lsfgProfile || (choice.fsr && choice.mlfg)))
     next.skipFrame = true;
-  return { ...plan, text: renderLayers(next), layers: next };
+  return { ...plan, text: renderLayers(next), layers: next, previewRaw: s.raw, previewPending: s.pending };
+}
+
+type ComboPreview = { text: string; layers?: Layers; previewRaw?: string | null; previewPending?: string | null };
+export function checkComboPreview(g: Game, plan?: ComboPreview) {
+  const key = storage(g);
+  if (!plan || plan.previewRaw !== localStorage.getItem(key) ||
+      plan.previewPending !== localStorage.getItem(key + ":saving")) throw Error(mismatch);
 }
 export function commitCombo(
   g: Game,
@@ -202,17 +216,22 @@ export function commitCombo(
   value: string,
   undo: boolean,
   owner: number,
-  record: ReturnType<typeof backup>,
-  plan?: { text: string; layers?: Layers },
+  record: ReturnType<typeof checkedBackup>,
+  plan?: ComboPreview,
 ) {
   return exclusive(g.id, async () => {
     // The last remaining combo has no layer file. Its restore still needs
     // an intent so a disconnect after the write cannot strand the backup.
     const key = storage(g);
-    const s: Snapshot | null = localStorage.getItem(key)
+    const raw = localStorage.getItem(key);
+    const pending = localStorage.getItem(key + ":saving");
+    if (!undo) checkComboPreview(g,plan);
+    if (pending === "" || (!undo && plan?.text !== value))
+      throw Error(mismatch);
+    const s: Snapshot | null = raw !== null
       ? snapshot(g, current, true)
       : undo && record
-        ? { key, raw: null, undo: record, state: {base:record.before, combo:current}, g }
+        ? { key, pending, raw: null, undo: record, state: {base:record.before, combo:current}, g }
         : null;
     const next = s ? (undo ? { ...s.state, combo: undefined, skipFrame: false } : plan?.layers) : null;
     if (
@@ -220,7 +239,13 @@ export function commitCombo(
       (!next || renderLayers(next) !== value || renderLayers(next, false) !== renderLayers(s.state, false))
     )
       throw Error(mismatch);
-    await commit(g, current, value, undo, owner, record, s && next ? () => stage(s, next, true) : undefined);
+    // Steam verification awaits a live read, during which another panel can
+    // create a layer even when the preview started with no layer at all.
+    await commit(g, current, value, undo, owner, record, () => {
+      if (storage(g) !== key || localStorage.getItem(key) !== raw ||
+          localStorage.getItem(key + ":saving") !== pending) throw Error(mismatch);
+      return s && next ? stage(s, next, true) : () => {};
+    });
     if (s && next) persist(s, next, true);
   });
 }
@@ -293,7 +318,7 @@ export function optiRemoval(appid: string | null, current: string | null) {
     checkOptiAccount(appid,account(),true);
     const layered = withoutOpti(appid, current);
     const g = gameFor(appid);
-    if (layered === undefined && (backup(g) || localStorage.getItem(storage(g))))
+    if (layered === undefined && (checkedBackup(g) || localStorage.getItem(storage(g))))
       return { preserveOnly: true };
     return { layered };
   } catch {
@@ -304,7 +329,7 @@ export function withoutOpti(appid: string | null, current: string | null) {
   if (!appid || current === null) return undefined;
   const g = gameFor(appid);
   reconcile(g, current);
-  if (!localStorage.getItem(storage(g))) return undefined;
+  if (localStorage.getItem(storage(g)) === null) return undefined;
   const s = snapshot(g, current);
   return s.state.opti ? renderLayers({ ...s.state, opti: undefined }) : undefined;
 }

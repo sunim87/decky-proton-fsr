@@ -34,6 +34,28 @@ class DiscoveryTests(unittest.TestCase):
             encoding='utf8')
         return root
 
+    def test_fix4_running_signed_shortcut_blocks_changes(self):
+        proc = self.base / "proc"
+        pid = proc / "789"
+        pid.mkdir(parents=True)
+        (pid / "environ").write_bytes(b"SteamAppId=-123\0")
+        (pid / "cmdline").write_bytes(b"wine")
+        with patch.object(eclipse, "Path", return_value=proc):
+            with self.assertRaisesRegex(ValueError, "게임을 완전히 종료"):
+                self.manager.stopped(str(2**32-123),self.home)
+
+    def test_only_root_steam_fields_select_game_and_build(self):
+        self.steam("42", "True Game", "101")
+        (self.apps / "common/Other Game").mkdir()
+        manifest = self.apps / "appmanifest_42.acf"
+        manifest.write_text('"AppState" { ' + manifest.read_text() +
+                            ' "UserConfig" { "buildid" "777" "installdir" "Other Game" } }')
+        game = self.manager.steam_games(self.home)["42"]
+        self.assertEqual(game["build"], "101")
+        self.assertEqual(Path(game["path"]).name, "True Game")
+        manifest.write_text(manifest.read_text()[:-1])
+        self.assertNotIn("42", self.manager.steam_games(self.home))
+
     def test_steam_id_must_match_and_shortcut_only_cannot_claim_steam_app(self):
         self.steam('99', 'Dying Light The Beast', '20432820')
         self.steam('98', 'Alan Wake 2')

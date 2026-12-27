@@ -78,6 +78,15 @@ export const css = `
 .dfsr .tile{background:#2a6c7c55;border-radius:7px;height:32px;width:32px;display:flex;align-items:center;justify-content:center;flex:none}
 .dfsr .info{font-size:12px;color:var(--dim);display:flex;gap:9px;line-height:1.6;align-items:center;padding:5px 2px}
 .dfsr .small{font-size:11px;font-weight:500}
+.dfsr .buildFlag{flex:none;padding:3px 6px;font-size:11px;color:#ffcf8d;background:#55371985;border-radius:5px}
+.dfsr .card.liveCard{padding:2px 5px}
+.dfsr .b.liveToggle{min-height:33px;padding:0 5px!important;color:var(--mint)!important}
+.dfsr .liveToggle:not(:hover,:focus,:focus-visible,.gpfocus,.gpfocuswithin) .grow{color:#f1f6fc}
+.dfsr .liveToggle .pos{font-size:11px}
+.dfsr .liveLabel{font-weight:600;margin:7px 0 2px}
+.dfsr .liveLabel:not(.pos){color:var(--blue)}
+.dfsr .liveNote,.dfsr .launchIssues>div+div{border-top:1px solid var(--border);padding-top:6px;margin-top:6px}
+.dfsr .launchIssues{margin:6px 0}
 .dfsr .warntext{color:#ffcf8d}
 .dfsr .b.mini{width:auto;min-height:30px;padding:0 8px!important;flex:none;font-size:12px!important}
 .dfsr .hiddenFocus{scroll-margin-block:50px}

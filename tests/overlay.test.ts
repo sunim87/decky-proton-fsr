@@ -552,6 +552,27 @@ test("a late Decky module is discovered after startup without scanning on every 
   assert.equal(prefStore.getSteamIndex(),2);
 });
 
+test("SteamOS 3.10 resolves the scoped perf store before opening Steam performance settings",async t=>{
+  const store=glob.SystemPerfStore;
+  delete glob.SystemPerfStore;
+  let calls=0;
+  const factory=steamClass(()=>store);
+  const old=glob.DFLModules;
+  try {
+    glob.DFLModules={findVar:(match:any)=>{
+      calls++;
+      return [steamClass(()=>undefined),factory].find(match);
+    }};
+    mockDiscovery(t,{findModuleExport:()=>undefined});
+    await PluginManager.register();
+    assert.equal(prefStore.getSteamIndex(),2);
+    assert.equal(prefStore.setSteamIndex(3),true);
+    assert.equal(store.msgSettingsGlobal.perf_overlay_level,2);
+    await perf.poll();
+    assert.equal(calls,1);
+  } finally { glob.DFLModules=old; }
+});
+
 test("the legacy Decky search tolerates an unreadable export and follows replacement singletons",async t=>{
   const first=glob.SystemPerfStore;
   let active=first;
@@ -1199,4 +1220,32 @@ test("Audit5 closed editor blocks fallback reset while Steam resolves the active
   router.MainRunningApp={appid:-123};
   assert.equal(await Settings.clearGame(String(-123>>>0),3),false);
   assert.equal(await Settings.clearGame("4567",3),null);
+});
+test("Fix3 malformed profile IDs cannot alias a valid Steam game", () => {
+  assert.equal(RunningApps.normalizeId("0004567"),"0");
+  assert.equal(RunningApps.normalizeId("-0123"),"0");
+  assert.equal(RunningApps.normalizeId("-123"),String(2**32-123));
+  assert.equal(RunningApps.normalizeId("4567"),"4567");
+});
+test("Fix4 queued saves cannot report success from a replacement overlay session", async()=>{
+  Backend.init();
+  const stale=Backend.setSettings({old:true});
+  Backend.init();
+  const current=Backend.setSettings({new:true});
+  assert.equal(await stale,false);
+  assert.equal(await current,true);
+  assert.deepEqual(saved,{new:true});
+});
+test("Fix4 late backend success belongs only to the original editor",async()=>{
+  Backend.init();
+  let resolve!:(result:boolean)=>void;
+  let entered!:()=>void;
+  const ready=new Promise<void>(r=>{entered=r});
+  const reply=new Promise<boolean>(r=>{resolve=r});
+  glob.backend=()=>{entered();return reply};
+  const old=Backend.setSettings({old:true});
+  await ready;
+  Backend.init();
+  resolve(true);
+  assert.equal(await old,false);
 });

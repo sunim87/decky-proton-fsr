@@ -1,6 +1,6 @@
 {
   "name": "decky-proton-fsr",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "FSR 4.1.2, OptiScaler, 이클립스 모드와 성능 오버레이를 게임별로 관리합니다.",
   "type": "module",

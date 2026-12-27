@@ -1,3 +1,4 @@
+import { LiveStatus, useBuilds } from "./Diagnostics";
 import { commitCombo as commit, reconcile } from "./layers";
 import { call, toaster } from "@decky/api";
 import { Focusable } from "@decky/ui";
@@ -39,11 +40,16 @@ const profiles = async () => {
     "overlay_game_profiles",
   );
   const normalized: Record<string, { overwrite: boolean; index: number }> = {};
+  // A signed shortcut ID and its unsigned form may both exist in old files.
+  // The backend cannot safely delete just one of them.
+  const duplicates = new Set<string>();
   for (const [key, profile] of Object.entries(saved)) {
     const id = RunningApps.normalizeId(key);
-    if (id !== "0") normalized[id] = profile;
+    if (id === "0") continue;
+    if (id in normalized) duplicates.add(id);
+    else normalized[id] = profile;
   }
-  return normalized;
+  return { normalized, duplicates };
 };
 async function scan<T>(request: Promise<T>, ms: number) {
   let timer: number | undefined;
@@ -105,10 +111,13 @@ async function collect(previousGames: Game[]) {
     for (const e of ec.value ?? []) if (e.installed || e.launch_pending) row(e.appid, e.name).eclipse = e;
   } else warnings.push("이클립스 확인 실패");
   if (hud.status === "fulfilled") {
-    for (const [id, p] of Object.entries(hud.value))
+    if (hud.value.duplicates.size)
+      warnings.push(`오버레이 기록이 중복된 게임 ${hud.value.duplicates.size}개는 복구할 수 없습니다. 앱 ID ${[...hud.value.duplicates].slice(0,3).join(", ")}`);
+    for (const [id, p] of Object.entries(hud.value.normalized))
       if (
         /^[1-9]\d*$/.test(id) &&
         Number(id) <= 0xffffffff &&
+        !hud.value.duplicates.has(id) &&
         p?.overwrite === true &&
         Number.isInteger(p.index) &&
         p.index >= 0 &&
@@ -163,6 +172,7 @@ export function AppliedGames({
   const [id, select] = useState(""),
     [error, report] = useState(""),
     [tick, reload] = useState(0);
+  const builds = useBuilds(tick);
   const [snap, setSnap] = useState<{ row: Entry; value?: string }>();
   const item = data?.items.find((i) => i.id === id),
     game = item?.game,
@@ -305,7 +315,7 @@ export function AppliedGames({
               <Icon name="pad" />
               <span className="grow">
                 <span className="gname">{i.name}</span>
-                <span className="detail">{labels(i)}</span>
+                <span className="detail">{labels(i)}{builds.changed(i.id) && " · 업데이트 감지"}</span>
               </span>
               <Icon name="right" />
             </Btn>
@@ -319,6 +329,8 @@ export function AppliedGames({
               {item.name}
             </div>
             <div className="hint">{labels(item)}</div>
+            {builds.info(item.id)}
+            <LiveStatus key={item.id} id={Number(item.id)} />
             {b && (
               <>
                 <div className="rule" />
@@ -429,7 +441,9 @@ export function AppliedGames({
                         const ok =
                           (await Settings.clearGame(id, item.level!)) ??
                           (await call<[string, number], boolean>("overlay_clear_game", id, item.level!));
-                        if (!ok || (await profiles())[id]?.overwrite) throw Error(conflict);
+                        if (!ok) throw Error(conflict);
+                        const after = await profiles();
+                        if (after.duplicates.has(id) || after.normalized[id]?.overwrite) throw Error(conflict);
                       },
                     )
                   }

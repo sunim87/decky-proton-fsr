@@ -541,3 +541,78 @@ for (const target of ["layer", "undo"]) {
     assert.equal(t.read(),original);
   });
 }
+test("Fix3 cannot apply a stale preview after another tab cleared the layer",async()=>{
+  const t=setup();
+  await t.change("O");
+  const live=t.read(), plan=comboPlan(g,live,live,choice,st);
+  await keepOptiChecked(id,live,15);
+  await assert.rejects(commitCombo(g,live,plan.text,false,15,null,plan),/적용 기록/);
+  assert.equal(t.read(),live);
+  assert.equal(backup(g),null);
+});
+test("Fix3 a layer created during Steam validation survives a plain combo write",async()=>{
+  const t=setup(), plan=comboPlan(g,original,original,choice,st);
+  const key="decky-fsr:layers:1:15:123";
+  w.SteamClient.Apps.GetAppLaunchOptions=async()=>{
+    w.localStorage.setItem(key, JSON.stringify({base:original,eclipse:{}}));
+    return original;
+  };
+  await assert.rejects(commitCombo(g,original,plan.text,false,15,null,plan),/적용 기록/);
+  assert.equal(t.read(),original);
+  assert.equal(backup(g),null);
+});
+test("Fix3 empty layer data is damaged history, not a new Opti install", async()=>{
+  const t=setup();
+  const key="decky-fsr:layers:1:15:123";
+  w.localStorage.setItem(key,"");
+  await assert.rejects(t.change("O"));
+  assert.equal(t.read(),original);
+  assert.equal(w.localStorage.getItem(key),"");
+});
+test("Fix3 dormant MLFG cannot remove the Opti LSFG wrapper",async()=>{
+  const t=setup(), wanted=launchOptionFor("dxgi.dll");
+  const requested=mergeLaunchOptions(original,wanted).replace("%command%","~/.lsfg %command%");
+  await saveOpti(id,original,requested,()=>true,{wanted,frame:{choice:{...choice,renderer:"lsfg"},status:st}});
+  const plan=comboPlan(g,t.read(),t.read(),{...defaults,fsr:false,mlfg:true},st);
+  assert.equal(plan.text,t.read());
+});
+for (const kind of ["O","E","C"]) {
+  test("Fix4 preserve a newer recovery record during a Steam reply " + kind,async()=>{
+    const t=setup();
+    if(kind==="C") await t.change("O");
+    const key="decky-fsr:layers:1:15:123:saving";
+    const apps=w.SteamClient.Apps, send=apps.SetAppLaunchOptions;
+    const newer=JSON.stringify({raw:null,next:{base:"later"},combo:false,undo:null});
+    apps.SetAppLaunchOptions=async (id:number,value:string)=>{
+      await send(id,value);
+      w.localStorage.setItem(key,newer);
+      return true;
+    };
+    await assert.rejects(t.change(kind),/적용 기록/);
+    assert.equal(w.localStorage.getItem(key),newer);
+  });
+}
+test("Fix4 reject an Opti write if pending recovery changes during validation",async()=>{
+  const t=setup(),key="decky-fsr:layers:1:15:123:saving";
+  w.SteamClient.Apps.GetAppLaunchOptions=async()=>{
+    w.localStorage.setItem(key,"newer");
+    return t.read();
+  };
+  await assert.rejects(t.change("O"),/적용 기록/);
+  assert.equal(t.read(),original);
+  assert.equal(w.localStorage.getItem(key),"newer");
+});
+for (const prior of ["", "O", "E"]) {
+  test("Fix5 reject pending history changed since preview " + (prior || "plain"), async () => {
+    const t=setup();
+    if(prior) await t.change(prior);
+    const live=t.read(), plan=comboPlan(g,live,live,choice,st);
+    const key="decky-fsr:layers:1:15:123:saving";
+    const incoming=JSON.stringify({raw:w.localStorage.getItem(key.slice(0,-7)),next:{base:live,opti:{wanted:launchOptionFor("d3d12.dll")}},undo:null,combo:false});
+    w.localStorage.setItem(key,incoming);
+    await assert.rejects(commitCombo(g,live,plan.text,false,15,null,plan),/적용 기록/);
+    assert.equal(t.read(),live);
+    assert.equal(backup(g),null);
+    assert.equal(w.localStorage.getItem(key),incoming);
+  });
+}

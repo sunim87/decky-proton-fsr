@@ -8,10 +8,12 @@ export class Backend {
   private static saving: Promise<boolean> = Promise.resolve(true);
   private static latest?: unknown;
   private static generation = 0;
+  private static saveSession = 0;
   private static interrupted = new Map<number, string>();
   private static interruptedSave = false;
 
   public static init() {
+    this.saveSession++;
     this.cancel();
     this.latest = undefined;
     this.saveQueue = Promise.resolve();
@@ -127,11 +129,15 @@ export class Backend {
     this.latest = settings;
     this.interruptedSave = false;
     const generation = this.generation;
+    const session = this.saveSession;
     const save = async () => {
+      // cancel() still flushes the closing editor. Only init() replaces it.
+      if (session !== this.saveSession) return false;
       // Do not report a skipped snapshot as a successful profile reset.
       if (this.latest !== settings) return { replacement: this.saving };
       try {
-        return (await call<[unknown], boolean>("set_settings", settings)) === true;
+        const saved = await call<[unknown], boolean>("set_settings", settings);
+        return saved === true && session === this.saveSession;
       } catch (error) {
         if (this.latest === settings && generation === this.generation) this.interruptedSave = true;
         console.error(error);

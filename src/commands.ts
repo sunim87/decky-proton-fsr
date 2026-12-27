@@ -64,6 +64,15 @@ export function forProfile(input: Settings, status?: Status): Settings {
   return { ...input, renderer: "keep", mlfg: false };
 }
 
+// An absent LSFG installation is different from an unreadable game profile.
+// Only gate a selected game's extra frame generator, never the global draft.
+export function profileWarning(s: Settings, d: Status) {
+  if (d.lsfgProfile != null || d.lsfgAbsent) return "";
+  return s.renderer !== "keep" || (s.fsr && s.mlfg)
+    ? "LSFG-VK 게임 프로필을 확인할 수 없습니다. 중복 적용을 막기 위해 시작 옵션을 다시 읽어 주세요."
+    : "";
+}
+
 // Manual mode can use a custom Vulkan installation without the Decky wrapper.
 export function lsfgIssue(renderer: Renderer, status: Status) {
   const profile = renderer === "lsfg";
@@ -197,6 +206,8 @@ const fsrKeys = /^(?:(?:PROTON_)?FSR4_(?:UPGRADE|MODEL|INDICATOR)|FSR_(?:FG_)?WA
 const fgKeys = /^(?:PROTON_)?MLFG_UPGRADE$/;
 const lsKeys =
   /^(?:LSFGVK_(?:ENV|MULTIPLIER|FLOW_SCALE|PERFORMANCE_MODE|NO_FP16|PROFILE)|DISABLE_LSFGVK|DISABLE_LSFG|ENABLE_LSFG)$/;
+const envWithOperand = /^(?:-v*[Ca]|--chdir|--argv0)$/;
+const envProgram = /(?:^|\/)env$/;
 const keyOf = (w: Word) => /^([A-Za-z_]\w*)=/.exec(w.value)?.[1] ?? "";
 // A copied Steam option can point to a different user's home on the previous device.
 const homePrefix = /^\/(?:var\/)?home\/(?!\.{1,2}\/)[^/]+(?=\/)/;
@@ -220,6 +231,23 @@ function rendererOf(value: string, status: Status, replace: boolean) {
   if (["mako-run", "mako-launch", status.makopath].includes(value)) return "mako";
   if (value === "lsfg" || value === "lsfg-vk-experimental") return "lsfg";
   return "";
+}
+function normalizedPrefix(words: Word[], at: number): Word[] {
+  const prefix: Word[] = [];
+  for (let i = 0; i < at; i++) {
+    const word = words[i];
+    // Keep all three words together. The value may itself look like ~/.lsfg,
+    // an assignment, or the "env" program. Write only the original spelling.
+    if (word.value === "--setenv" && i + 2 < at && /^[A-Za-z_]\w*$/.test(words[i + 1].value)) {
+      const key = words[++i], arg = words[++i];
+      prefix.push({
+        raw: [word.raw, key.raw, arg.raw].join(" "),
+        value: "--setenv=" + key.value + "=" + arg.value,
+        expandable: arg.expandable,
+      });
+    } else prefix.push(word);
+  }
+  return prefix;
 }
 export interface Plan {
   text: string;
@@ -262,23 +290,10 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   if (
     at < 0 &&
     words.length &&
-    (keyOf(words[0]) || renderer(words[0].value) || words.some((t) => t.expandable))
+    (keyOf(words[0]) || envProgram.test(words[0].value) || renderer(words[0].value) || words.some((t) => t.expandable))
   )
     throw Error("기존 명령어에서 %command% 위치를 확인할 수 없습니다. Steam에서 먼저 위치를 지정해 주세요.");
-  const prefix: Word[] = [];
-  for (let i = 0; i < at; i++) {
-    const word = words[i];
-    // Keep all three words together. The value may itself look like ~/.lsfg,
-    // an assignment, or the "env" program. Write only the original spelling.
-    if (word.value === "--setenv" && i + 2 < at && /^[A-Za-z_]\w*$/.test(words[i + 1].value)) {
-      const key = words[++i], arg = words[++i];
-      prefix.push({
-        raw: [word.raw, key.raw, arg.raw].join(" "),
-        value: "--setenv=" + key.value + "=" + arg.value,
-        expandable: arg.expandable,
-      });
-    } else prefix.push(word);
-  }
+  const prefix = normalizedPrefix(words, at);
   const args = at < 0 ? words : words.slice(at + 1);
   // A directory or argv[0] supplied to env may look like a command itself.
   const envOperands = new Set<Word>();
@@ -299,7 +314,9 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
       if (reset || /^-v*[iuS]/.test(option) || (name.length > 2 && unsafeEnv.some(flag => flag.startsWith(name))))
         throw Error("기존 env 옵션을 자동으로 바꿀 수 없습니다.");
       if (option === "--") break;
-      if (/^(?:-v*[Ca]|--chdir|--argv0)$/.test(option) && j + 1 < prefix.length)
+      if (option === "--chdir=" || (envWithOperand.test(option) && j + 1 >= prefix.length))
+        throw Error("env 옵션에 필요한 값이 없습니다.");
+      if (envWithOperand.test(option))
         envOperands.add(prefix[++j]);
       else if (/^(?:-v+|--debug|--(?:ignore|default|block)-signal|--list-signal-handling|-v*[Ca].+)$/.test(option)) envSwitches.add(prefix[j]);
     }
@@ -383,4 +400,76 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   if (wrapper) wrappers.splice(insert, 0, wrapper);
   const text = [...flags, ...wrappers, command, ...args.map((w) => w.raw)].join(" ");
   return { text, changes: [...removed] };
+}
+
+export function optionWarnings(source: string, status: Status): string[] {
+  const text = source.replace(zenlessCommand, command);
+  const issues = new Set<string>();
+  const count = text.toLowerCase().split(command).length - 1;
+  if (count > 1) issues.add("%command% 중복");
+  let words: Word[];
+  try { words = tokenize(text); }
+  catch { return [...issues, "복잡한 셸 구문은 직접 확인하세요."]; }
+  const pivot = words.findIndex(w => w.raw === command);
+  if (count && pivot < 0) issues.add("%command% 위치나 따옴표 확인 필요");
+  // Steam also accepts plain game arguments without a command placeholder.
+  const prefix = pivot >= 0 ? normalizedPrefix(words,pivot) :
+    words.length && (keyOf(words[0]) || rendererOf(words[0].value,status,true) || envProgram.test(words[0].value)) ? words : [];
+  const seen = new Map<string,string>();
+  const dlls = new Map<string,string>();
+  let mako = 0, lsfg = 0, mlfg = false;
+  for (const [i,word] of prefix.entries()) {
+    // These are arguments to env, not executables or variable assignments.
+    if (envWithOperand.test(prefix[i-1]?.value ?? "") &&
+        prefix.slice(0,i).some(w => /(^|\/)env$/.test(w.value))) continue;
+    const embedded = /^(?:--(?:env|setenv)=|-e=?)([A-Za-z_]\w*)=(.*)$/.exec(word.value);
+    const key = embedded?.[1] ?? keyOf(word);
+    if (!key) {
+      const wrapper = rendererOf(word.value, status, true);
+      if (wrapper === "mako") mako++;
+      if (wrapper === "lsfg") lsfg++;
+      continue;
+    }
+    const value = embedded?.[2] ?? word.value.slice(key.length + 1);
+    const canonical = fsrKeys.test(key) || fgKeys.test(key) ? key.replace(/^PROTON_/, "") : key;
+    if (canonical === "MLFG_UPGRADE" && value === "1") mlfg = true;
+    if (seen.has(canonical)) issues.add(canonical + (seen.get(canonical) === value ? " 중복" : " 값 충돌"));
+    seen.set(canonical,value);
+    if (key === "WINEDLLOVERRIDES") for (const group of value.split(";")) {
+      const [names, mode] = group.toLowerCase().replace(/\s+/g,"").split("=");
+      if (mode === undefined) continue;
+      for (const name of names.split(",").map(n => n.trim()).filter(Boolean)) {
+        if (dlls.has(name)) issues.add(dlls.get(name) === mode ? "DLL 재정의 중복" : "DLL 재정의 충돌");
+        dlls.set(name, mode);
+      }
+    }
+  }
+  if (prefix.some((word,i) => envProgram.test(word.value) &&
+      (prefix[i+1]?.value === "--chdir=" || (i === prefix.length - 2 && envWithOperand.test(prefix[i+1].value)))))
+    issues.add("env 옵션에 필요한 값이 없습니다.");
+  if (!count && prefix.length) issues.add("%command% 누락");
+  if (mako > 1 || lsfg > 1) issues.add("프레임 생성 실행 명령 중복");
+  const auto = !!status.lsfgProfile;
+  const direct = lsfg || seen.get("LSFGVK_ENV") === "1" || seen.get("ENABLE_LSFG") === "1";
+  if (auto && direct) issues.add("LSFG-VK 자동 적용과 직접 설정 중복");
+  if (mako && (auto || direct)) issues.add("MAKO와 LSFG-VK 동시 지정");
+  if ((mako || direct || auto) && mlfg)
+    issues.add("MLFG와 다른 프레임 생성 동시 지정");
+  if (mako && !status.mako) issues.add("MAKO 실행 파일 확인 필요");
+  if (lsfg && !status.lsfg) issues.add("LSFG-VK 실행 파일 확인 필요");
+  const api = new Set<string>();
+  const args = words.slice(pivot + 1);
+  for (let i = 0; i < args.length; i++) {
+    const value = args[i].value;
+    if (value === "--") break;
+    if (/^--?(?:title|note|name|window-title|windowtitle)$/i.test(value)) {
+      i++;
+      continue;
+    }
+    const dx = /^--?(?:(?:force|use)-)?(?:dx|d3d|directx)(11|12)$/i.exec(value);
+    if (dx) api.add("DX" + dx[1]);
+    if (/^--?(?:force-)?vulkan$/i.test(value)) api.add("Vulkan");
+  }
+  if (api.size > 1) issues.add([...api].sort().join(" · ") + " 동시 지정");
+  return [...issues];
 }

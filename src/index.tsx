@@ -1,3 +1,5 @@
+import { LiveStatus, useBuilds } from "./Diagnostics";
+import { optionWarnings } from "./commands";
 import { definePlugin, toaster } from "@decky/api";
 import { DialogButton, Focusable } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
@@ -5,8 +7,8 @@ import manifest from "../plugin.json";
 import pkg from "../package.json";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options } from "./panels";
-import {comboPlan,commitCombo,discardCombo,reconcile} from "./layers";
-import { forProfile, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
+import {checkComboPreview,comboPlan,commitCombo,discardCombo,reconcile} from "./layers";
+import { forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   account,
   appPage,
@@ -123,6 +125,7 @@ function Panel() {
     lock = useRef(false),
     note = useRef(0),
     copyTimer = useRef(0);
+  const builds = useBuilds(games, tab === 0 || tab === 1);
   const id = game?.id || 0;
   const [loadedAccount, setLoadedAccount] = useState(account);
   const prev = game && loadedAccount === account() ? backup(game) : null;
@@ -345,9 +348,15 @@ function Panel() {
     } catch (e) {
       reason = problem(e);
     }
-  const requirement = st ? blocked(s, st) : "";
+  const unknownFrame = game && st ? profileWarning(s,st) : "";
+  const requirement = st ? blocked(s, st) || unknownFrame : "";
   const lsfg = st && lsfgIssue(s.renderer, st);
   const merged = plan?.text;
+  const warnings = st && current ? optionWarnings(current.value,st) : [];
+  const pending = st && merged ? optionWarnings(merged,st) : [];
+  const retained = warnings.filter(w => pending.includes(w));
+  const beforeOnly = warnings.filter(w => !pending.includes(w));
+  const afterOnly = pending.filter(w => !warnings.includes(w));
   const canUndo = applied && !current?.disk;
   const unchanged = !!current && merged === current.value;
   async function verifyProfile(confirmation?: number) {
@@ -362,6 +371,8 @@ function Panel() {
       check(false);
       throw Error("LSFG-VK 자동 적용 설정이 바뀌었습니다. 시작 옵션을 다시 확인하세요.");
     }
+    const warning = profileWarning(s, fresh);
+    if (warning) throw Error(warning);
     return fresh;
   }
   function change(undo = false) {
@@ -379,6 +390,7 @@ function Panel() {
         {!undo && plan && plan.changes.length > 0 && (
           <div className="warn">교체되는 기존 항목 · {plan.changes.join(", ")}</div>
         )}
+        {!undo && pending.length > 0 && <div className="warn">적용 후 주의 · {pending.join(" / ")}</div>}
         {!undo && lsfg && <p className="warn">{lsfg.message}</p>}
         <p>
           {undo ? "복원 후 이 게임의 백업을 지웁니다." : "원래 시작 옵션을 이 기기에 백업합니다."} 다음 게임
@@ -458,7 +470,10 @@ function Panel() {
       if (game) {
         const fresh = await verifyProfile();
         if (!valid()) return;
-        if (see && plan && current) await verifySource(game, current.value, loadedAccount, false, prev);
+        if (see && plan && current) {
+          await verifySource(game, current.value, loadedAccount, false, prev);
+          checkComboPreview(game,plan);
+        }
         if (!valid()) return;
         if (parts(s, fresh).standalone !== preview) {
           show(fresh);
@@ -532,7 +547,11 @@ function Panel() {
             {carry && (
               <div className="hint">현재 조합을 가져올 게임을 선택하세요. 적용 전에 확인할 수 있습니다.</div>
             )}
-            <Games key={historyPath} historyPath={historyPath} games={games} selected={game} choose={choose} refresh={() => void refresh()} />
+            {!historyPath && game && builds.changed(String(id)) && <div className="card">
+              <div className="gname">{game.name}</div>
+              {builds.info(String(id))}
+            </div>}
+            <Games names={builds.names} buildNotice={historyPath ? "" : builds.notice} updates={builds.changed} key={historyPath} historyPath={historyPath} games={games} selected={game} choose={choose} refresh={() => void refresh()} />
           </>
         ) : !st ? (
           fault ? (
@@ -560,12 +579,14 @@ function Panel() {
                 <span className="gname">{game?.name || "게임 선택"}</span>
                 <span className="detail">
                   {game
-                    ? (game.shortcut ? "비 Steam" : "Steam") + " · " + id + (game.running ? " · 실행 중" : "")
+                    ? (game.shortcut ? "비 Steam" : "Steam") + " · " + id
                     : "선택 없이도 복사할 수 있어요"}
                 </span>
               </span>
+              {game && builds.changed(String(id)) && <span className="badge buildFlag">업데이트</span>}
               <Icon name="right" size={15} />
             </Btn>
+            {game && <LiveStatus key={id} id={id} />}
             <Options s={s} status={st} update={update} setup={() => manage()} manage={() => setTab(3)} />
             <div className="card">
               <div className="h heading">
@@ -583,6 +604,11 @@ function Panel() {
                   </Btn>
                 )}
               </div>
+              {game && (warnings.length > 0 || pending.length > 0) && <div className="warn launchIssues">
+                {beforeOnly.length > 0 && <div><strong>현재 시작 옵션</strong> · {beforeOnly.join(" / ")}</div>}
+                {retained.length > 0 && <div><strong>{unchanged ? "현재 시작 옵션" : "적용 후에도 남는 문제"}</strong> · {retained.join(" / ")}</div>}
+                {afterOnly.length > 0 && <div><strong>적용 예정</strong> · {afterOnly.join(" / ")}</div>}
+              </div>}
               {current?.disk && <div className="warn">{diskWarning}</div>}
               {empty ? (
                 <div className="hint">
@@ -593,7 +619,7 @@ function Panel() {
                   {preview && <div className="code">{raw}</div>}
                   {reason && !current?.disk && <div className="warn">{reason}</div>}
                   <Row cls="actions">
-                    <Btn onClick={() => void copyTo()} disabled={!preview}>
+                    <Btn onClick={() => void copyTo()} disabled={!preview || !!unknownFrame}>
                       <Icon name={copied ? "apply" : "copy"} />
                       {copied ? "복사됨" : "복사"}
                     </Btn>

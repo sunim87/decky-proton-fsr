@@ -22,7 +22,7 @@ BLOCKED_SLUGS = {
 }
 BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
 BLOCKED_APPID = '1222680'
-REFRESH_VERSION = 'proton-fsr-0.1.2'
+REFRESH_VERSION = 'proton-fsr-0.1.3'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -370,9 +370,10 @@ class EclipseManager:
         return {'items': items, 'error': ' '.join(errors) or None, 'cached': not refresh or bool(errors),
                 'needs_refresh': not self.refreshed}
 
-    def _installed_games(self):
-        from .steamdata import shortcuts, steam_root
-        steam = steam_root(self.home)
+    @staticmethod
+    def steam_games(home):
+        from .steamdata import steam_root, text_vdf
+        steam = steam_root(home)
         libraries = {steam}
         vdf = steam / 'steamapps/libraryfolders.vdf'
         if vdf.exists():
@@ -391,8 +392,12 @@ class EclipseManager:
                 continue
             for manifest in manifests:
                 try:
-                    data = dict(re.findall(r'"([^"\n]+)"\s*"([^"\n]*)"', manifest.read_text(encoding='utf8')))
-                    if not all(data.get(k) for k in ('appid', 'installdir', 'name', 'buildid')):
+                    # Nested UserConfig/depots must never override AppState.
+                    manifest_data = text_vdf(manifest.read_text(encoding="utf-8-sig"), strict=True)
+                    data = manifest_data.get("appstate", manifest_data)
+                    if not isinstance(data, dict) or not all(
+                            isinstance(data.get(k), str) and data[k].strip()
+                            for k in ("appid", "installdir", "name", "buildid")):
                         continue
                     appid = data['appid']
                     if not appid.isdigit() or manifest.stem != 'appmanifest_' + appid:
@@ -403,6 +408,11 @@ class EclipseManager:
                                             path=str(root), source='steam')
                 except (OSError, ValueError, RuntimeError):
                     continue  # One broken manifest or unavailable external library.
+        return games
+
+    def _installed_games(self):
+        from .steamdata import shortcuts
+        games = self.steam_games(self.home)
         try:
             for game in shortcuts(self.home):
                 appid = game['appid']
@@ -520,6 +530,9 @@ class EclipseManager:
 
     def stopped(self, appid, root):
         # Refuse writes while Steam reports the app running or Wine is executing its files.
+        from .diagnostics import process_ids
+        markers = {key + value for value in process_ids(appid)
+                   for key in (b"SteamAppId=", b"SteamGameId=")}
         proc = Path('/proc')
         if not proc.exists():
             return
@@ -528,7 +541,7 @@ class EclipseManager:
                 continue
             try:
                 env = (pid / 'environ').read_bytes().split(b'\0')
-                if any(x in env for x in (f'SteamAppId={appid}'.encode(), f'SteamGameId={appid}'.encode())):
+                if not markers.isdisjoint(env):
                     raise ValueError('게임을 완전히 종료한 뒤 다시 시도하세요.')
                 cmd = (pid / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
                 if str(root) in cmd and '.exe' in cmd.lower():

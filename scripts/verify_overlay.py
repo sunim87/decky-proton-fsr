@@ -30,9 +30,19 @@ async def replay(root):
     backend = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, decky=decky):
         spec.loader.exec_module(backend)
-    with patch.object(backend, "_overlay_path", return_value=hud):
+        backend._overlay_path = lambda: hud
         plugin = backend.Plugin()
         await plugin._main()
+        # Installed ZIP must resolve Steam builds even without Eclipse settings.
+        apps = home / ".local/share/Steam/steamapps"
+        (apps / "common/Example").mkdir(parents=True)
+        manifest = apps / "appmanifest_42.acf"
+        for build in ("100", "101"):
+            manifest.write_text('"AppState" { "appid" "42" "name" "Example" '
+                                '"installdir" "Example" "buildid" "' + build +
+                                '" "UserConfig" { "buildid" "1" } }', encoding="utf8")
+            check(await plugin.game_builds() == {"42": build}, "Packaged build detection failed")
+            check(await plugin.game_builds(True) == {"builds":{"42":build},"names":{"42":"Example"}}, "Manifest title missing")
         check(await plugin.overlay_enable(True), "Cannot enable overlay")
         check(await plugin.set_settings(sample["settings"]), "Saving the editor failed")
         await plugin._unload()

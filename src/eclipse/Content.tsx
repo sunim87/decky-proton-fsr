@@ -1,3 +1,4 @@
+import { gameSearchText } from "../opti/gameSearch";
 import { Icon, css } from './EclipseTheme';
 import { callable } from '@decky/api';
 import { DialogButton, Focusable, ConfirmModal, showModal, TextField } from '@decky/ui';
@@ -25,7 +26,7 @@ const status = callable<[], Progress>('eclipse_status');
 const apply = callable<[slug: string, appid: string, launch_before: string | null, allow_build_mismatch: boolean, owner: number|null], Result>('eclipse_apply');
 const restoreFiles = callable<[appid:string,owner:number,revision:string|null],Result>("eclipse_restore");
 export const restore = (id:string,revision?:string)=>restoreFiles(id,account(),revision??null);
-const active = (p: Progress) => !['idle', 'done', 'error', 'launch'].includes(p.phase);
+const active = (p: Progress) => !['idle', 'done', 'cancelled', 'error', 'launch'].includes(p.phase);
 const hasLaunch = (p: Progress, g: Game[]) => p.phase === 'launch' && g.some(game => game.appid === p.appid);
 let refreshing: ReturnType<typeof catalog> | undefined;
 const refreshCatalog = () => refreshing ??= catalog(true).finally(() => { refreshing = undefined; });
@@ -70,6 +71,8 @@ export function WorkProgress({ progress }: { progress: Progress }) {
     } catch { setProblem("연결을 확인하고 다시 시도하세요."); }
     finally { setSending(false); }
   };
+  if (progress.phase === 'cancelled')
+    return <div className="card hint" role="status">{progress.message}</div>;
   const rate=progress.speed ?? 0, seconds=progress.eta;
   const speed=rate>=1048576 ? (rate/1048576).toFixed(2)+" MiB/s" : (rate/1024).toFixed(1)+" KiB/s";
   const eta=seconds==null ? "계산 중" : seconds>=3600 ? Math.floor(seconds/3600)+"시간 "+Math.floor(seconds%3600/60)+"분" :
@@ -89,8 +92,8 @@ export function WorkProgress({ progress }: { progress: Progress }) {
       {progress.message}
     </div>
     {progress.phase==="download" && progress.token && <div className="stack" style={{marginTop:6}}>
-      <div>{progress.paused ? "일시정지됨" : (rate ? speed+" · 남은 시간 "+eta : "속도 측정 중")} </div>
-      <div className="detail">최대 {progress.workers}개 연결 · 재시도 {progress.retries}회</div>
+      <div>{progress.cancelling ? "취소 처리 중" : progress.paused ? "일시정지됨" : (rate ? speed+" · 남은 시간 "+eta : "속도 측정 중")} </div>
+      <div className="detail">{progress.workers ? "최대 " + progress.workers + "개 연결 · " : ""}재시도 {progress.retries ?? 0}회</div>
       <Focusable flow-children="horizontal" className="h">
         <DialogButton className="b grow" disabled={sending || progress.cancelling} onClick={()=>void control(progress.paused?"resume":"pause")}>
           {progress.paused ? "이어받기" : "일시정지"}
@@ -160,11 +163,15 @@ function EclipseGames({preferred}: {preferred?:string}) {
   const game = local.find(g => g.appid === selectedId);
   const selected = game?.variants?.find(v => v.mod_slug === variant) ?? game;
   const [filter, setFilter] = useState(0);
-  const query = search.trim().toLocaleLowerCase();
-  const displayed = local.filter(g => filters[filter].match(g) && g.name.toLocaleLowerCase().includes(query));
-  const mismatches = local.filter(g => listed(g) && g.build_mismatch).length;
+  const query = gameSearchText(search);
+  const matches = query ? local.filter(g => gameSearchText(g.name).includes(query) || String(g.appid).includes(query)) : local;
+  const displayed = matches.filter(filters[filter].match);
+  const mismatches = displayed.filter(g => listed(g) && g.build_mismatch).length;
 
+  // A slow background RPC must not replace a newer action result.
+  const statusRevision = useRef(0);
   const showStatus = (p: Progress) => {
+    statusRevision.current++;
     setProgress(p); setBackendBusy(active(p));
     hadActiveWork.current = active(p);
     lastLaunch.current = p.phase === 'launch' ? p.appid : null;
@@ -216,8 +223,9 @@ function EclipseGames({preferred}: {preferred?:string}) {
       if (initial || polling) return;
       polling = true;
       try {
+        const revision = statusRevision.current;
         const p = await status();
-        if (!live) return;
+        if (!live || revision !== statusRevision.current) return;
         const finished = hadActiveWork.current && !active(p);
         const startedLaunch = p.phase === 'launch' && p.appid !== lastLaunch.current;
         showStatus(p);
@@ -259,6 +267,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
   const run = async (game: Game, action?: () => Promise<Result>) => {
     if (inFlight.current || backendBusy) return;
     setBusy(true); setMessage('작업을 시작합니다…');
+    statusRevision.current++;
     setProgress(p=>({ jobs:p?.jobs, cached:p?.cached, phase: 'prepare', message: '작업 준비 중', percent: 0, appid: game.appid }));
     try {
       const r = action ? await action() : { ok: true };
@@ -279,9 +288,21 @@ function EclipseGames({preferred}: {preferred?:string}) {
   const own = jobs.find(j=>j.appid===selected?.appid);
   const downloading = !!(own && active(own)) || (backendBusy && progress?.appid===selected?.appid);
   const cached = !!selected?.mod_slug && progress?.cached?.includes(selected.mod_slug);
-  const full = jobs.filter(active).length + (progress?.phase==="download" ? 1 : 0) >= 3;
+  const transfers = jobs.filter(active);
+  if (progress?.phase === "download") transfers.push(progress);
+  const paused = transfers.filter(job=>job.paused && !job.cancelling).length;
+  const full = transfers.length >= 3;
+  function transferLabel(id: string) {
+    const job = transfers.find(t=>t.appid===id);
+    if (!job) return null;
+    if (job.cancelling) return "취소 중";
+    if (job.paused) return "일시정지";
+    if (job.phase==="verify") return "검증 중";
+    return "다운로드 중";
+  }
   const startDownload = async (g:Game) => {
     if (!g.mod_slug || starting || downloading) return;
+    statusRevision.current++;
     setStarting(g.appid);
     setMessage("");
     try {
@@ -316,17 +337,21 @@ function EclipseGames({preferred}: {preferred?:string}) {
     />);
   };
   const work = <>
+    {!selected && transfers.length > 0 && <div className="h heading">
+      <span className="grow">다운로드 작업 {transfers.length}/3</span>
+      {paused > 0 && <span className="tag">일시정지 {paused}개</span>}
+    </div>}
     {jobs.filter(j=>selected ? j.appid===selected.appid && j.phase!=="done" && (active(j) || j.slug===selected.mod_slug) : active(j)).map(j=>
       <div key={j.appid} className="stack">
         {!selected && <strong>{local.find(g=>g.appid===j.appid)?.name ?? j.appid}</strong>}
-        <WorkProgress progress={j}/>
+        <WorkProgress key={j.token ?? j.phase} progress={j}/>
       </div>)}
     {showProgress && (
     <div style={{width: '100%', minWidth: 0}}>
       {!selected && <div style={{fontSize: 13, marginBottom: 5, overflowWrap: 'anywhere'}}>
         {local.find(g => g.appid === progress.appid)?.name || '게임 작업'}
       </div>}
-      <WorkProgress progress={progress} />
+      <WorkProgress key={progress.token ?? progress.phase} progress={progress} />
     </div>
   )}</>;
   const notice = message && !(showProgress && (message === progress.message ||
@@ -366,7 +391,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
       {!selected.installed && !!game?.variants?.length && <>
         <div style={{fontSize: 13}}>설치할 배포본 선택</div>
         {game.variants.map(v => <DialogButton key={v.mod_slug} className={selected.mod_slug === v.mod_slug ? 'b active' : 'b'}
-          disabled={downloading || selected.mod_slug === v.mod_slug} onClick={() => setVariant(v.mod_slug)}>
+          disabled={downloading || starting === selected.appid || selected.mod_slug === v.mod_slug} onClick={() => setVariant(v.mod_slug)}>
           {selected.mod_slug === v.mod_slug ? '✓ ' : ''}{v.mod_version || v.mod_title}
         </DialogButton>)}
       </>}
@@ -392,7 +417,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
         시작 옵션 설정 다시 시도
       </DialogButton>}
     </div> : <div className="stack">
-      {preferred && local.some(g=>g.appid===preferred) && <div data-eclipse-id={preferred} data-preferred="true">
+      {!query && preferred && local.some(g=>g.appid===preferred) && <div data-eclipse-id={preferred} data-preferred="true">
         <DialogButton className="b game" onClick={()=>open(preferred,true)}>
           <span className="tile"><Icon name="pad" size={21}/></span>
           <span className="grow"><span className="gname">{local.find(g=>g.appid===preferred)?.name}</span>
@@ -405,11 +430,11 @@ function EclipseGames({preferred}: {preferred?:string}) {
           className={'b tab ' + (index === filter ? 'active' : 'flat')}
           aria-pressed={index === filter} onClick={() => setFilter(index)}>
           <Icon name={(['pad','check','box'] as const)[index]} size={15} />
-          {label} <span className="count">{local.filter(match).length}</span>
+          {label} <span className="count">{matches.filter(match).length}</span>
         </DialogButton>)}
       </Focusable>
       <div className="card main spread">
-        <div className="h heading"><Icon name="mark" />{local.length}개 게임</div>
+        <div className="h heading"><Icon name="mark" />{query ? "검색 결과 " : ""}{displayed.length}개 게임</div>
         <span className="tag" style={{color: mismatches ? ORANGE : undefined}}>빌드 다름 {mismatches}개</span>
       </div>
       {unavailable && <div style={{fontSize: 13, color: ORANGE}}>
@@ -418,7 +443,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
       <DialogButton className="b primary" disabled={busy} onClick={refresh}>
         <Icon name="refresh" /> 게임 및 배포 목록 새로고침
       </DialogButton>
-      <TextField aria-label="설치된 게임 검색" placeholder="게임 이름 검색" value={search}
+      <TextField aria-label="설치된 게임 검색" placeholder="게임 이름 또는 App ID" value={search}
         onChange={e => setSearch(e.target.value)} />
       {displayed.map(game => <div key={game.appid} data-eclipse-id={game.appid}><DialogButton className="b game"
         onClick={() => open(game.appid)}>
@@ -427,7 +452,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
           <div className="name">{game.name}</div>
           <div className="meta">
             <SupportBadge supported={game.mod_available} buildMismatch={game.build_mismatch} pending={game.verification_pending} blocked={game.blocked_reason} />
-            {jobs.some(j=>j.appid===game.appid && active(j)) ? <span className="tag">다운로드 중</span>
+            {transferLabel(game.appid) ? <span className="tag">{transferLabel(game.appid)}</span>
               : !game.installed && game.mod_slug && progress?.cached?.includes(game.mod_slug) ? <span className="tag">다운로드 완료</span>
               : game.launch_pending ? <span className="tag">시작 옵션 미완료</span>
               : game.installed ? <span className="tag">적용됨</span>

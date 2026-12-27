@@ -43,7 +43,7 @@ const ui = {
     <button data-reorder onFocus={onGamepadFocus} onBlur={onGamepadBlur} onClick={onActivate}>{children}</button>,
   DropdownItem: ({label,selectedOption,rgOptions,onChange}:any)=><label>{label}<select value={selectedOption} onChange={e=>onChange(rgOptions[e.target.selectedIndex])}>{rgOptions.map((x:any,i:number)=><option key={i} value={x.data}>{x.label}</option>)}</select></label>,
   Router: w.overlayRouter={},
-  Navigation: {Navigate:(route:string)=>{w.visited=route},CloseSideMenus:()=>{}},
+  Navigation: {NavigateBack:()=>{w.qaBack=(w.qaBack||0)+1},Navigate:(route:string)=>{w.visited=route},CloseSideMenus:()=>{}},
   DialogButton: ({ className, disabled, onClick, children, style, "aria-label":label }: any) => (
     <button aria-label={label} className={className} disabled={disabled} onClick={onClick} style={style}>
       {children}
@@ -54,8 +54,8 @@ const ui = {
     <button role="tab" aria-selected="true" aria-controls="test-content">{activeTab}</button>
     <div id="test-content">{tabs.find((t:any)=>t.id===activeTab)?.content}</div>
   </>,
-  Focusable: React.forwardRef<HTMLDivElement,any>(({ children, className, onButtonDown, style },ref) => <div ref={ref} className={className} style={style}
-    onKeyDown={e=>onButtonDown?.({detail:{button:e.key==="q"?5:e.key==="e"?6:0},preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation()})}>{children}</div>),
+  Focusable: React.forwardRef<HTMLDivElement,any>(({ children, className, onButtonDown, onCancel, style },ref) => <div ref={ref} className={className} style={style}
+    onKeyDown={e=>e.key==="Escape"?onCancel?.(e):onButtonDown?.({detail:{button:e.key==="q"?5:e.key==="e"?6:0},preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation()})}>{children}</div>),
   TextField: ({ value, placeholder, onChange }: any) => (
     <input value={value} onChange={onChange} placeholder={placeholder} />
   ),
@@ -143,6 +143,9 @@ const api = {
   _version: 2,
   toaster: { toast: () => {} },
   callable: (method: string) => async (appid = 0, action?:string) => {
+    if (method === "game_builds" && w.failBuilds) throw Error("offline");
+    if (method === "game_builds") return {builds:w.testBuilds || {},names:{3489700:"Stellar Blade™",2638890:"Onimusha: Way of the Sword"}};
+    if (method === "game_snapshot") return w.testSnapshot || null;
     if (method === "eclipse_available") return !w.standaloneEclipse;
     if (method === "eclipse_catalog") return {needs_refresh:false};
     if (method === "eclipse_download") {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
+import { profileWarning, optionWarnings, combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
 
 const deck: Status = {
   ok: true,
@@ -717,4 +717,65 @@ test("Audit4 reapplying a wrapper after env signal switches preserves those swit
     const old = plan(base, {renderer:"mako"}).text;
     assert.equal(plan(old, {renderer:"lsfg"}).text, plan(base, {renderer:"lsfg"}).text);
   }
+});
+test("option diagnostics distinguish conflicts from normal launch arguments", () => {
+  assert.deepEqual(optionWarnings("-windowed -dx12",deck),[]);
+  assert.deepEqual(optionWarnings('WINEDLLOVERRIDES="dxgi=n,b;d3d12=n,b" %command% -dx12',deck),[]);
+  for (const [args, expected] of [
+    ["SteamDeck=0 SteamDeck=1 %command%", "SteamDeck"],
+    ['%command% "-dx12" -force-d3d11', "DX11"],
+    ["%command% %command%", "중복"],
+    ["PROTON_FSR4_MODEL=int8 FSR4_MODEL=fp8 %command%", "충돌"],
+    ["SteamDeck=0", "누락"],
+    ['WINEDLLOVERRIDES="dxgi=n,b;DXGI=b" %command%', "DLL"],
+    ["/home/old/.local/bin/mako-run ~/.lsfg %command%", "MAKO"],
+  ]) assert.ok(optionWarnings(args,deck).join().includes(expected), args);
+  assert.match(optionWarnings("mako-run %command%",{...deck,lsfgProfile:true}).join(),/LSFG/);
+});
+
+test("diagnostics handle API aliases, command case and plain arguments", () => {
+  assert.match(optionWarnings("-use-d3d11 -force-vulkan",deck).join(),/Vulkan/);
+  assert.match(optionWarnings("%command% -directx12 -d3d11",deck).join(),/DX12/);
+  assert.match(optionWarnings("%COMMAND% %command%",deck).join(),/중복/);
+  assert.deepEqual(optionWarnings("-profile name=test -windowed",deck),[]);
+  assert.deepEqual(optionWarnings("-dx12 -use-d3d12",deck),[]);
+});
+
+test("wrapper environment assignments and operands are distinguished", () => {
+  assert.match(optionWarnings("SteamDeck=0 flatpak run --env=SteamDeck=1 %command%",deck).join(),/SteamDeck/);
+  assert.match(optionWarnings("SteamDeck=0 bwrap --setenv SteamDeck 1 %command%",deck).join(),/SteamDeck/);
+  assert.deepEqual(optionWarnings("env --chdir ~/.lsfg mako-run %command%",deck),[]);
+  assert.deepEqual(optionWarnings("bwrap --setenv DIR ~/.lsfg mako-run %command%",deck),[]);
+});
+test("Fix3 missing command after an absolute env path is detected",()=>{
+  assert.match(optionWarnings("/usr/bin/env SteamDeck=0 -dx12",deck).join(),/누락/);
+  assert.throws(()=>plan("/usr/bin/env SteamDeck=0 -dx12",{}),/%command%/);
+});
+test("Fix4 ignore literal titles and arguments beyond the game separator",()=>{
+  for (const input of ['%command% -title "-dx11" -dx12','%command% -dx11 -- -force-vulkan','-note -dx12 -dx11'])
+    assert.deepEqual(optionWarnings(input,deck),[]);
+  assert.match(optionWarnings("%command% --name -- -dx11 -dx12",deck).join(),/DX11/);
+});
+
+test("Fix5 unavailable LSFG profiles gate other frame generators, not FSR alone",()=>{
+  const unreadable={...deck,lsfgProfile:null};
+  for(const input of [{renderer:"mako" as const},{renderer:"lsfg" as const},{mlfg:true}])
+    assert.match(profileWarning(settings(input),unreadable),/LSFG-VK/);
+  assert.equal(profileWarning(defaults,unreadable),"");
+  assert.equal(profileWarning(settings({fsr:false,mlfg:true}),unreadable),"");
+  assert.equal(profileWarning(settings({renderer:"mako"}),{...unreadable,lsfgAbsent:true}),"");
+  assert.equal(profileWarning(settings({renderer:"mako"}),deck),"");
+});
+
+test("Fix5 missing env operand must not consume the game or a new wrapper",()=>{
+  for(const opt of ["-C","--chdir","-va","--argv0","--chdir="]) {
+    const line="env "+opt+" %command%";
+    assert.throws(()=>plan(line,{renderer:"mako"}),/env/);
+    assert.match(optionWarnings(line,deck).join(),/env/);
+  }
+  assert.deepEqual(optionWarnings("env -C /tmp -- %command%",deck),[]);
+});
+test("Fix5 recognize MLFG aliases and equivalent Wine modes",()=>{
+  assert.match(optionWarnings("MLFG_UPGRADE=1 PROTON_MLFG_UPGRADE=0 %command%",deck).join(),/MLFG_UPGRADE 값 충돌/);
+  assert.match(optionWarnings('WINEDLLOVERRIDES="dxgi=n,b; DXGI = n, b" %command%',deck).join(),/재정의 중복/);
 });

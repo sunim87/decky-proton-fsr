@@ -361,8 +361,16 @@ export function backup(g: Game): Backup | null {
   const b = load<Backup>(key(g) + ":undo");
   return b && typeof b.before === "string" && typeof b.after === "string" ? b : null;
 }
+// Display reads tolerate malformed storage. A write must never treat an
+// unreadable recovery record as a blank slot.
+export function checkedBackup(g: Game) {
+  const record = backup(g);
+  if (!record && localStorage.getItem(key(g) + ":undo") !== null)
+    throw Error("기존 시작 옵션 백업을 읽을 수 없어 변경을 중단했습니다.");
+  return record;
+}
 export function replaceComboBackup(g:Game, prior:Backup|null,before:string,after:string,retain=false){
-  if(JSON.stringify(backup(g))!==JSON.stringify(prior))throw Error("조합 백업이 변경되었습니다.");
+  if(JSON.stringify(checkedBackup(g))!==JSON.stringify(prior))throw Error("조합 백업이 변경되었습니다.");
   if(!prior)return;
   const k = key(g) + ":undo";
   const value = before === after && !retain ? null : JSON.stringify({name:prior.name,before,after,pending:false});
@@ -416,7 +424,7 @@ export async function commit(
     if (key(g) + ":undo" !== k) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
     const setter = writer(g);
     if (!setter) throw Error("Steam에서 쓰기를 지원하지 않습니다. 복사를 사용하세요.");
-    const prior = backup(g);
+    const prior = checkedBackup(g);
     if (JSON.stringify(prior) !== JSON.stringify(expectedBackup))
       throw Error("확인 중에 백업이 바뀌었습니다. 시작 옵션을 다시 확인하세요.");
     if (restore && (prior?.before !== next || !matchesApplied(prior, expected)))

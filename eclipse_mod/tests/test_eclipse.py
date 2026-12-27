@@ -72,7 +72,8 @@ class ManagerTests(unittest.TestCase):
             eclipse.https_context.cache_clear()
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).parents[1])
+        # Keep game fixtures outside the release file set, even during a concurrent build.
+        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
         self.base = Path(self.temp.name)
         self.plugin = self.base / 'plugin'
         self.plugin.mkdir()

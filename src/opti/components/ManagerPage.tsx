@@ -1,4 +1,4 @@
-import { ButtonItem, PanelSection, PanelSectionRow, Tabs } from "@decky/ui";
+import { Focusable, Navigation, ButtonItem, PanelSection, PanelSectionRow, Tabs } from "@decky/ui";
 import {css} from "../../theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getStatus, preparePayload } from "../api";
@@ -123,6 +123,28 @@ export function ManagerPage() {
     setSelection({ path: game.path, name: game.name, appid: game.appid });
   };
 
+  const page = useRef<HTMLDivElement>(null);
+  const leaveManager = useCallback((event: Event) => {
+    if (event.defaultPrevented ||
+        (event.target as HTMLElement)?.closest?.('input,textarea,[contenteditable=true],[role=dialog]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    ++targetRequest.current;
+    Navigation.NavigateBack();
+  }, []);
+
+  // Steam Tabs consumes Cancel from its contents to focus the tab strip.
+  // Intercept only the main games list, never a detail panel or modal.
+  useEffect(() => {
+    const element = page.current;
+    if (!element || selection || tab !== "games") return;
+    const cancel = (event: Event) => {
+      if ((event.target as HTMLElement)?.closest?.(".optiWide,.optiCompact")) leaveManager(event);
+    };
+    element.addEventListener("vgp_oncancel", cancel, true);
+    return () => element.removeEventListener("vgp_oncancel", cancel, true);
+  }, [selection, tab, leaveManager]);
+
   const checking = useRef(false);
   const prepare = useCallback(async () => {
     if (checking.current) return;
@@ -152,7 +174,9 @@ export function ManagerPage() {
     !payloadError && status && !status.extracted && (!status.archive_present || !status.extractor);
 
   return (
-    <div
+    <Focusable
+      ref={page}
+      onCancel={event => { if (!selection) leaveManager(event); }}
       className="dfsr optiPage"
       style={{
         marginTop: "40px",
@@ -287,6 +311,6 @@ export function ManagerPage() {
           ]}
         />
       )}
-    </div>
+    </Focusable>
   );
 }

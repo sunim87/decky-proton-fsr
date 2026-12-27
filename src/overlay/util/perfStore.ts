@@ -40,6 +40,12 @@ export class prefStore {
       const factory = ui.findModuleExport?.(matches);
       if (factory) return factory;
     } catch {}
+    // On SteamOS 3.10 the performance class can be a scoped variable only.
+    // Its first Get() starts the Steam subscription before settings are ready.
+    try {
+      const factory = (window as any).DFLModules?.findVar?.(matches);
+      if (factory) return factory;
+    } catch {}
     // Older Decky builds only expose the module, not the individual exports.
     try {
       return ui.findModuleChild?.((mod: any) => {

@@ -692,3 +692,13 @@ test("Audit5 management ignores noncanonical or out-of-range backup keys",()=>{
   }
   assert.deepEqual(backedGames().map(g=>g.id),[123,4294967295]);
 });
+
+test("a corrupt recovery record must survive a new launch option request", async () => {
+  const k = "decky-fsr:v1:15:app:2358720:undo";
+  for (const broken of ["{", "null", '{"before":0,"after":"saved"}']) {
+    map.set(k,broken);
+    await assert.rejects(commit(game, "", "new"), /백업/);
+    assert.equal(map.get(k),broken);
+    assert.equal(called,0);
+  }
+});

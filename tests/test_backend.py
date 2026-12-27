@@ -626,6 +626,15 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(status["lsfgProfile"])
                 self.assertIsNone(status["lsfgDll"])
 
+    async def test_lsfg_comments_are_not_a_complete_profile_snapshot(self):
+        for data in (b"# saving profiles\n", b"\xef\xbb\xbf  # comment\r\n"):
+            put(self.conf, data)
+            status = await self.backend.get_status(19)
+            self.assertIsNone(status["lsfgProfile"])
+            self.assertFalse(status["lsfgAbsent"])
+        put(self.conf, b"profile = []\n")
+        self.assertFalse((await self.backend.get_status(19))["lsfgProfile"])
+
     async def test_lsfg_skip_system_parser_when_unnecessary(self):
         with patch.object(subprocess, "run") as run:
             with patch.object(main, "tomllib", None):

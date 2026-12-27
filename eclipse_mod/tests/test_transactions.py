@@ -18,6 +18,16 @@ class TransactionTests(unittest.TestCase):
         self.journal = self.manager.journal('123')
         self.backup = self.journal.parent / 'original/game/game.exe'
 
+    def test_fix5_cancelled_foreground_has_no_error_or_rollback(self):
+        from eclipse_mod.transfer import Cancelled
+        with patch.object(self.manager, "download", side_effect=Cancelled("다운로드를 취소했습니다.")):
+            result = self.manager.apply("test", "123")
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.manager.status()["phase"], "cancelled")
+        self.assertEqual(self.exe.read_bytes(), b"ORIGINAL")
+        self.assertFalse(self.journal.exists())
+        self.assertIsNone(self.manager.downloads.foreground)
+
     def test_opti_collision_checks_real_destination(self):
         (self.root / ".decky-optiscaler.json").write_text(json.dumps({"files":["bin/DXGI.dll"]}))
         plans={1:dict(scope="game",target=self.root / "bin/dxgi.dll")}

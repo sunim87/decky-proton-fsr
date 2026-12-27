@@ -70,7 +70,7 @@ export class RunningApps {
   }
 
   static normalizeId(value: unknown) {
-    if (typeof value !== "number" && !(typeof value === "string" && /^-?\d+$/.test(value))) return DEFAULT_APP;
+    if (typeof value !== "number" && !(typeof value === "string" && /^(?:0|-?[1-9]\d{0,9})$/.test(value))) return DEFAULT_APP;
     const id=Number(value);
     return Number.isInteger(id) && id>=-2147483648 && id<=4294967295 ? String(id>>>0) : DEFAULT_APP;
   }
