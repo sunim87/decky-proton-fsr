@@ -14,8 +14,22 @@ MODULES = {
 
 
 def builds(games):
-    return {g["appid"]: g["build"] for g in games
-            if g.get("source") == "steam" and re.fullmatch(r"[1-9]\d*", g.get("build") or "")}
+    result = {}
+    for game in games:
+        if not isinstance(game, dict) or game.get("source") != "steam":
+            continue
+        appid, build = game.get("appid"), game.get("build")
+        if type(appid) not in (int, str) or type(build) not in (int, str):
+            continue
+        if type(appid) is int and not 0 < appid <= 0xffffffff:
+            continue
+        if type(build) is int and not 0 < build < 10**20:
+            continue
+        appid, build = str(appid), str(build)
+        if (re.fullmatch(r"[1-9][0-9]{0,9}", appid) and int(appid) <= 0xffffffff
+                and re.fullmatch(r"[1-9][0-9]{0,19}", build)):
+            result[appid] = build
+    return result
 
 
 def process_ids(appid):
@@ -44,20 +58,26 @@ def snapshot(appid, uid, proc=Path("/proc")):
                 env = {k: v for pair in f.read(262144).split(b"\0")[:-1]
                        for k, _, v in [pair.partition(b"=")]
                        if k in (b"SteamAppId", b"SteamGameId", b"PROTON_FSR4_MODEL",
-                                b"FSR4_MODEL", b"PROTON_FSR4_UPGRADE", b"LSFGVK_ENV")}
+                                b"FSR4_MODEL", b"PROTON_FSR4_UPGRADE", b"FSR4_UPGRADE",
+                                b"LSFGVK_ENV", b"ENABLE_LSFG", b"MLFG_UPGRADE", b"PROTON_MLFG_UPGRADE",
+                                b"PROTON_FSR4_INDICATOR", b"FSR4_INDICATOR")}
             steam_id = env.get(b"SteamAppId")
             if steam_id in (None, b"", b"0"):
                 steam_id = env.get(b"SteamGameId")
             if steam_id not in ids:
                 continue
             matched += 1
-            if env.get(b"PROTON_FSR4_UPGRADE") not in (None, b"", b"0"):
+            if any(env.get(key) not in (None, b"", b"0") for key in (b"PROTON_FSR4_UPGRADE", b"FSR4_UPGRADE")):
                 configured.add("FSR4")
             for key in (b"PROTON_FSR4_MODEL", b"FSR4_MODEL"):
                 model = env.get(key)
                 if model in (b"fp8", b"int8", b"int8_lite", b"int8_rdna2"):
                     configured.add("모델 " + model.decode())
-            if env.get(b"LSFGVK_ENV") == b"1":
+            if any(env.get(key) == b"1" for key in (b"PROTON_FSR4_INDICATOR", b"FSR4_INDICATOR")):
+                configured.add("버전 표시")
+            if any(env.get(key) == b"1" for key in (b"PROTON_MLFG_UPGRADE", b"MLFG_UPGRADE")):
+                configured.add("MLFG")
+            if any(env.get(key) == b"1" for key in (b"LSFGVK_ENV", b"ENABLE_LSFG")):
                 configured.add("LSFG-VK")
             try:
                 if (pid / "comm").read_text(errors="replace").strip() in ("mako", "mako-run"):

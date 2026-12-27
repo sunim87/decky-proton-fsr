@@ -1,7 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
-  backedGames,optionGame,sendOptions,liveOptions,account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
+  confirmPending,verificationClock,backedGames,optionGame,sendOptions,liveOptions,account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
   copy, prefs, savePrefs, forget, verifySource, canSet,
 } from "../src/steam";
 import { defaults, parts, type Status } from "../src/commands";
@@ -178,15 +178,19 @@ test("if Steam stops responding after preview, disk cannot authorize apply or re
 });
 test("a stale disk match cannot verify a write before Steam returns the actual result", async () => {
   const register = glob.SteamClient.Apps.RegisterForAppDetails;
+  let diskReads = 0;
   glob.SteamClient.Apps.SetAppLaunchOptions = () => {
+    called++;
     delete glob.SteamClient.Apps.RegisterForAppDetails;
-    glob.backend = () => {
+    glob.backend = () => { diskReads++; return "requested"; };
+    setTimeout(() => {
       value = "-user-edit";
       glob.SteamClient.Apps.RegisterForAppDetails = register;
-      return "requested";
-    };
+    }, 150);
   };
   await assert.rejects(commit(game, "", "requested"), /저장 결과/);
+  assert.equal(diskReads, 0);
+  assert.equal(called, 1);
   assert.equal(backup(game)?.pending, true);
   assert.equal(value, "-user-edit");
 });
@@ -227,7 +231,7 @@ test("a silently dropped backup deletion is reported as a failure", async () => 
   assert.equal(value, "");
   assert.equal(backup(game)?.after, "first");
 });
-test("the live Steam value can confirm a write when the setter never acknowledges it", {timeout: 4000}, async () => {
+test("the live Steam value can confirm a write when the setter never acknowledges it", {timeout: 6500}, async () => {
   glob.SteamClient.Apps.SetAppLaunchOptions = (_: number, next: string) => {
     called++;
     value = next;
@@ -701,4 +705,220 @@ test("a corrupt recovery record must survive a new launch option request", async
     assert.equal(map.get(k),broken);
     assert.equal(called,0);
   }
+});
+
+test("Steam short-lived echo must not confirm an apply or erase the original",async()=>{
+  const apps=glob.SteamClient.Apps;
+  const times:number[]=[];
+  let sent=0;
+  value="-old";
+  apps.RegisterForAppDetails=undefined;
+  apps.GetAppLaunchOptions=async()=>{if(sent)times.push(performance.now()-sent);return value;};
+  apps.SetAppLaunchOptions=(_:number,v:string)=>{
+    sent=performance.now();called++;value=v;
+    setTimeout(()=>{value="-old"},450);
+  };
+  await assert.rejects(commit(game,"-old","new"),/돌아갔/);
+  assert.equal(called,1);
+  assert.ok(times.length===3 && times[1]>=970 && times[2]>=2970);
+  assert.equal(backup(game)?.before,"-old");
+  assert.equal(backup(game)?.pending,true);
+});
+test("Steam restore reverting after one second keeps the confirmed backup",async()=>{
+  await commit(game,"","first");
+  const prior=backup(game);
+  glob.SteamClient.Apps.SetAppLaunchOptions=()=>{
+    value="";setTimeout(()=>{value="first"},1500);
+  };
+  await assert.rejects(commit(game,"first","",true),/돌아갔/);
+  assert.deepEqual(backup(game),prior);
+});
+test("Steam external change between samples is preserved without retry",async()=>{
+  glob.SteamClient.Apps.SetAppLaunchOptions=()=>{
+    called++;value="new";setTimeout(()=>{value="user change"},300);
+  };
+  await assert.rejects(commit(game,"","new"),/저장 결과/);
+  assert.equal(value,"user change");
+  assert.equal(called,1);
+  assert.equal(backup(game)?.pending,true);
+});
+test("Steam subscription-only shortcut must retain the value across samples",async()=>{
+  await commit(sc,"","shortcut argument");
+  assert.equal(backup(sc)?.pending,false);
+  assert.equal(called,1);
+});
+
+for (const mode of ["late", "missed", "cached", "disconnected", "unchanged"]) {
+  test("Steam verification handles " + mode + " without repeating the write",async ctx=>{
+    const apps=glob.SteamClient.Apps;
+    delete apps.RegisterForAppDetails;
+    let n=0;
+    const slots:number[]=[];
+    ctx.mock.method(verificationClock,"wait",async (_:number,offset:number)=>{slots.push(offset);});
+    apps.GetAppLaunchOptions=()=>{
+      if (!called) return "";
+      n++;
+      if (mode==="disconnected") delete apps.GetAppLaunchOptions;
+      if (mode==="cached" || (mode==="missed" && n===3)) throw Error("offline");
+      if (mode==="unchanged" || (mode==="late" && n<=3)) return "";
+      return value;
+    };
+    glob.appDetailsStore={GetAppDetails:()=>({strLaunchOptions:value})};
+    if (mode==="cached" || mode==="disconnected" || mode==="unchanged") {
+      await assert.rejects(commit(game,"","new"),/저장 결과/);
+      assert.equal(backup(game)?.pending,true);
+      assert.equal(n,mode==="disconnected"?1:4);
+    } else {
+      await commit(game,"","new");
+      assert.equal(backup(game)?.pending,false);
+      assert.equal(n,5);
+      assert.deepEqual(slots,[0,1000,3000,4000,5000]);
+    }
+    assert.equal(called,1);
+  });
+}
+test("a broken live callback cannot authorize a write from stale cache",async()=>{
+  glob.appDetailsStore={GetAppDetails:()=>({strLaunchOptions:""})};
+  glob.SteamClient.Apps.RegisterForAppDetails=()=>{throw Error("offline")};
+  await assert.rejects(commit(game,"","new"),/캐시/);
+  assert.equal(called,0);
+  assert.equal(backup(game),null);
+});
+
+test("preflight retries a dropped reader before falling back to stale disk",async()=>{
+  const apps=glob.SteamClient.Apps, register=apps.RegisterForAppDetails;
+  glob.backend=()=>"-disk";
+  apps.RegisterForAppDetails=()=>{apps.RegisterForAppDetails=register;throw Error("reconnecting")};
+  await commit(game,"","wanted");
+  assert.equal(called,1);
+  assert.equal(backup(game)?.after,"wanted");
+});
+test("preflight waits for delayed details before overwriting cached options",async()=>{
+  glob.SteamClient.Apps.RegisterForAppDetails=(_:number,cb:any)=>{
+    cb({strLaunchOptions:""});
+    const timer=setTimeout(()=>cb({strLaunchOptions:"-private"}),65);
+    return {unregister(){clearTimeout(timer)}};
+  };
+  await assert.rejects(commit(game,"","wanted"),/다시 읽/);
+  assert.equal(called,0);
+  assert.equal(backup(game),null);
+});
+test("preflight retries a conflict only with agreement from both readers",async()=>{
+  const apps=glob.SteamClient.Apps;
+  let n=0;
+  apps.GetAppLaunchOptions=()=>++n===1?"-cached":value;
+  assert.equal((await read(game))?.value,"");
+  assert.equal(n,2);
+  apps.GetAppLaunchOptions=()=>{delete apps.GetAppLaunchOptions;return "-other"};
+  await assert.rejects(commit(game,"","wanted"),/다시 읽/);
+  assert.equal(called,0);
+});
+test("preflight reconnect never crosses accounts",async()=>{
+  const apps=glob.SteamClient.Apps;
+  apps.RegisterForAppDetails=()=>{setTimeout(()=>glob.g_AccountID=32,40);throw Error("offline")};
+  await assert.rejects(commit(game,"","wanted"),/계정/);
+  assert.equal(called,0);
+});
+
+test("manual reread confirms a delayed write without resending or losing undo",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  value="-original";
+  glob.SteamClient.Apps.SetAppLaunchOptions=()=>{called++};
+  await assert.rejects(commit(game,value,"wanted"),/저장 결과/);
+  value="wanted";
+  assert.equal(await confirmPending(game,value,15),true);
+  assert.equal(backup(game)?.pending,false);
+  assert.equal(backup(game)?.before,"-original");
+  assert.equal(called,1);
+});
+test("manual reread cannot confirm an edit or replace newer undo",async ctx=>{
+  const k="decky-fsr:v1:15:app:2358720:undo";
+  const prior={name:game.name,before:"-old",after:"wanted",pending:true};
+  map.set(k,JSON.stringify(prior));
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  value="-edited";
+  assert.equal(await confirmPending(game,"wanted",15),false);
+  assert.deepEqual(backup(game),prior);
+  value="wanted";
+  const register=glob.SteamClient.Apps.RegisterForAppDetails;
+  glob.SteamClient.Apps.RegisterForAppDetails=(...args:any[])=>{
+    map.set(k,JSON.stringify({...prior,before:"newer"}));return register(...args);
+  };
+  assert.equal(await confirmPending(game,"wanted",15),false);
+  assert.equal(backup(game)?.before,"newer");
+  assert.equal(called,0);
+});
+
+test("async reply lost without applying must keep backup and never resend",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  value="original";
+  glob.SteamClient.Apps.SetAppLaunchOptions=async()=>{called++;throw Error("lost")};
+  await assert.rejects(commit(game,value,"wanted"),/저장 결과/);
+  assert.equal(called,1);
+  assert.equal(backup(game)?.pending,true);
+  assert.equal(backup(game)?.before,"original");
+});
+test("async reply lost during shortcut edit still requires live verification",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  glob.SteamClient.Apps.SetShortcutLaunchOptions=async(_:number,v:string)=>{
+    called++;value=v;throw Error("reply lost");
+  };
+  await commit(sc,"","wanted");
+  assert.equal(called,1);
+  assert.equal(backup(sc)?.pending,false);
+});
+test("async explicit refusal cannot be masked by a matching cached echo",async()=>{
+  glob.SteamClient.Apps.SetAppLaunchOptions=async(_:number,v:string)=>{
+    called++;value=v;return false;
+  };
+  await assert.rejects(commit(game,"","wanted"),/거절/);
+  assert.equal(called,1);
+  assert.equal(backup(game),null);
+});
+
+test("silent first subscription reconnects before using the disk fallback",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const apps=glob.SteamClient.Apps, register=apps.RegisterForAppDetails;
+  let dropped=0,diskReads=0;
+  glob.backend=()=>{diskReads++;return "-stale"};
+  apps.RegisterForAppDetails=()=>{
+    apps.RegisterForAppDetails=register;
+    return {unregister(){dropped++}};
+  };
+  await commit(game,"","wanted");
+  assert.equal(diskReads,0);
+  assert.equal(dropped,1);
+  assert.equal(called,1);
+  assert.equal(backup(game)?.pending,false);
+});
+test("late details get their full settle window before falling back",async()=>{
+  let subscriptions=0;
+  glob.SteamClient.Apps.RegisterForAppDetails=(_:number,cb:any)=>{
+    subscriptions++;
+    const a=setTimeout(()=>cb({strLaunchOptions:"-cached"}),1440);
+    const b=setTimeout(()=>cb({strLaunchOptions:"-fresh"}),1515);
+    return {unregister(){clearTimeout(a);clearTimeout(b);released++}};
+  };
+  assert.deepEqual(await read(game),{value:"-fresh",launcher:false});
+  assert.equal(subscriptions,1);
+  assert.equal(released,1);
+});
+test("two silent subscriptions release both handles and cannot authorize a cached write",async()=>{
+  glob.SteamClient.Apps.RegisterForAppDetails=()=>({unregister(){released++}});
+  glob.backend=()=>"";
+  await assert.rejects(commit(game,"","wanted"),/설정 파일/);
+  assert.equal(released,2);
+  assert.equal(called,0);
+  assert.equal(backup(game),null);
+});
+test("silent reader reconnect cannot overwrite a newer manual edit",async()=>{
+  const apps=glob.SteamClient.Apps, register=apps.RegisterForAppDetails;
+  apps.RegisterForAppDetails=()=>{
+    apps.RegisterForAppDetails=register;
+    return {unregister(){value="-manual";released++}};
+  };
+  await assert.rejects(commit(game,"","wanted"),/다시 읽/);
+  assert.equal(called,0);
+  assert.equal(value,"-manual");
+  assert.equal(released,2);
 });

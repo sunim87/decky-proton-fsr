@@ -1,3 +1,4 @@
+import { zenlessMode } from "../../zenless";
 import {account} from "../../steam";
 import {saveOpti,checkOptiAccount} from "../../layers";
 import {
@@ -17,6 +18,7 @@ import {
   currentLaunchOptions,
 
   UNCONFIRMED_LAUNCH,
+  supportsLauncherChoice,
   launchForInstalledProxy,
   mergeLaunchOptions,
   backupLaunchOptions,
@@ -193,7 +195,10 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
 
   // An .asi build is loaded by an ASI loader, so Proton has nothing to shadow.
   const asi = filename.toLowerCase().endsWith(".asi");
-  const launchOption = launchForInstalledProxy(filename, plan?.available && !plan.blocked_reason ? plan : null);
+  const [skipChoice, setSkipChoice] = useState<boolean>();
+  const activePlan = plan?.available && !plan.blocked_reason ? plan : null;
+  const skipLauncher = skipChoice ?? zenlessMode(launchNow) ?? true;
+  const launchOption = launchForInstalledProxy(filename, activePlan, skipLauncher);
   const needsLaunch = launchOption.trim() !== "%command%";
   // A wiki refresh may alter the Steam command without changing the proxy.
   useLayoutEffect(() => () => { ++operation.current; }, [
@@ -256,7 +261,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
           const old = detail.install;
           const previous = old.installed && old.managed && old.filename && old.filename !== filename
             && old.path === target && old.launch_record?.recorded
-            ? launchForInstalledProxy(old.filename, plan?.available && !plan.blocked_reason ? plan : null)
+            ? launchForInstalledProxy(old.filename, activePlan, zenlessMode(launchNow) ?? true)
             : undefined;
           if (needsLaunch || previous) setOffer({ id, previous });
         }
@@ -639,6 +644,12 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
       ) : null}
 
       <PanelSection title="Steam 시작 옵션">
+        {supportsLauncherChoice(activePlan) && <PanelSectionRow>
+          <ToggleField label="런처 건너뛰기" checked={skipLauncher}
+            disabled={busy || savingConfig || loadingWiki || !!running}
+            description="시작 옵션을 적용할 때 반영됩니다. 꺼도 DX12와 DXVK 설정은 유지됩니다."
+            onChange={setSkipChoice} />
+        </PanelSectionRow>}
         <PanelSectionRow>
           <Notice tone={needsLaunch ? "warn" : "info"}>
             {asi ? (

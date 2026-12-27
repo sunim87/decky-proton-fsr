@@ -35,7 +35,15 @@ export class Backend {
     for (const [index, body] of this.interrupted) this.applyConfig(index, body);
   }
 
-  public static flush() { return this.saving; }
+  public static async flush() {
+    const session = this.saveSession;
+    while (session === this.saveSession) {
+      const latest = this.saving;
+      const result = await latest;
+      if (latest === this.saving && session === this.saveSession) return result;
+    }
+    return false;
+  }
 
   public static async finish() {
     const generation = this.generation;

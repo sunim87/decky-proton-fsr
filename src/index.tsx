@@ -14,6 +14,7 @@ import {
   appPage,
   backup,
   canSet,
+  confirmPending,
   copy,
   diskWarning,
   hasPrefs,
@@ -55,7 +56,7 @@ let selectionRevision = 0;
 const writes = new Map<string, Promise<void>>();
 let recentWrite: { key: string; value: string; until: number } | undefined;
 const writeKey = (owner: number, game: Game) => owner + ":" + !!game.shortcut + ":" + game.id;
-async function panelOptions(g: Game, owner: number) {
+async function panelOptions(g: Game, owner: number, manual = false) {
   const key = writeKey(owner, g);
   const pending = writes.get(key);
   if (pending) await pending.catch(() => {});
@@ -70,7 +71,14 @@ async function panelOptions(g: Game, owner: number) {
     result = await read(g);
   }
   if(owner===account() && result && !result.disk){
-    try{reconcile(g,result.value)}catch{ return null }
+    try {
+      const prior = backup(g);
+      if (manual && prior?.pending && prior.after === result.value && !result.launcher) {
+        if (!await confirmPending(g, result.value, owner)) return owner === account() ? read(g) : null;
+      }
+      if (owner !== account()) return null;
+      reconcile(g,result.value);
+    } catch { return null; }
   }
   return result;
 }
@@ -116,6 +124,7 @@ function Panel() {
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState("");
   const [copied, check] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<{key:string; undo:boolean; message:string}>();
   const [msg, display] = useState("");
   const [see, toggle] = useState(false);
   const [carry, setCarry] = useState(false);
@@ -128,6 +137,7 @@ function Panel() {
   const builds = useBuilds(games, tab === 0 || tab === 1);
   const id = game?.id || 0;
   const [loadedAccount, setLoadedAccount] = useState(account);
+  const failure = game && loadedAccount === account() && saveFailure?.key === writeKey(loadedAccount, game) ? saveFailure : undefined;
   const prev = game && loadedAccount === account() ? backup(game) : null;
   function cancelCopy() {
     copyRequest.current++;
@@ -142,7 +152,7 @@ function Panel() {
       toaster.toast({ title: manifest.name, body });
     } catch {}
   }
-  async function load(g?: Game, change = false, draft?: Settings) {
+  async function load(g?: Game, change = false, draft?: Settings, manual = false) {
     selectionRevision++;
     const k = ++gen.current;
     const request = ++statusRequest.current;
@@ -161,7 +171,7 @@ function Panel() {
     }
     received(undefined);
     error("");
-    const fetchOptions = g ? panelOptions(g, owner) : Promise.resolve(null);
+    const fetchOptions = g ? panelOptions(g, owner, manual) : Promise.resolve(null);
     try {
       const data = await statusFor(g?.id || 0);
       if (k === gen.current && request === statusRequest.current) show(data);
@@ -173,6 +183,10 @@ function Panel() {
     }
     const got = await fetchOptions;
     if (k === gen.current) {
+      if (manual && g && owner === account() && got && !got.disk && !got.launcher) {
+        const key = writeKey(owner, g);
+        setSaveFailure(old => old?.key === key ? undefined : old);
+      }
       received(owner === account() ? got : null);
     }
   }
@@ -399,11 +413,13 @@ function Panel() {
       </>,
       undo ? "복원" : "적용",
       () =>
-        void work("Steam 저장 확인 중", async () => {
+        void work("Steam 시작 옵션 저장 확인 중 · 보통 3~5초", async () => {
           if (selection !== selectionRevision || account() !== loadedAccount)
             throw Error("선택한 게임이나 Steam 계정이 바뀌었습니다. 다시 확인하세요.");
           const key = writeKey(loadedAccount, game);
           if (writes.has(key)) throw Error("이미 변경 중입니다.");
+          setSaveFailure(undefined);
+          let submitted = false;
           const saving = (async () => {
             if (!undo) {
               const fresh = await verifyProfile(selection);
@@ -414,6 +430,7 @@ function Panel() {
               if (!st || parts(s, fresh).standalone !== preview)
                 throw Error("설치 경로가 바뀌었습니다. 다시 확인하세요.");
             }
+            submitted = true;
             await commitCombo(game, current.value, next, undo, loadedAccount, prev,plan);
             recentWrite = { key, value: next, until: Date.now() + 10000 };
           })();
@@ -422,6 +439,12 @@ function Panel() {
             await saving;
             tell(game.name + (undo ? " 시작 옵션을 복원했습니다." : " 시작 옵션을 적용했습니다."));
             toggle(false);
+          } catch (err) {
+            if (submitted && loadedAccount === account()) {
+              setSaveFailure({key, undo, message: problem(err)});
+              if (!undo) toggle(true);
+            }
+            throw err;
           } finally {
             writes.delete(key);
             if (opened === gen.current) {
@@ -610,6 +633,13 @@ function Panel() {
                 {afterOnly.length > 0 && <div><strong>적용 예정</strong> · {afterOnly.join(" / ")}</div>}
               </div>}
               {current?.disk && <div className="warn">{diskWarning}</div>}
+              {failure && <div role="alert" className="warn">
+                <strong>{failure.undo ? "복원 확인 필요" : "적용 확인 필요"}</strong> · {failure.message}
+                <div>Steam 게임 속성 → 일반 → 시작 옵션을 다시 열어 확인하세요.</div>
+                {!failure.undo && <div>{see && plan
+                  ? "비어 있다면 아래 병합 결과를 확인하고 ‘복사’ 후 직접 붙여 넣으세요."
+                  : "기존 옵션을 따로 보관하고 ‘복사’한 명령과 비교하세요. 기존 값을 덮어쓰지 마세요."}</div>}
+              </div>}
               {empty ? (
                 <div className="hint">
                   {st.lsfgProfile ? "FSR을 켜면 시작 옵션을 만들 수 있습니다." : "FSR이나 프레임 생성 도구를 선택하세요."}
@@ -636,7 +666,7 @@ function Panel() {
                       }}
                     >
                       <Icon name={game ? "apply" : "pad"} />
-                      {!game ? "게임 선택" : unchanged ? (requirement || lsfg ? "설정 확인 필요" : "적용됨") : "게임에 적용"}
+                      {!game ? "게임 선택" : unchanged ? (failure || (prev?.pending && prev.after === current?.value) ? "저장 확인 필요" : requirement || lsfg ? "설정 확인 필요" : "적용됨") : "게임에 적용"}
                     </Btn>
                   </Row>
                   {game && !!requirement && !reason && (
@@ -653,7 +683,7 @@ function Panel() {
                   <div className="rule" />
                   <Btn cls="line thin flat" onClick={() => {
                     if (loadedAccount !== account()) void refresh(true);
-                    else void load(game);
+                    else void load(game, false, undefined, true);
                   }}>
                     <Icon name="refresh" size={14} />
                     <span className="grow">{current === undefined ? "읽는 중…" : "시작 옵션 다시 읽기"}</span>

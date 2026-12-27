@@ -152,6 +152,9 @@ try {
   await click("이클립스");
   await btn(/Cyberpunk 2077/).waitFor();
   await shot("eclipse");
+  await page.evaluate(()=>window.stallEclipse=true);
+  await page.waitForFunction(()=>!!window.releaseEclipse);
+
   const modSearch=page.getByPlaceholder("게임 이름 또는 App ID");
   await modSearch.fill("３４８９７００");
   await btn(/Stellar Blade/).first().waitFor();
@@ -162,13 +165,20 @@ try {
   assert.equal(await btn(/Stellar Blade/).count(),0);
   await modSearch.fill("");
   await page.evaluate(()=>window.testTransfer={phase:"download",message:"다운로드 중 · 77 / 423 MiB",percent:14,token:"sample",workers:6,speed:131072,eta:2768,appid:"3489700"});
-  await page.getByText(/128.0 KiB.*46분/).waitFor();
+  await page.getByText(/128.0 KiB.*46분/).waitFor({timeout:10000});
+  await page.evaluate(()=>window.releaseEclipse({phase:"idle",percent:0,message:"stale",appid:null}));
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByText(/128.0 KiB.*46분/).count(),1);
   await shot("eclipse-transfer");
   await page.getByText("다운로드 작업 1/3").waitFor();
+  await page.evaluate(()=>window.losePause=true);
   await click("일시정지");
   await page.getByText("일시정지 1개").waitFor();
   await click("이어받기");
   await btn("일시정지").waitFor();
+  await page.evaluate(()=>{window.losePause=false;window.latePause(false);});
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByText("다운로드 상태가 변경되었습니다.").count(),0);
   await page.evaluate(()=>window.testTransfer={phase:"cancelled",message:"다운로드를 취소했습니다.",percent:0,appid:"3489700"});
   await page.getByText("다운로드를 취소했습니다.").waitFor();
   assert.equal(await page.getByRole("progressbar").count(),0);
@@ -633,6 +643,7 @@ try {
   await btn("모드 다운로드 및 설치").waitFor();
   await page.evaluate(()=>window.testTransfer={phase:"download",appid:"2358720",message:"오공",percent:30});
   await page.waitForFunction(()=>Array.from(document.querySelectorAll("button")).some(el=>el.textContent.includes("모드 다운로드 및 설치")&&el.disabled));
+  await page.evaluate(()=>window.loseStart=true);
   await click("모드 다운로드");
   await page.getByText("다른 게임 다운로드").waitFor();
   await page.evaluate(()=>window.testTransfer={phase:"idle",percent:0,message:"",jobs:["1","2","3"].map(appid=>({appid,phase:"download",percent:1,message:"test"}))});
@@ -642,6 +653,9 @@ try {
   await page.evaluate(()=>window.testTransfer.cached=["stellar"]);
   await btn("모드 설치").waitFor();
   assert.ok(await btn("모드 설치").isEnabled());
+  await page.evaluate(()=>{window.loseStart=false;window.lateStart({ok:false,error:"오래된 응답"});});
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByText("오래된 응답").count(),0);
   await page.evaluate(()=>window.testTransfer=null);
   await btn("모드 다운로드 및 설치").waitFor();
   await click(/설치된 게임 목록/);
@@ -667,6 +681,24 @@ try {
     await page.evaluate(() => window.options[3489700]),
     'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12',
   );
+  // A beta client may echo the option before reverting it.
+  await page.evaluate(()=>{
+    const a=window.SteamClient.Apps, setter=a.SetAppLaunchOptions;
+    a.SetAppLaunchOptions=(id,v)=>{
+      const old=window.options[id];
+      a.SetAppLaunchOptions=setter;
+      setter(id,v);
+      setTimeout(()=>setter(id,old),450);
+    };
+  });
+  await click("게임에 적용");
+  await click("적용");
+  await page.getByRole("alert").filter({hasText:"원래 값으로 돌아갔습니다"}).waitFor();
+  assert.equal(await btn("적용됨").count(),0);
+  assert.ok(await page.getByRole("alert").getByText(/붙여 넣으세요/).count());
+  await click("복사");
+  await page.waitForFunction(v=>window.copied===v,preview);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("decky-fsr:v1:42:app:3489700:undo")).pending),true);
   await click("게임에 적용");
   await page.evaluate(() => window.hidePanel(true));
   await page.evaluate(() => {
@@ -684,6 +716,25 @@ try {
   await btn("적용됨").waitFor();
   await btn(/원래 시작 옵션 복원/).waitFor();
   assert.equal(await page.evaluate(() => window.options[3489700]), preview);
+  // After a lost acknowledgement, a manual refresh can confirm the late
+  // value without touching Steam again or losing the recovery record.
+  const pendingKey="decky-fsr:v1:42:app:3489700:undo";
+  const originalRecord=await page.evaluate(key=>{
+    const record=JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key,JSON.stringify({...record,pending:true}));
+    const apps=window.SteamClient.Apps;
+    window.probeSetter=apps.SetAppLaunchOptions;
+    window.probeWrites=0;
+    apps.SetAppLaunchOptions=()=>{window.probeWrites++;return false};
+    return record;
+  },pendingKey);
+  await click(/시작 옵션 다시 읽기/);
+  await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))?.pending===false,pendingKey,{timeout:7500});
+  await btn("적용됨").waitFor();
+  assert.deepEqual(await page.evaluate(key=>{
+    window.SteamClient.Apps.SetAppLaunchOptions=window.probeSetter;
+    return [window.probeWrites,JSON.parse(localStorage.getItem(key))];
+  },pendingKey),[0,originalRecord]);
   // Replacing a backup while the confirmation is open must cancel the write.
   await click(/원래 시작 옵션 복원/);
   const undoKey="decky-fsr:v1:42:app:3489700:undo";
@@ -693,7 +744,7 @@ try {
     return prior;
   },undoKey);
   await click("복원");
-  await page.getByText(/확인 중에 백업이 바뀌었습니다/).waitFor();
+  await page.getByRole("alert").filter({hasText:/확인 중에 백업이 바뀌었습니다/}).waitFor();
   assert.equal(await page.evaluate(()=>window.options[3489700]),preview);
   assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).before,undoKey),"-different");
   await page.evaluate(([key,raw])=>localStorage.setItem(key,raw),[undoKey,oldBackup]);
@@ -753,7 +804,7 @@ try {
     window.diskOnly = "-stale";
   });
   await click(/시작 옵션 다시 읽기/);
-  await page.getByText(/Steam 설정 파일만 읽을 수 있어/).waitFor();
+  await page.getByText(/Steam 설정 파일이나 캐시만 읽을 수 있어/).waitFor();
   assert.ok(await btn("게임에 적용").isDisabled());
   assert.equal(await btn(/원래 시작 옵션 복원|기존 백업 확인|기존 포함/).count(), 0);
   await click("복사");
@@ -821,6 +872,31 @@ try {
     'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12',
   );
 
+  // Steam reverted the combo only. Preserve the still-live Opti layer
+  // through another apply and restore using the panel.
+  const baseline=await page.evaluate(()=>{
+    const before=window.options[3489700];
+    localStorage.setItem("decky-fsr:layers:1:42:3489700",JSON.stringify({
+      base:"-dx12",combo:"-dx12 -old",opti:{wanted:'WINEDLLOVERRIDES="dxgi=n,b" %command%'}
+    }));
+    localStorage.setItem("decky-fsr:v1:42:app:3489700:undo",JSON.stringify({
+      name:"Stellar Blade",before,after:before+" -old",pending:false
+    }));
+    return before;
+  });
+  await refreshTools();
+  await click("게임에 적용");
+  await click("적용");
+  await btn(/원래 시작 옵션 복원/).waitFor();
+  const reapplied=await page.evaluate(()=>window.options[3489700]);
+  assert.equal(reapplied.split("dxgi=n,b").length,2);
+  assert.ok(reapplied.includes("~/.lsfg %command% -dx12")&&!reapplied.includes("-old"));
+  await click(/원래 시작 옵션 복원/);
+  await click("복원");
+  await btn("게임에 적용").waitFor();
+  assert.equal(await page.evaluate(()=>window.options[3489700]),baseline);
+  await page.evaluate(()=>localStorage.removeItem("decky-fsr:layers:1:42:3489700"));
+
   // Registration while the confirmation dialog is open must cancel the old MAKO write.
   await setProfiles([]);
   await refreshTools();
@@ -852,14 +928,42 @@ try {
   await click("복사");
   await btn("복사됨").waitFor();
   assert.equal(await page.evaluate(() => window.copied), fsrOnly);
+  // Steam accepts both operations but drops the RPC acknowledgements.
+  await page.evaluate(()=>{
+    const apps=window.SteamClient.Apps;
+    window.realLaunchSetter=apps.SetAppLaunchOptions;
+    window.requests=[];
+    apps.SetAppLaunchOptions=async(id,v)=>{
+      window.requests.push([id,v]);
+      await window.realLaunchSetter(id,v);
+      throw Error("reply lost");
+    };
+  });
   await click("게임에 적용");
+  // Simulate a silent Steam subscription during the final preflight.
+  await page.evaluate(()=>{
+    const api=window.SteamClient.Apps, register=api.RegisterForAppDetails;
+    window.droppedPreflight=0;
+    api.RegisterForAppDetails=(id,cb)=>{
+      if(id!==2638890) return register.call(api,id,cb);
+      api.RegisterForAppDetails=register;
+      return {unregister(){window.droppedPreflight++}};
+    };
+  });
   await click("적용");
-  await btn("적용됨").waitFor();
+  await btn("적용됨").waitFor({timeout:8500});
+  assert.equal(await page.evaluate(()=>window.droppedPreflight),1);
   assert.equal(await page.evaluate(() => window.options[2638890]), fsrOnly + " -windowed");
   await click(/원래 시작 옵션 복원/);
   await click("복원");
   await btn("게임에 적용").waitFor();
   assert.equal(await page.evaluate(() => window.options[2638890]), "-windowed");
+
+  assert.deepEqual(await page.evaluate(()=>{
+    window.SteamClient.Apps.SetAppLaunchOptions=window.realLaunchSetter;
+    return window.requests;
+  }),[[2638890,fsrOnly+" -windowed"],[2638890,"-windowed"]]);
+  await page.getByRole("alert").filter({hasText:"복원 확인 필요"}).waitFor({state:"detached"});
 
   // Changing games and unlocking must preserve both games' stored choices.
   await setProfiles([]);
@@ -919,6 +1023,23 @@ try {
   await click("관리");
   await btn(/Cyberpunk 2077/).waitFor();
   await shot("manage");
+  const setPending=async pending=>{
+    await page.evaluate(([key,flag])=>{
+      const record=JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key,JSON.stringify({...record,pending:flag}));
+    },[undoKey,pending]);
+    await click("새로고침");
+    await btn(/Stellar Blade/).waitFor();
+  };
+  await setPending(true);
+  await btn(/Stellar Blade.*시작 옵션 저장 확인 필요/).waitFor();
+  assert.doesNotMatch(await btn(/Stellar Blade/).innerText(),/MAKO/);
+  await click(/Stellar Blade/);
+  await page.getByText("마지막 저장 요청 · 미확인",{exact:true}).waitFor();
+  await click("‹ 게임 목록");
+  await setPending(false);
+  await btn(/Stellar Blade.*MAKO/).waitFor();
+
   await page.evaluate(()=>{
     const profiles=window.ovSettings.perAppSetting;
     profiles["-123"]={overwrite:true,index:2};
@@ -969,6 +1090,13 @@ try {
   assert.equal(await page.evaluate(()=>window.ovSettings.perAppSetting["0"].index),2);
   await click(/Cyberpunk 2077/);
   await btn("이클립스 원상 복구").waitFor();
+  await page.evaluate(()=>{window.restoreCalls=0;window.startDuringCheck=true;window.overlayRouter.MainRunningApp=null;});
+  await click("이클립스 원상 복구");
+  await click("복구 실행");
+  await page.waitForFunction(()=>window.startDuringCheck===false);
+  await btn("이클립스 원상 복구").waitFor();
+  assert.equal(await page.evaluate(()=>window.restoreCalls),0);
+  await page.evaluate(()=>{window.overlayRouter.MainRunningApp=null;});
   await click("‹ 게임 목록");
   await click(/공용 DLL 삭제/);
   await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({

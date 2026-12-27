@@ -61,3 +61,22 @@ class Diagnostics(unittest.TestCase):
                 with self.subTest(env=env):
                     (pid/"environ").write_bytes(env)
                     self.assertEqual(snapshot(2**32-123,pid.stat().st_uid,Path(d))["matched"],expected)
+
+    def test_audit_mixed_build_data(self):
+        rows = [dict(source="steam", appid=a, build=b) for a, b in
+                [("1","45"), (2,12), ("",3), ("03",2), ("5",True),
+                 (2**32,99), (True,11), (7,{}), (8,0), (9,"0")]]
+        self.assertEqual(builds([None, {}, *rows]), {"1":"45", "2":"12"})
+
+    def test_audit_environment_is_configuration_only(self):
+        with TemporaryDirectory() as d:
+            pid = Path(d)/"1"
+            pid.mkdir()
+            for prefix in (b"", b"PROTON_"):
+                for flag in (b"0", b"1"):
+                    values = [b"SteamAppId=42", b"ENABLE_LSFG="+flag, b"PRIVATE=do-not-show"]
+                    values.extend(prefix+k+b"="+flag for k in (b"FSR4_UPGRADE", b"MLFG_UPGRADE", b"FSR4_INDICATOR"))
+                    (pid/"environ").write_bytes(b"\0".join(values)+b"\0")
+                    report = snapshot(42, pid.stat().st_uid, Path(d))
+                    self.assertEqual(report["loaded"], [])
+                    self.assertEqual(set(report["configured"]), {"LSFG-VK","FSR4","MLFG","버전 표시"} if flag==b"1" else set())

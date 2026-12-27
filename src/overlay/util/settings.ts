@@ -881,6 +881,12 @@ export class Settings {
 
   /// 現在の設定をバックエンドへ保存する。
   private static saveTimer?:number;
+  public static async flushForManagement() {
+    if (this.editing && this.saveTimer !== undefined) await this.saveSettingsToStorage();
+    const saved = await Backend.flush();
+    return saved || !this.editing;
+  }
+
   public static async clearGame(id:string, index:number) {
     // null authorizes the management tab to fall back to a direct file edit.
     const running=RunningApps.currentId();
@@ -892,8 +898,12 @@ export class Settings {
     const saved=await this.saveSettingsToStorage();
     // Both success and failure belong to the editor and profile that started this write.
     if(!this.editing || profiles!==this._instance.perAppSetting || Object.prototype.hasOwnProperty.call(profiles,id)) return false;
-    if(saved) return true;
+    // Steam can start the game while the delete RPC is in flight. Restore
+    // the profile only in the same editor and only if nobody replaced it.
+    const now=RunningApps.currentId();
+    if(saved && now!==undefined && now!==id) return true;
     profiles[id]=entry;
+    if(now===id) this.applyProfile();
     await this.saveSettingsToStorage();
     return false;
   }

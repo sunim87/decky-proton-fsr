@@ -1,5 +1,5 @@
 import { acknowledgeEclipse, eclipseChange, exclusive, type Recipe } from "../layers";
-import { account, liveOptions, sendOptions, optionGame, canSet } from "../steam";
+import { account, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet } from "../steam";
 import { callable } from "@decky/api";
 
 type Task = {
@@ -64,19 +64,9 @@ async function writeAndVerify(pending: Task) {
         rejected?.();
         throw new Error("Steam 시작 옵션 설정에 실패했습니다.");
       }
-      // Some Steam builds return void immediately and update the details store later.
-      for (const delay of [0, 100, 200, 400, 800, 1500]) {
-        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
-        if (owner !== account()) throw new Error(conflict);
-        const observed = await liveOptions(appid);
-        // Subscription and live getter can briefly disagree as Steam updates.
-        // A missing consensus cannot authorize success or a second write.
-        if (observed === null) continue;
-        current = observed;
-        if (current === options) break;
-        if (!allowed.includes(current)) throw new Error(conflict);
-      }
-      if (current !== options)
+      const check = await verifyLaunchWrite(optionGame(appid), current, options, () => owner === account());
+      if (owner !== account() || (check.current !== null && !allowed.includes(check.current))) throw Error(conflict);
+      if (!check.confirmed)
         throw new Error("Steam 시작 옵션 저장을 확인하지 못했습니다. 게임 속성을 확인하고 다시 시도하세요.");
     }
     if (owner !== account()) throw Error(conflict);

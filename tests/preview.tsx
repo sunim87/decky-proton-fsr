@@ -150,15 +150,26 @@ const api = {
     if (method === "eclipse_catalog") return {needs_refresh:false};
     if (method === "eclipse_download") {
       w.testTransfer={...w.testTransfer,jobs:[{appid:action,slug:appid,token:"other",phase:"download",message:"다른 게임 다운로드",percent:17,workers:6}]};
+      if(w.loseStart) return new Promise(resolve=>{w.lateStart=resolve});
       return {ok:true};
     }
     if (method === "eclipse_download_control") {
       if(appid!==w.testTransfer?.token)return false;
       w.testTransfer={...w.testTransfer,paused:action==="pause"};
+      if(w.losePause && action==="pause") return new Promise(resolve=>{w.latePause=resolve});
       return true;
+    }
+    if (method === "eclipse_status" && w.stallEclipse) {
+      w.stallEclipse=false;
+      return new Promise(resolve=>{w.releaseEclipse=resolve});
     }
     if (method === "eclipse_status") return structuredClone(w.testTransfer) ?? {phase:"idle",message:"",percent:0,appid:null};
     if (method === "eclipse_launch_task") return null;
+    if (method === "eclipse_restore") {w.restoreCalls++;return {ok:true};}
+    if (method === "eclipse_games" && w.startDuringCheck) {
+      w.startDuringCheck=false;
+      w.overlayRouter.MainRunningApp={appid:1091500};
+    }
     if (method === "eclipse_games") return [
       {appid:"3489700",name:"Stellar Blade™",build:"123",installed:false,mod_available:true,mod_slug:"stellar",mod_version:"1.0",can_install:true},
       {appid:"1091500",name:"Cyberpunk 2077",build:"27201887",installed:true,mod_available:true,mod_slug:"cyberpunk-2077-2",can_install:true},

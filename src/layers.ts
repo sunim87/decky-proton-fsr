@@ -13,6 +13,7 @@ import { combine, type Settings, type Status } from "./commands";
 import { mergeRecipeArgs,mergeLaunchOptions, writeLaunchOptions } from "./opti/launchOptions";
 import { framePlan } from "./opti/framePlan";
 
+import { zenlessMode, unwrapZenless } from "./zenless";
 export type Recipe = { env?: Record<string, string>; args?: string };
 type Opti = { wanted: string; frame?: { choice: Settings; status: Status } };
 type Layers = { base: string; combo?: string; skipFrame?: boolean; opti?: Opti; eclipse?: Recipe };
@@ -90,6 +91,7 @@ function stage(s: Snapshot, next: Layers, combo = false, task?: string) {
   const value = JSON.stringify(record),
     key = s.key + ":saving",
     previous = s.pending;
+  if (s.retryOnly && value !== previous) throw Error(mismatch);
   // A rejected retry says nothing about a previous write whose reply was lost.
   const rollback = () => {
     if (localStorage.getItem(key) !== value) return;
@@ -139,7 +141,7 @@ export function reconcile(g: Game, current: string, inside = false) {
   completeIntent(key, task);
   return true;
 }
-function snapshot(g: Game, current: string, inside = false) {
+function snapshot(g: Game, current: string, inside = false, reapplyCombo = false) {
   if (!inside && locks.has(g.id)) throw Error("이 게임의 시작 옵션을 다른 탭에서 변경 중입니다.");
   reconcile(g, current, inside);
   if (!account()) throw Error("Steam 계정을 확인한 뒤 다시 시도하세요.");
@@ -147,14 +149,44 @@ function snapshot(g: Game, current: string, inside = false) {
     raw = localStorage.getItem(key),
     undo = checkedBackup(g);
   if (raw === "") throw Error(mismatch);
-  const state: Layers = raw !== null
+  let state: Layers = raw !== null
     ? JSON.parse(raw)
     : undo && matchesApplied(undo, current)
       ? { base: undo.before, combo: current }
       : { base: current };
-  if (renderLayers(state) !== current || (undo && !matchesApplied(undo, current) && undo.before !== current))
-    throw Error(mismatch);
-  return { key, raw, undo, state, g, pending: localStorage.getItem(key + ":saving") };
+  const pending = localStorage.getItem(key + ":saving");
+  let retryOnly = false;
+  const recorded = renderLayers(state);
+  if (undo && !matchesApplied(undo, current) && undo.before !== current) throw Error(mismatch);
+  if (recorded !== current) {
+    // Both sides of a confirmed combo must match the recorded mod layers.
+    // Project the live baseline in memory only. Keep the original history
+    // for stage/rollback until the requested change has succeeded.
+    if (!undo || state.combo === undefined ||
+        undo.before !== current || renderLayers(state, false) !== current) throw Error(mismatch);
+    if (!undo.pending) {
+      if (undo.after !== recorded) throw Error(mismatch);
+      if (pending !== null) {
+        // A prior mod request may still complete. Permit only the identical
+        // transaction, never an unrelated change from a different tab.
+        const intent: Intent = JSON.parse(pending);
+        if (reapplyCombo || intent.combo !== false || intent.raw !== raw ||
+            JSON.stringify(intent.undo) !== JSON.stringify(undo) ||
+            !intent.next || intent.next.combo !== undefined || intent.next.base !== state.base)
+          throw Error(mismatch);
+        retryOnly = true;
+      }
+      state = { ...state, combo: undefined, skipFrame: false };
+    } else {
+      if (!reapplyCombo || pending === null) throw Error(mismatch);
+      // An unacknowledged retry must describe this same layer and baseline.
+      const intent: Intent = JSON.parse(pending);
+      if (!undo.pending || !intent.combo || intent.task || intent.raw !== raw ||
+          intent.undo?.before !== current || renderLayers(intent.next, false) !== current ||
+          renderLayers(intent.next) !== undo.after) throw Error(mismatch);
+    }
+  }
+  return { key, raw, undo, state, g, pending, retryOnly };
 }
 type Snapshot = ReturnType<typeof snapshot>;
 function persist(s: Snapshot, next: Layers, combo = false, task?: string) {
@@ -196,7 +228,7 @@ export function comboPlan(g: Game, current: string, base: string, choice: Settin
   const key = storage(g);
   if (localStorage.getItem(key) === null)
     return { ...combine(base, choice, status), previewRaw: null, previewPending: localStorage.getItem(key + ":saving") };
-  const s = snapshot(g, current);
+  const s = snapshot(g, current, false, true);
   const plan = combine(s.state.base, choice, status);
   const next = { ...s.state, combo: plan.text, skipFrame: false };
   if (next.opti?.frame && (choice.renderer !== "keep" || status.lsfgProfile || (choice.fsr && choice.mlfg)))
@@ -229,9 +261,9 @@ export function commitCombo(
     if (pending === "" || (!undo && plan?.text !== value))
       throw Error(mismatch);
     const s: Snapshot | null = raw !== null
-      ? snapshot(g, current, true)
+      ? snapshot(g, current, true, !undo)
       : undo && record
-        ? { key, pending, raw: null, undo: record, state: {base:record.before, combo:current}, g }
+        ? { key, pending, retryOnly: false, raw: null, undo: record, state: {base:record.before, combo:current}, g }
         : null;
     const next = s ? (undo ? { ...s.state, combo: undefined, skipFrame: false } : plan?.layers) : null;
     if (
@@ -282,6 +314,7 @@ export async function keepOptiChecked(appid:string, expected:string, owner:numbe
 }
 export function keepOpti(appid: string, current: string) {
   const s = snapshot(gameFor(appid), current);
+  if (s.retryOnly) throw Error(mismatch);
   if (!s.state.opti) return;
   const withoutEclipse = { ...s.state, eclipse: undefined };
   const next = {
@@ -354,6 +387,13 @@ export async function saveOpti(
     const next = { ...s.state, opti, skipFrame: false };
     if (opti?.frame && mergeLaunchOptions(current, opti.wanted) === requested)
       next.opti = { wanted: opti.wanted };
+    // A launcher-only edit must keep the Opti frame wrapper and combo precedence.
+    const prior = s.state.opti;
+    if (opti && !opti.frame && prior && zenlessMode(prior.wanted) !== undefined && zenlessMode(opti.wanted) !== undefined &&
+        unwrapZenless(prior.wanted) === unwrapZenless(opti.wanted)) {
+      next.opti = { ...prior, wanted: opti.wanted };
+      next.skipFrame = !!s.state.skipFrame;
+    }
     const value = renderLayers(next);
     if (!opti && value !== requested) throw Error(mismatch);
     const valid = () => active() && s.key === storage(g) && localStorage.getItem(s.key) === s.raw;

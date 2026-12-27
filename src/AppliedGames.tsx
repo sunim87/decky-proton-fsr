@@ -20,7 +20,7 @@ import { openManager } from "./opti/navigation";
 import { available, games as eclipseGames, restore } from "./eclipse/Content";
 import { syncLaunch } from "./eclipse/launch";
 import { Settings, RunningApps } from "./overlay/util/settings";
-import { Backend } from "./overlay/util/backend";
+import { launchLabels } from "./commands";
 
 type Entry = {
   id: string;
@@ -35,7 +35,7 @@ const changed = "dfsr-recovery-changed";
 let busy = false;
 const conflict = "기록이 바뀌었습니다. 새로고침 후 다시 확인하세요.";
 const profiles = async () => {
-  await Backend.flush();
+  if (!await Settings.flushForManagement()) throw Error("오버레이 저장 결과를 확인하지 못했습니다.");
   const saved = await call<[], Record<string, { overwrite: boolean; index: number }>>(
     "overlay_game_profiles",
   );
@@ -133,17 +133,8 @@ function labels(item: Entry) {
   const b = item.undo,
     result: string[] = [];
   if (b) {
-    const tokens = b.after
-      .split(/\s+/)
-      .filter((t) => !b.before.split(/\s+/).includes(t))
-      .join(" ");
-    const model = tokens.match(/(?:PROTON_)?FSR4_MODEL=(\w+)/)?.[1];
-    const description = model === "int8_lite" ? "INT8 Lite" : model?.replaceAll("_", " ").toUpperCase();
-    if (/FSR4/.test(tokens)) result.push("FSR 4" + (description ? " · " + description : ""));
-    if (tokens.includes("FSR4_INDICATOR=1")) result.push("버전 표시");
-    if (tokens.includes("mako-run")) result.push("MAKO");
-    if (/\.lsfg|LSFG/.test(tokens)) result.push("LSFG-VK");
-    if (tokens.includes("MLFG")) result.push("MLFG");
+    if (b.pending) result.push("시작 옵션 저장 확인 필요");
+    else result.push(...launchLabels(b.before,b.after));
     if (!result.length) result.push("시작 옵션");
   }
   if (item.opti.length)
@@ -335,7 +326,7 @@ export function AppliedGames({
               <>
                 <div className="rule" />
                 <div className="heading">Steam 시작 옵션</div>
-                <div className="detail">적용 기록</div>
+                <div className="detail">{b.pending ? "마지막 저장 요청 · 미확인" : "적용 기록"}</div>
                 <div className="code">{b.after || "없음"}</div>
                 <div className="detail">조합 복구 후</div>
                 <div className="code">{b.before || "없음"}</div>
@@ -411,13 +402,22 @@ export function AppliedGames({
                           now.mod_slug !== e.mod_slug ||
                           now.mod_version !== e.mod_version ||
                           now.installed !== e.installed ||
+                          now.launch_pending !== e.launch_pending ||
+                          now.restore_pending !== e.restore_pending ||
                           account() !== data!.owner
                         )
                           throw Error(conflict);
+                        const ensureStopped = () => {
+                          const runningId = RunningApps.currentId();
+                          if (runningId === undefined || runningId === id || account() !== data!.owner)
+                            throw Error("Steam 계정과 게임 종료 상태를 다시 확인하세요.");
+                        };
+                        ensureStopped();
                         if (now.installed && !now.restore_pending) {
                           const r = await restore(e.appid, now.journal_revision);
                           if (!r.ok) throw Error(r.error || "복구 실패");
                         }
+                        ensureStopped();
                         await syncLaunch(e.appid, true);
                       },
                     )

@@ -52,14 +52,28 @@ test("OptiScaler preserves wiki arguments and distinguishes game arguments from 
 });
 
 import {hasLaunchFlags,hasOverride} from "../src/opti/launchOptions";
-import {zenlessCommand} from "../src/zenless";
+import {zenlessCommand,zenlessLauncherCommand,zenlessMode} from "../src/zenless";
 import {spawnSync} from "node:child_process";
 import {existsSync} from "node:fs";
 
-const zzz = launchForInstalledProxy("d3d12.dll", {
+const zzzPlan = {
   game:"Zenless Zone Zero",filename:"d3d12.dll",launch_flags:["-use-d3d12"],
   launch_options:'SteamDeck=0 WINEDLLOVERRIDES="d3d12=n,b" %command% -use-d3d12',
-} as AutoPlan);
+} as AutoPlan;
+const zzz = launchForInstalledProxy("d3d12.dll", zzzPlan);
+const viaLauncher = launchForInstalledProxy("d3d12.dll", zzzPlan, false);
+test("Zenless launcher switch preserves DX12, custom arguments and toolkit wrappers",()=>{
+  for(const base of ['FOO=bar %command% -lang ko','~/.lsfg %command%', '/home/deck/.local/bin/mako-run %command%']){
+    const on = mergeLaunchOptions(base,zzz);
+    const off = mergeLaunchOptions(on,viaLauncher);
+    assert.equal(zenlessMode(off),false);
+    assert.equal(off,on.replace(zenlessCommand,()=>zenlessLauncherCommand));
+    assert.ok(hasLaunchFlags(off,["-use-d3d12"]));
+    assert.equal(mergeLaunchOptions(off,viaLauncher),off);
+    assert.equal(mergeLaunchOptions(off,zzz),on);
+    assert.doesNotMatch(off,/ZenlessZoneZero.exe/);
+  }
+});
 test("Zenless skips launcher, merges overrides, checks DX12 and preserves other arguments",()=>{
   const base='WINEDLLOVERRIDES="foo=b" %command% -dx11 -force-vulkan -lang ko';
   const result=mergeLaunchOptions(base,zzz);
@@ -82,14 +96,14 @@ test("Zenless skips launcher, merges overrides, checks DX12 and preserves other 
 const bash=process.platform==="win32"?"C:/Program Files/Git/bin/bash.exe":"/bin/bash";
 test("Zenless real bash preserves Proton argv and launch environment",{skip:!existsSync(bash) || process.env.SKIP_GIT_BASH === "1"},()=>{
   const mock="bash -c 'printf \"%s\\n\" \"$DXVK_CONFIG\" \"$WINEDLLOVERRIDES\" \"$@\"' -- proton run";
-  for(const entry of ["HYP.exe","games/ZenlessZoneZero Game/ZenlessZoneZero.exe"]){
-    const cmd=zzz.replace("%command%",()=>mock+' "/steam library/'+entry+'" "two words"');
+  for(const option of [zzz,viaLauncher]) for(const entry of ["HYP.exe","games/ZenlessZoneZero Game/ZenlessZoneZero.exe"]){
+    const cmd=option.replace("%command%",()=>mock+' "/steam library/'+entry+'" "two words"');
     const p=spawnSync(bash,["-c",cmd],{encoding:"utf8",env:{...process.env,DXVK_CONFIG:"dxgi.syncInterval=0"}});
     assert.equal(p.status,0,p.stderr);
     const [config,...args]=p.stdout.trim().split(/\r?\n/);
     assert.ok(config.startsWith("dxgi.syncInterval=0;dxgi.customVendorId=10DE;"));
     assert.ok(config.endsWith('dxgi.customDeviceDesc="NVIDIA GeForce RTX 4070"'));
-    assert.deepEqual(args,["d3d12=n,b","proton","run","/steam library/games/ZenlessZoneZero Game/ZenlessZoneZero.exe","two words","-use-d3d12"]);
+    assert.deepEqual(args,["d3d12=n,b","proton","run","/steam library/"+(option===zzz?"games/ZenlessZoneZero Game/ZenlessZoneZero.exe":entry),"two words","-use-d3d12"]);
   }
 });
 
@@ -139,5 +153,19 @@ test("Fix5 env working directories and assignments stay separate during Opti and
 test("Fix5 broken env prefixes and resets after chdir stay manual",()=>{
   for(const args of ["-C", "-vC", "-vC /tmp -i", "--chdir", "--chdir=", "-C /tmp -i", "-C /tmp -- -", "-v -S x", "--debug --unset=SteamDeck"]) {
     assert.throws(()=>mergeLaunchOptions("env "+args+" %command%",wanted));
+  }
+});
+
+test("Full audit Opti and Eclipse handle the same renderer spellings as diagnostics",()=>{
+  for(const sw of ["-directx11","--dx11","--force-d3d11","-use-dx11","--vulkan","--force-vulkan"]){
+    const line="%command% --title "+sw+" "+sw+" -- "+sw;
+    assert.equal(mergeLaunchOptions(line,"%command% -dx12"),"%command% --title "+sw+" -dx12 -- "+sw);
+    assert.throws(()=>mergeRecipeArgs(line,"-dx12"),/충돌/);
+    assert.equal(hasLaunchFlags("%command% "+sw+" -dx12",["-dx12"]),false);
+    for (const option of [zzz,viaLauncher]){
+      const merged=mergeLaunchOptions("%command% "+sw,option);
+      assert.ok(!merged.includes(" "+sw+" "));
+      assert.ok(hasLaunchFlags(merged,["-use-d3d12"]));
+    }
   }
 });

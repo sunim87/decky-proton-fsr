@@ -24,7 +24,7 @@ export interface Snapshot {
   disk?: boolean;
 }
 export const diskWarning =
-  "Steam 설정 파일만 읽을 수 있어 적용과 복원을 잠시 막았습니다. 다시 읽거나 조합을 복사해 Steam의 현재 옵션과 직접 합치세요.";
+  "Steam 설정 파일이나 캐시만 읽을 수 있어 적용과 복원을 잠시 막았습니다. 다시 읽거나 조합을 복사해 Steam의 현재 옵션과 직접 합치세요.";
 interface Details {
   unAppID?: number;
   strLaunchOptions?: string;
@@ -195,22 +195,27 @@ function decode(g: Game, d?: Details): Snapshot | null {
     );
   return { value, launcher };
 }
-async function subscribe(g: Game): Promise<Snapshot | null> {
+async function subscribe(g: Game, firstEventMs: number): Promise<Snapshot | null> {
+  let closed = false;
   let reg: Registration | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   let latest: Snapshot | null = null, settle: ReturnType<typeof setTimeout> | undefined;
   try {
     const a = steam.SteamClient?.Apps;
     if (!a?.RegisterForAppDetails) return null;
     return await new Promise<Snapshot | null>((resolve) => {
-      timer = setTimeout(() => resolve(null), 1500);
+      timer = setTimeout(() => resolve(null), firstEventMs);
       reg = a.RegisterForAppDetails!(g.id, (d) => {
+        if (closed) return;
         try {
           const v = decode(g, d);
           // A cached notification can be followed by a fresh one in the
           // next client event. Allow a short burst before unsubscribing.
           if (v) {
+            // The deadline covers the first matching notification only.
+            // A late first event still needs the full refresh window.
+            clearTimeout(timer);
             latest = v;
-            settle ??= setTimeout(() => resolve(latest), 32);
+            settle ??= setTimeout(() => resolve(latest), 100);
           }
         } catch {
           resolve(null);
@@ -220,6 +225,7 @@ async function subscribe(g: Game): Promise<Snapshot | null> {
   } catch {
     return null;
   } finally {
+    closed = true;
     clearTimeout(timer);
     clearTimeout(settle);
     try {
@@ -232,22 +238,38 @@ export async function read(g: Game): Promise<Snapshot | null> {
   const snapshot = await readOptions(g, owner);
   return owner === account() ? snapshot : null;
 }
-async function readOptions(g: Game, owner: number): Promise<Snapshot | null> {
-  const snap = await subscribe(g);
-  try {
-    const a = steam.SteamClient?.Apps;
-    if (!g.shortcut && a?.GetAppLaunchOptions) {
-      const value = await response(a.GetAppLaunchOptions(g.id), 1250);
-      // If the two live Steam APIs disagree, neither can safely authorize
-      // a merge, a write, or deletion of the undo record after a restore.
-      if (snap && typeof value === "string" && snap.value !== value) return null;
-      if (typeof value === "string") return { value };
+async function readOptions(g: Game, owner: number, verifying = false): Promise<Snapshot | null> {
+  // Reconnect once before falling back to a read-only snapshot. After a
+  // conflict, require both readers to agree, even if one disappears.
+  let conflict = false;
+  for (let attempt = 0; attempt < (verifying ? 1 : 2); attempt++) {
+    if (attempt) await delay(150);
+    if (owner !== account()) return null;
+    // Keep the second subscription bounded without skipping it when the
+    // first one timed out. Post-write verification has its own retry loop.
+    const snap = await subscribe(g, attempt ? 900 : 1500);
+    if (owner !== account()) return null;
+    let direct: unknown;
+    try {
+      const a = steam.SteamClient?.Apps;
+      if (!g.shortcut && typeof a?.GetAppLaunchOptions === "function")
+        direct = await response(a.GetAppLaunchOptions(g.id), 1250);
+    } catch {}
+    if (owner !== account()) return null;
+    if (snap && typeof direct === "string") {
+      if (snap.value === direct) return snap;
+      conflict = true;
+    } else if (!conflict) {
+      if (snap) return snap;
+      if (typeof direct === "string") return { value: direct };
     }
-  } catch {}
-  if (snap) return snap;
+  }
+  if (conflict) return null;
+  if (verifying) return null; // Never confirm a write from a cached store or VDF.
   try {
+    // Reuse the read-only flag for both sources that may lag Steam.
     const fromStore = decode(g, steam.appDetailsStore?.GetAppDetails?.(g.id));
-    if (fromStore) return fromStore;
+    if (fromStore) return { ...fromStore, disk: true };
   } catch {}
   if (!g.shortcut)
     try {
@@ -271,12 +293,58 @@ export async function liveOptions(appid:string){
   const snap=await read(optionGame(appid));
   return snap&&!snap.disk&&!snap.launcher?snap.value:null;
 }
+// Sample the live client at absolute offsets. A setter reply or a single
+// matching notification can be an optimistic echo, not a committed value.
+export const verificationClock = {
+  async wait(start: number, offset: number) {
+    const remaining = start + offset - performance.now();
+    if (remaining > 0) await delay(remaining);
+  },
+};
+export async function verifyLaunchWrite(
+  g: Game, before: string, wanted: string, valid: () => boolean,
+): Promise<{ confirmed: boolean; current: string | null; reverted: boolean }> {
+  const start = performance.now();
+  let current: string | null = null;
+  let matches = 0;
+  let seen = false;
+  const failed = () => ({confirmed:false, current, reverted:seen && current === before && before !== wanted});
+  let lastRead = -Infinity;
+  for (const offset of [0, 1000, 3000, 4000, 5000]) {
+    // A slow RPC can consume the next slot. Avoid two back-to-back
+    // samples of the same cached event when the client reconnects.
+    await verificationClock.wait(start, Math.max(offset, lastRead + 500 - start));
+    if (!valid()) return {confirmed:false,current:null,reverted:false};
+    const snap = await readOptions(g, account(), true);
+    lastRead = performance.now();
+    if (!valid()) return {confirmed:false,current:null,reverted:false};
+    current = snap && !snap.disk && !snap.launcher ? snap.value : null;
+    if (current !== null && current !== before && current !== wanted) return failed();
+    matches = current === wanted ? matches + 1 : 0;
+    seen ||= matches > 0;
+    if (offset >= 3000) {
+      if (matches >= 2) return {confirmed:true,current,reverted:false};
+      // A real rollback stops immediately. A missed callback or a slow
+      // first update gets one more chance, followed by a stability check.
+      if (matches === 0 && (offset >= 4000 || (seen && current === before))) return failed();
+    }
+  }
+  return failed();
+}
+
+// A dispatched RPC can reject after Steam has already accepted the edit.
+// Only a resolved false is a definitive refusal. Never retry the setter.
+// Synchronous dispatch errors still propagate before this helper is entered.
+function writeReply(request: unknown) {
+  return response(request, 1800).catch(() => undefined);
+}
+
 export async function sendOptions(appid:string,value:string){
   const g=optionGame(appid),set=writer(g);
   if(!set)throw Error("Steam 시작 옵션 저장 API를 사용할 수 없습니다.");
   // A missing acknowledgement is inconclusive. Both callers verify the
   // live Steam field before recording success, without repeating the write.
-  return await response(set(g.id,value),1800);
+  return await writeReply(set(g.id,value));
 }
 function writer(g: Game) {
   try {
@@ -408,6 +476,19 @@ export function linked(path: string): string[] {
   return games;
 }
 const active = new Set<string>();
+// A late write can match the preview after a panel has closed. Explicit
+// refresh can settle that pending backup without sending the command again.
+export async function confirmPending(g: Game, value: string, owner: number) {
+  if (!owner || owner !== account()) return false;
+  const k = key(g) + ":undo", prior = checkedBackup(g);
+  if (!prior?.pending || prior.after !== value || active.has(k)) return false;
+  const valid = () => owner === account() && !active.has(k) &&
+    JSON.stringify(checkedBackup(g)) === JSON.stringify(prior);
+  const check = await verifyLaunchWrite(g, prior.previousAfter ?? prior.before, value, valid);
+  if (!check.confirmed || !valid()) return false;
+  replaceComboBackup(g, prior, prior.before, value, true);
+  return true;
+}
 export async function commit(
   g: Game, expected: string, next: string, restore = false,
   expectedAccount = account(), expectedBackup = backup(g), beforeWrite?:()=> (()=>void),
@@ -450,11 +531,7 @@ export async function commit(
         throw err;
       }
     }
-    // Only an explicit rejection is definitive. A timeout or disconnect can
-    // precede a late successful write, so retain both candidates until verified.
-    // Missing acknowledgement is not a rejection. Verify the live value below
-    // without sending a second write or discarding the pending backup.
-    const result = await response(setter(g.id, next), 1800);
+    const result = await writeReply(setter(g.id, next));
     if (result === false) {
       rejected?.();
       if (!restore && localStorage.getItem(k) === submitted) {
@@ -463,30 +540,25 @@ export async function commit(
       }
       throw Error("Steam에서 변경을 거절했습니다.");
     }
-    for (const ms of [90, 180, 360, 670, 1200, 1600]) {
-      await delay(ms);
-      if (key(g) + ":undo" !== k) throw Error("Steam 계정이 바뀌었습니다. 원래 계정에서 저장 결과를 확인하세요.");
-      const v = await read(g);
-      if (key(g) + ":undo" !== k) throw Error("Steam 계정이 바뀌었습니다. 원래 계정에서 저장 결과를 확인하세요.");
-      if (v?.disk) continue;
-      if (v?.value === next) {
-        if (localStorage.getItem(k) !== submitted)
-          throw Error("Steam 저장 확인 중 백업이 바뀌었습니다. 시작 옵션과 백업을 다시 확인하세요.");
-        if (restore || record.before === next) {
-          localStorage.removeItem(k);
-          if (localStorage.getItem(k) !== null)
-            throw Error("원래 시작 옵션은 복원했지만 백업을 삭제하지 못했습니다.");
-        } else {
-          const confirmed = JSON.stringify(record);
-          localStorage.setItem(k, confirmed);
-          if (localStorage.getItem(k) !== confirmed)
-            throw Error("시작 옵션은 적용했지만 백업 상태를 갱신하지 못했습니다.");
-        }
-        return;
-      }
-      if (v && v.value !== expected) break;
+    const sameOwner = () => key(g) + ":undo" === k;
+    const verified = await verifyLaunchWrite(g, expected, next, sameOwner);
+    if (!sameOwner()) throw Error("Steam 계정이 바뀌었습니다. 원래 계정에서 저장 결과를 확인하세요.");
+    if (!verified.confirmed) {
+      if (verified.reverted) throw Error("Steam 시작 옵션이 저장 직후 원래 값으로 돌아갔습니다.");
+      throw Error("Steam에서 저장 결과를 확인하지 못했습니다. 게임 속성을 다시 열어 확인하세요.");
     }
-    throw Error("Steam에서 저장 결과를 확인하지 못했습니다. 새로고침해 주세요.");
+    if (localStorage.getItem(k) !== submitted)
+      throw Error("Steam 저장 확인 중 백업이 바뀌었습니다. 시작 옵션과 백업을 다시 확인하세요.");
+    if (restore || record.before === next) {
+      localStorage.removeItem(k);
+      if (localStorage.getItem(k) !== null)
+        throw Error("원래 시작 옵션은 복원했지만 백업을 삭제하지 못했습니다.");
+    } else {
+      const confirmed = JSON.stringify(record);
+      localStorage.setItem(k, confirmed);
+      if (localStorage.getItem(k) !== confirmed)
+        throw Error("시작 옵션은 적용했지만 백업 상태를 갱신하지 못했습니다.");
+    }
   } finally {
     active.delete(k);
   }

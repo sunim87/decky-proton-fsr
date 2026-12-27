@@ -1,3 +1,4 @@
+import {rendererFlag as renderer} from "../commands";
 /**
  * The Steam launch options this plugin writes, and how to take them back out.
  *
@@ -21,7 +22,7 @@
  *   the grounds that it is not ours to guess about.
  */
 import { recordLaunchOptions } from "./api";
-import { canSet, optionGame, liveOptions, sendOptions } from "../steam";
+import { account, canSet, optionGame, liveOptions, sendOptions, verifyLaunchWrite } from "../steam";
 import type { AutoPlan, LaunchRecord } from "./types";
 
 /** What to do with the launch options when OptiScaler is removed. */
@@ -58,12 +59,15 @@ export function launchOptionFor(filename: string): string {
 }
 
 /** Keep a manually chosen proxy when the wiki also requires flags or REFramework. */
-import {wrapZenless, zenlessCommand} from "../zenless";
+import {wrapZenless, zenlessMode, unwrapZenless} from "../zenless";
 
-export function launchForInstalledProxy(filename: string, plan: AutoPlan | null) {
+export function supportsLauncherChoice(plan: AutoPlan | null | undefined) {
+  return plan?.game === "Zenless Zone Zero" && !!plan.launch_flags?.includes("-use-d3d12");
+}
+export function launchForInstalledProxy(filename: string, plan: AutoPlan | null, skipLauncher = true) {
   const wanted = proxyOptions(filename, plan);
-  return plan?.game === "Zenless Zone Zero" && plan.launch_flags?.includes("-use-d3d12")
-    ? wrapZenless(wanted) : wanted;
+  return supportsLauncherChoice(plan)
+    ? wrapZenless(wanted, skipLauncher) : wanted;
 }
 
 function proxyOptions(filename: string, plan: AutoPlan | null) {
@@ -247,7 +251,6 @@ export function hasOverride(options: string | null, filename: string): boolean {
 
 /** Only the game's own switches count, using the same token rules as merge. */
 const gameArgument = new RegExp("(?:^|\\s+)" + launchToken.source, "g");
-const renderer = /^-(?:dx|d3d|force-d3d|use-d3d)(?:11|12)$|^-(?:vulkan|force-vulkan)$/i;
 // Interpret any standalone quoted game switch as a single argv element.
 // Leave literal titles and notes untouched, even when they look like flags.
 const literalOption = /^--?(?:title|note|name|window-title|windowtitle)$/i;
@@ -280,7 +283,7 @@ function switchRange(args: string) {
 
 export function hasLaunchFlags(options: string, flags: string[]) {
   if (!flags.length) return true;
-  if (flags.includes("-use-d3d12") && !options.includes(zenlessCommand)) return false;
+  if (flags.includes("-use-d3d12") && zenlessMode(options) === undefined) return false;
   const { start, end, nested } = commandBounds(options);
   if (start < 0 || nested || !completeTokens(options)) return false;
   const args = options.slice(end);
@@ -332,9 +335,9 @@ export function mergeRecipeArgs(command:string, request:string){
 
 /** Add a wiki plan without discarding the user's wrappers, arguments or DLLs. */
 export function mergeLaunchOptions(current: string | null, wanted: string): string {
-  if (wanted.includes(zenlessCommand)) {
-    const plain = (current ?? "").replace(zenlessCommand, "%command%");
-    return wrapZenless(mergeLaunchOptions(plain, wanted.replace(zenlessCommand, "%command%")));
+  const skipLauncher = zenlessMode(wanted);
+  if (skipLauncher !== undefined) {
+    return wrapZenless(mergeLaunchOptions(unwrapZenless(current ?? ""), unwrapZenless(wanted)), skipLauncher);
   }
   // Rewrite only the proxy names the plan actually requires. Preserve the
   // spelling, grouping, order and empty load rules of all unrelated entries.
@@ -598,7 +601,7 @@ async function launchSnapshot(appid: string) {
   return value===null?null:{value,source:"live"};
 }
 
-export const UNCONFIRMED_LAUNCH = "Steam에 저장된 시작 옵션을 확인하지 못했습니다. Steam 속성에서 확인하세요.";
+export const UNCONFIRMED_LAUNCH = "Steam에서 시작 옵션 저장을 확인하지 못했습니다. 게임 속성 → 일반 → 시작 옵션을 다시 열어 기존 값과 비교하세요.";
 
 /** Steam sometimes acknowledges a change before its details store updates.
  * Retry only the read, never the write. A different value may be a user edit.
@@ -611,11 +614,12 @@ export async function writeLaunchOptions(
   beforeWrite?:()=> (()=>void),
 ): Promise<{ state: "confirmed" | "refused" | "unconfirmed"; current: string | null }> {
   if (!active()) return { state: "refused", current: before };
+  const owner = account();
   const initial = await launchSnapshot(appid);
   if (!initial || initial.value !== before) {
     return { state: "unconfirmed", current: initial?.value ?? null };
   }
-  if(!active())return {state:"refused",current:before};
+  if(!active() || owner !== account())return {state:"refused",current:before};
   if (before!==value && !canSet(optionGame(appid)))
     throw Error("Steam 시작 옵션 저장 API를 사용할 수 없습니다.");
   const rejected=beforeWrite?.();
@@ -623,16 +627,9 @@ export async function writeLaunchOptions(
     rejected?.();
     return { state: "refused", current: before };
   }
-  // Steam may accept a write before the details store has caught up. A
-  // different live command is an external edit. Never replay the write.
-  let current:string|null=null;
-  for(const delay of [0,120,250,500,1000,1500]){
-    if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-    if(!active())break;
-    current=await liveOptions(appid);
-    if(current===value || (current!==null && current!==before))break;
-  }
-  return { state: current === value && active() ? "confirmed" : "unconfirmed", current };
+  if (before === value) return {state:"confirmed",current:before};
+  const check = await verifyLaunchWrite(optionGame(appid), before, value, () => active() && owner === account());
+  return { state: check.confirmed ? "confirmed" : "unconfirmed", current: check.current };
 }
 
 /** Require a recoverable launch record before any automatic Steam edit. */

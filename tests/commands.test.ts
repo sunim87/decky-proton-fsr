@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { profileWarning, optionWarnings, combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
+import { launchLabels, profileWarning, optionWarnings, combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
 
 const deck: Status = {
   ok: true,
@@ -778,4 +778,33 @@ test("Fix5 missing env operand must not consume the game or a new wrapper",()=>{
 test("Fix5 recognize MLFG aliases and equivalent Wine modes",()=>{
   assert.match(optionWarnings("MLFG_UPGRADE=1 PROTON_MLFG_UPGRADE=0 %command%",deck).join(),/MLFG_UPGRADE 값 충돌/);
   assert.match(optionWarnings('WINEDLLOVERRIDES="dxgi=n,b; DXGI = n, b" %command%',deck).join(),/재정의 중복/);
+});
+
+test("audit automatic profile removes direct ENABLE_LSFG without removing opt-outs",()=>{
+  const status={...deck,lsfgProfile:true};
+  const merged=combine('ENABLE_LSFG=1 %command% -note ENABLE_LSFG=1',defaults,status);
+  assert.equal(merged.text,lite+' %command% -note ENABLE_LSFG=1');
+  assert.deepEqual(optionWarnings(merged.text,status),[]);
+  assert.match(combine('ENABLE_LSFG=0 %command%',defaults,status).text,/ENABLE_LSFG=0/);
+});
+
+test("audit management reports only actual additions before the game command",()=>{
+  assert.deepEqual(launchLabels("",'PROTON_FSR4_MODEL="int8_lite" DISABLE_LSFG=1 PROTON_MLFG_UPGRADE=0 %command% --note mako-run'),["FSR 4 · INT8 Lite"]);
+  assert.deepEqual(launchLabels("","ENABLE_LSFG=1 %command%"),["LSFG-VK"]);
+  assert.deepEqual(launchLabels("","'/home/My Deck/.local/bin/mako-run' %command%"),["MAKO"]);
+  assert.deepEqual(launchLabels("~/.lsfg %command%","PROTON_FSR4_INDICATOR=1 ~/.lsfg %command%"),["FSR 4","버전 표시"]);
+});
+
+test("Full audit env operands and disabled flags do not appear as applied features",()=>{
+  assert.deepEqual(launchLabels("", "env -C ~/.lsfg --argv0 mako-run %command%"),[]);
+  assert.deepEqual(launchLabels("", "PROTON_FSR4_UPGRADE=0 FSR4_INDICATOR=0 %command%"),[]);
+  assert.deepEqual(launchLabels("", "env -a LSFGVK_ENV=1 %command%"),[]);
+  assert.deepEqual(launchLabels("", "env -C /tmp -- ~/.lsfg %command%"),["LSFG-VK"]);
+});
+test("Full audit missing nested env arguments match merge checks",()=>{
+  for(const prefix of ["env -v -C", "env --debug --chdir=", "env -C /tmp --argv0"]) {
+    assert.throws(()=>plan(prefix+" %command%",{renderer:"mako"}),/env/);
+    assert.match(optionWarnings(prefix+" %command%",deck).join(),/env/);
+  }
+  assert.deepEqual(optionWarnings("env -C /tmp -- ./game -C %command%",deck),[]);
 });

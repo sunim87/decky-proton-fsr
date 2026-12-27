@@ -1249,3 +1249,49 @@ test("Fix4 late backend success belongs only to the original editor",async()=>{
   resolve(true);
   assert.equal(await old,false);
 });
+
+test("audit flush follows a newer save queued while the original RPC is running",async()=>{
+  Backend.init();
+  let entered!:()=>void,release!:()=>void;
+  const ready=new Promise<void>(r=>{entered=r});
+  const gate=new Promise<void>(r=>{release=r});
+  let calls=0;
+  glob.backend=async()=>{
+    if (++calls===1){entered();await gate;return true;}
+    return false;
+  };
+  const first=Backend.setSettings({level:1});
+  await ready;
+  const scan=Backend.flush();
+  const second=Backend.setSettings({level:2});
+  release();
+  assert.equal(await first,true);
+  assert.equal(await second,false);
+  assert.equal(await scan,false);
+});
+
+for(const state of ["started","unknown","newer"]) test("Full audit game reset in flight "+state,async()=>{
+  saved={perAppSetting:{"4567":{overwrite:true,index:3}}};
+  await PluginManager.register();
+  const original=glob.backend;
+  let release!:()=>void, announce!:()=>void;
+  const ready=new Promise<void>(r=>announce=r);
+  const gate=new Promise<void>(r=>release=r);
+  let writes=0;
+  glob.backend=async(method:string,arg:any)=>{
+    if(method==="set_settings" && ++writes===1){announce();await gate;}
+    return original(method,arg);
+  };
+  const reset=Settings.clearGame("4567",3);
+  await ready;
+  router.MainRunningApp=state==="unknown"?{}:{appid:4567};
+  if(state==="newer"){
+    Settings.setPerAppOverWrite(true,"4567");
+    Settings.chooseLevel(4,"4567");
+  }
+  release();
+  assert.equal(await reset,false);
+  await Backend.flush();
+  assert.equal(saved.perAppSetting["4567"].index,state==="newer"?4:3);
+  if(state==="started")assert.equal(Settings.perAppIndex(),3);
+});

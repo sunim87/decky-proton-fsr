@@ -1,3 +1,4 @@
+import { readWithin } from "../readDeadline";
 import { gameSearchText } from "../opti/gameSearch";
 import { Icon, css } from './EclipseTheme';
 import { callable } from '@decky/api';
@@ -19,17 +20,19 @@ type Game = {
 type Progress = { jobs?: Progress[]; cached?: string[]; slug?:string; token?: string; paused?: boolean; cancelling?: boolean; speed?: number; eta?: number | null; workers?: number; retries?: number; phase: string; message: string; percent: number; appid: string | null };
 type Result = { ok: boolean; error?: string };
 const catalog = callable<[refresh: boolean], { error?: string; needs_refresh?: boolean }>('eclipse_catalog');
-export const games = callable<[], Game[]>('eclipse_games');
+const fetchGames = callable<[], Game[]>('eclipse_games');
+export const games = () => readWithin(fetchGames(), 20000, '이클립스 게임 목록');
 const downloadOnly = callable<[string,string],Result>("eclipse_download");
 const downloadControl = callable<[string, string], boolean>("eclipse_download_control");
-const status = callable<[], Progress>('eclipse_status');
+const fetchStatus = callable<[], Progress>('eclipse_status');
+const status = () => readWithin(fetchStatus(), 6000, '이클립스 진행 상태');
 const apply = callable<[slug: string, appid: string, launch_before: string | null, allow_build_mismatch: boolean, owner: number|null], Result>('eclipse_apply');
 const restoreFiles = callable<[appid:string,owner:number,revision:string|null],Result>("eclipse_restore");
 export const restore = (id:string,revision?:string)=>restoreFiles(id,account(),revision??null);
 const active = (p: Progress) => !['idle', 'done', 'cancelled', 'error', 'launch'].includes(p.phase);
 const hasLaunch = (p: Progress, g: Game[]) => p.phase === 'launch' && g.some(game => game.appid === p.appid);
 let refreshing: ReturnType<typeof catalog> | undefined;
-const refreshCatalog = () => refreshing ??= catalog(true).finally(() => { refreshing = undefined; });
+const refreshCatalog = () => refreshing ??= readWithin(catalog(true), 60000, "이클립스 목록 갱신").finally(() => { refreshing = undefined; });
 const GREEN = '#72e6a0';
 const RED = '#ff8888';
 const ORANGE = '#ffb454';
@@ -62,14 +65,26 @@ export function SupportBadge({ supported, buildMismatch, pending, blocked }: { s
 export function WorkProgress({ progress }: { progress: Progress }) {
   const [problem, setProblem] = useState("");
   const [sending, setSending] = useState(false);
+  const controlRequest = useRef(0);
+  useEffect(()=>{
+    // A status poll can confirm a pause/resume before the RPC replies.
+    ++controlRequest.current;
+    setSending(false);
+    setProblem("");
+    return ()=>{++controlRequest.current;};
+  },[progress.token,progress.phase,!!progress.paused,!!progress.cancelling]);
   const control = async (action:string) => {
-    if (!progress.token || sending) return;
+    if (!progress.token || sending || progress.cancelling) return;
+    const request=++controlRequest.current;
     setSending(true);
     try {
       const ok=await downloadControl(progress.token, action);
-      setProblem(ok ? "" : "다운로드 상태가 변경되었습니다.");
-    } catch { setProblem("연결을 확인하고 다시 시도하세요."); }
-    finally { setSending(false); }
+      if(request===controlRequest.current) setProblem(ok ? "" : "다운로드 상태가 변경되었습니다.");
+    } catch {
+      if(request===controlRequest.current) setProblem("연결을 확인하고 다시 시도하세요.");
+    } finally {
+      if(request===controlRequest.current) setSending(false);
+    }
   };
   if (progress.phase === 'cancelled')
     return <div className="card hint" role="status">{progress.message}</div>;
@@ -108,7 +123,8 @@ export function WorkProgress({ progress }: { progress: Progress }) {
   </div>;
 }
 
-export const available = callable<[], boolean>('eclipse_available');
+const checkAvailable = callable<[], boolean>('eclipse_available');
+export const available = () => readWithin(checkAvailable(), 8000, '이클립스 연결');
 export function Content({preferred}: {preferred?:string}) {
   const [enabled, setEnabled] = useState<boolean>();
   const [error, setError] = useState("");
@@ -155,6 +171,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
   const [backendBusy, setBackendBusy] = useState(false);
   const [message, setMessage] = useState('설치된 게임을 불러오는 중…');
   const [starting,setStarting] = useState<string|null>(null);
+  const opening = useRef<{appid:string;slug:string}|null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [ready, setReady] = useState(false);
   const hadActiveWork = useRef(false);
@@ -172,6 +189,12 @@ function EclipseGames({preferred}: {preferred?:string}) {
   const statusRevision = useRef(0);
   const showStatus = (p: Progress) => {
     statusRevision.current++;
+    const request=opening.current;
+    if (request && (p.cached?.includes(request.slug) ||
+        p.jobs?.some(j=>j.appid===request.appid && j.slug===request.slug && active(j)))) {
+      opening.current=null;
+      setStarting(null);
+    }
     setProgress(p); setBackendBusy(active(p));
     hadActiveWork.current = active(p);
     lastLaunch.current = p.phase === 'launch' ? p.appid : null;
@@ -200,14 +223,14 @@ function EclipseGames({preferred}: {preferred?:string}) {
         const [g, p] = await Promise.all([games(), status()]);
         if (!live) return;
         setLocal(g); showStatus(p); setReady(true); setMessage('');
-        const missing = await launchTask(null);
+        const missing = await readWithin(launchTask(null), 8000, "시작 옵션 기록");
         if (!live) return;
         if (missing && !g.some(item => item.appid === missing.appid)) setUnavailable(missing.appid);
         if (active(p)) return;
         const error = await resume(g, p);
         if (!live) return;
         if (error) setMessage(error);
-        const current = await catalog(false);
+        const current = await readWithin(catalog(false), 15000, "이클립스 목록");
         if (!live) return;
         if (current.needs_refresh) {
           if (!error) setMessage('최신 배포 목록과 설치 규칙을 확인하는 중…');
@@ -220,12 +243,12 @@ function EclipseGames({preferred}: {preferred?:string}) {
     };
     void load();
     const timer = setInterval(async () => {
-      if (initial || polling) return;
+      if (initial || polling || inFlight.current) return;
       polling = true;
       try {
         const revision = statusRevision.current;
         const p = await status();
-        if (!live || revision !== statusRevision.current) return;
+        if (!live || inFlight.current || revision !== statusRevision.current) return;
         const finished = hadActiveWork.current && !active(p);
         const startedLaunch = p.phase === 'launch' && p.appid !== lastLaunch.current;
         showStatus(p);
@@ -236,6 +259,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
             if (!live) return;
             setLocal(g);
             if (hasLaunch(p, g)) {
+              setUnavailable(null);
               const error = await resume(g, p);
               if (live && error) setMessage(error);
             } else if (p.phase === 'launch') setUnavailable(p.appid);
@@ -252,12 +276,13 @@ function EclipseGames({preferred}: {preferred?:string}) {
 
   const refresh = async () => {
     if (inFlight.current) return;
+    statusRevision.current++;
     setBusy(true); setMessage('게임 및 배포 목록을 새로고침하는 중…');
     try {
       const c = await refreshCatalog();
       const updated = await games();
       setLocal(updated); setReady(true);
-      const pending = await launchTask(null);
+      const pending = await readWithin(launchTask(null), 8000, "시작 옵션 기록");
       setUnavailable(pending && !updated.some(g => g.appid === pending.appid) ? pending.appid : null);
       setMessage(c.error || '게임, 배포 목록 및 설치 규칙을 갱신했습니다.');
     } catch (e) { setMessage(String(e)); }
@@ -301,16 +326,24 @@ function EclipseGames({preferred}: {preferred?:string}) {
     return "다운로드 중";
   }
   const startDownload = async (g:Game) => {
-    if (!g.mod_slug || starting || downloading) return;
+    if (!g.mod_slug || opening.current || starting || downloading || full) return;
+    const request={appid:g.appid,slug:g.mod_slug};
+    opening.current=request;
     statusRevision.current++;
     setStarting(g.appid);
     setMessage("");
     try {
       const result=await downloadOnly(g.mod_slug,g.appid);
+      if (opening.current!==request) return;
       if (!result.ok) setMessage(result.error || "다운로드를 시작하지 못했습니다.");
-      showStatus(await status());
-    } catch (e) { setMessage(String(e)); }
-    finally { setStarting(null); }
+      const revision = statusRevision.current;
+      const latest = await status();
+      if (revision === statusRevision.current && !inFlight.current) showStatus(latest);
+    } catch (e) {
+      if (opening.current===request) setMessage(String(e));
+    } finally {
+      if (opening.current===request) { opening.current=null; setStarting(null); }
+    }
   };
   const showProgress = progress && progress.phase !== 'idle' &&
     (!selected || progress.appid === selected.appid);

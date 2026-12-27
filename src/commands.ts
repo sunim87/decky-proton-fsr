@@ -253,12 +253,13 @@ export interface Plan {
   text: string;
   changes: string[];
 }
-import { wrapZenless, zenlessCommand } from "./zenless";
+import { wrapZenless, zenlessMode, unwrapZenless } from "./zenless";
 
 export function combine(base: string, input: Settings, status: Status, cleanAuto = false): Plan {
-  if (base.includes(zenlessCommand)) {
-    const plan = combine(base.replace(zenlessCommand, "%command%"), input, status, cleanAuto);
-    return { ...plan, text: wrapZenless(plan.text) };
+  const skipLauncher = zenlessMode(base);
+  if (skipLauncher !== undefined) {
+    const plan = combine(unwrapZenless(base), input, status, cleanAuto);
+    return { ...plan, text: wrapZenless(plan.text, skipLauncher) };
   }
   const s = forProfile(input, status);
   const { flags, wrapper } = parts(s, status);
@@ -279,7 +280,8 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   const replacesKey = (key: string, value?: string) =>
     (s.fsr && (fsrKeys.test(key) || fgKeys.test(key))) ||
     // Preserve explicit opt-outs such as DISABLE_LSFGVK=1.
-    (managed && ((key.startsWith("LSFGVK_") && lsKeys.test(key)) || (cleanAuto && fgKeys.test(key)))) ||
+    (managed && ((key.startsWith("LSFGVK_") && lsKeys.test(key)) ||
+      (key === "ENABLE_LSFG" && value === "1") || (cleanAuto && fgKeys.test(key)))) ||
     (s.renderer !== "keep" && (fgKeys.test(key) || lsKeys.test(key)) &&
       !(s.renderer === "mako" && lsfgOptOut(key, value))) ||
     (s.renderer === "manual" && s.wsi && key === "ENABLE_GAMESCOPE_WSI");
@@ -402,8 +404,61 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   return { text, changes: [...removed] };
 }
 
+// In the prefix, env may take a directory or argv[0] that looks like a
+// wrapper. Stop parsing its options at "--" or the first non-option.
+function inspectEnv(prefix: Word[]) {
+  const operands = new Set<Word>();
+  let missing = false;
+  for (let i = 0; i < prefix.length; i++) {
+    const word = prefix[i];
+    if (operands.has(word) || keyOf(word) || !envProgram.test(word.value)) continue;
+    for (let j = i + 1; j < prefix.length; j++) {
+      const option = prefix[j].value;
+      if (!option.startsWith("-") || option === "--") break;
+      if (option === "--chdir=") missing = true;
+      if (envWithOperand.test(option)) {
+        if (!prefix[j+1]) { missing = true; break; }
+        operands.add(prefix[++j]);
+      }
+    }
+  }
+  return {operands, missing};
+}
+
+// Report only newly added settings in the command prefix. Quoted paths,
+// disabled flags and game arguments must not masquerade as enabled features.
+export function launchLabels(before: string, after: string): string[] {
+  const prefix = (text: string) => {
+    const words = tokenize(unwrapZenless(text));
+    const at = words.findIndex(w => w.raw === command);
+    if (at < 0) return [];
+    const list = normalizedPrefix(words, at);
+    const {operands} = inspectEnv(list);
+    return list.filter(w => !operands.has(w)).map(w => w.value);
+  };
+  try {
+    const old = new Set(prefix(before));
+    const added = prefix(after).filter(v => !old.has(v));
+    const result: string[] = [];
+    const model = added.map(v => /^(?:PROTON_)?FSR4_MODEL=(\w+)$/.exec(v)?.[1]).find(Boolean);
+    const description = model === "int8_lite" ? "INT8 Lite" : model?.replaceAll("_", " ").toUpperCase();
+    if (added.some(v => /^(?:PROTON_)?FSR4_(?:MODEL|UPGRADE|INDICATOR)=(?!0$).+/.test(v)))
+      result.push("FSR 4" + (description ? " · " + description : ""));
+    if (added.some(v => /^(?:PROTON_)?FSR4_INDICATOR=1$/.test(v))) result.push("버전 표시");
+    const wrappers = added.filter(v => !v.includes("="));
+    if (wrappers.some(v => /(?:^|\/)mako-(?:run|launch)$/.test(v))) result.push("MAKO");
+    if (wrappers.some(v => /(?:^|\/)(?:\.lsfg|lsfg|lsfg-vk-experimental)$/.test(v)) ||
+        added.some(v => /^(?:LSFGVK_ENV|ENABLE_LSFG)=1$/.test(v))) result.push("LSFG-VK");
+    if (added.some(v => /^(?:PROTON_)?MLFG_UPGRADE=1$/.test(v))) result.push("MLFG");
+    return result;
+  } catch { return []; }
+}
+
+// Diagnostics, OptiScaler and Eclipse must agree on the complete switch.
+export const rendererFlag = /^--?(?:(?:(?:force|use)-)?(?:dx|d3d|directx)(11|12)|(?:force-)?vulkan)$/i;
+
 export function optionWarnings(source: string, status: Status): string[] {
-  const text = source.replace(zenlessCommand, command);
+  const text = unwrapZenless(source);
   const issues = new Set<string>();
   const count = text.toLowerCase().split(command).length - 1;
   if (count > 1) issues.add("%command% 중복");
@@ -418,10 +473,9 @@ export function optionWarnings(source: string, status: Status): string[] {
   const seen = new Map<string,string>();
   const dlls = new Map<string,string>();
   let mako = 0, lsfg = 0, mlfg = false;
-  for (const [i,word] of prefix.entries()) {
-    // These are arguments to env, not executables or variable assignments.
-    if (envWithOperand.test(prefix[i-1]?.value ?? "") &&
-        prefix.slice(0,i).some(w => /(^|\/)env$/.test(w.value))) continue;
+  const env = inspectEnv(prefix);
+  for (const word of prefix) {
+    if (env.operands.has(word)) continue;
     const embedded = /^(?:--(?:env|setenv)=|-e=?)([A-Za-z_]\w*)=(.*)$/.exec(word.value);
     const key = embedded?.[1] ?? keyOf(word);
     if (!key) {
@@ -444,8 +498,7 @@ export function optionWarnings(source: string, status: Status): string[] {
       }
     }
   }
-  if (prefix.some((word,i) => envProgram.test(word.value) &&
-      (prefix[i+1]?.value === "--chdir=" || (i === prefix.length - 2 && envWithOperand.test(prefix[i+1].value)))))
+  if (env.missing)
     issues.add("env 옵션에 필요한 값이 없습니다.");
   if (!count && prefix.length) issues.add("%command% 누락");
   if (mako > 1 || lsfg > 1) issues.add("프레임 생성 실행 명령 중복");
@@ -466,9 +519,8 @@ export function optionWarnings(source: string, status: Status): string[] {
       i++;
       continue;
     }
-    const dx = /^--?(?:(?:force|use)-)?(?:dx|d3d|directx)(11|12)$/i.exec(value);
-    if (dx) api.add("DX" + dx[1]);
-    if (/^--?(?:force-)?vulkan$/i.test(value)) api.add("Vulkan");
+    const flag = rendererFlag.exec(value);
+    if (flag) api.add(flag[1] ? "DX" + flag[1] : "Vulkan");
   }
   if (api.size > 1) issues.add([...api].sort().join(" · ") + " 동시 지정");
   return [...issues];

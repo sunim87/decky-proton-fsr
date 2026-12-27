@@ -1,3 +1,4 @@
+import { readWithin } from "../../readDeadline";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getLiveStatus } from "../api";
 import type { LiveStatus } from "../types";
@@ -20,7 +21,7 @@ export function useLiveStatus(targetDir: string | null, active: boolean) {
     const current = ++session.request;
     session.pending = true;
     try {
-      const result = await getLiveStatus(targetDir);
+      const result = await readWithin(getLiveStatus(targetDir), 7000, "OptiScaler 상태");
       if (current === session.request) setAnswer({ session, status: result });
     } catch {
       // A failed poll cannot vouch for old FPS values or attachment.

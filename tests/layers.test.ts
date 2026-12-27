@@ -12,7 +12,7 @@ import {
 } from "../src/layers";
 import { syncLaunch } from "../src/eclipse/launch";
 import { launchOptionFor, mergeLaunchOptions } from "../src/opti/launchOptions";
-import { backup } from "../src/steam";
+import { backup, verificationClock } from "../src/steam";
 import { defaults, type Status } from "../src/commands";
 
 const g = { id: 123, name: "Example", shortcut: false, last: 0 },
@@ -106,7 +106,9 @@ function setup() {
   };
 }
 for (const add of orders)
-  test("tabs " + add + " with every removal order", async () => {
+  test("tabs " + add + " with every removal order", async ctx => {
+    // Exercise all 216 layer transitions without waiting three seconds per edit.
+    ctx.mock.method(verificationClock,"wait", async()=>{});
     for (const remove of orders) {
       const t = setup(),
         active = new Set<string>();
@@ -199,9 +201,9 @@ test("reconcile Opti after a lost Steam acknowledgement without another write", 
   await t.change("C");
   const write = w.SteamClient.Apps.SetAppLaunchOptions;
   let calls = 0;
-  w.SteamClient.Apps.SetAppLaunchOptions = async (...args: any[]) => {
+  w.SteamClient.Apps.SetAppLaunchOptions = (...args: any[]) => {
     calls++;
-    await write(...args);
+    void write(...args); // synchronous transport failure after dispatch
     throw Error("offline");
   };
   await assert.rejects(t.change("O"), /offline/);
@@ -325,7 +327,7 @@ test("a lost Eclipse acknowledgement releases the game lock after verifying the 
  let calls=0;
  w.SteamClient.Apps.SetAppLaunchOptions=(...args:any[])=>{calls++;void setter(...args);return new Promise(()=>{})};
  let timer:ReturnType<typeof setTimeout>|undefined;
- try{await Promise.race([t.change("E"),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("game locked")),3200)})])}
+ try{await Promise.race([t.change("E"),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("game locked")),6500)})])}
  finally{clearTimeout(timer)}
  assert.equal(calls,1);
  assert.match(t.read(),/version=n,b/);
@@ -391,8 +393,8 @@ test("a lost final combo restore reply clears its backup only when the original 
   const t=setup();
   await t.change("C");
   const write=w.SteamClient.Apps.SetAppLaunchOptions;
-  w.SteamClient.Apps.SetAppLaunchOptions=async (...args:any[])=>{
-    await write(...args);
+  w.SteamClient.Apps.SetAppLaunchOptions=(...args:any[])=>{
+    void write(...args); // synchronous transport failure after dispatch
     throw Error("offline");
   };
   await assert.rejects(t.change("C",true),/offline/);
@@ -616,3 +618,161 @@ for (const prior of ["", "O", "E"]) {
     assert.equal(w.localStorage.getItem(key),incoming);
   });
 }
+
+
+import {wrapZenless,zenlessMode} from "../src/zenless";
+test("Zenless launcher edits retain Opti frame selection and restore the original", async()=>{
+  const t=setup();
+  const wanted=wrapZenless(launchOptionFor("d3d12.dll")+" -use-d3d12");
+  const opti={wanted,frame:{choice,status:st}};
+  const on=renderLayers({base:original,opti});
+  await saveOpti(id,original,on,()=>true,opti);
+  assert.match(t.read(),/mako-run/);
+  const off=wrapZenless(wanted,false);
+  await saveOpti(id,t.read(),mergeLaunchOptions(t.read(),off),()=>true,{wanted:off});
+  assert.equal(zenlessMode(t.read()),false);
+  assert.equal(t.read(),wrapZenless(on,false));
+  await t.change("E");
+  assert.equal(zenlessMode(t.read()),false);
+  await t.change("E",true);
+  await saveOpti(id,t.read(),mergeLaunchOptions(t.read(),wanted),()=>true,{wanted});
+  assert.equal(t.read(),on);
+  assert.equal(withoutOpti(id,t.read()),original);
+});
+
+for (const feature of ["O","E"]) test("temporary success cannot finalize " + feature, async()=>{
+  const t=setup(), apps=w.SteamClient.Apps, write=apps.SetAppLaunchOptions;
+  let writes=0;
+  apps.SetAppLaunchOptions=(game:number,next:string)=>{
+    writes++;void write(game,next);setTimeout(()=>void write(game,original),1400);
+  };
+  if(feature==="O"){
+    const wanted=launchOptionFor("dxgi.dll");
+    const res=await saveOpti(id,original,mergeLaunchOptions(original,wanted),()=>true,{wanted});
+    assert.equal(res.state,"unconfirmed");
+  }else await assert.rejects(t.change(feature),/저장/);
+  assert.equal(writes,1);
+  assert.equal(t.read(),original);
+  assert.equal(withoutOpti(id,original),undefined);
+});
+
+for (const feature of ["C","O","E"]) test("async reply lost after Steam saved and restored "+feature,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps,write=apps.SetAppLaunchOptions;
+  let count=0;
+  apps.SetAppLaunchOptions=async(...args:any[])=>{
+    count++;
+    await write(...args);
+    throw Error("reply lost");
+  };
+  await t.change(feature);
+  assert.notEqual(t.read(),original);
+  assert.equal(count,1);
+  await t.change(feature,true);
+  assert.equal(t.read(),original);
+  assert.equal(count,2);
+  assert.equal(backup(g),null);
+});
+
+for (const mods of ["O","E","OE"]) test("exact combo rollback permits reapply with "+mods,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps;
+  for(const tab of mods+"C") await t.change(tab);
+  const prior=backup(g)!;
+  await apps.SetAppLaunchOptions(g.id,prior.before);
+  const plan=comboPlan(g,t.read(),prior.before,{...choice,renderer:"lsfg"},st);
+  assert.deepEqual(backup(g),prior);
+  assert.equal(t.read(),prior.before);
+  const send=apps.SetAppLaunchOptions;
+  apps.SetAppLaunchOptions=()=>false;
+  await assert.rejects(commitCombo(g,t.read(),plan.text,false,15,prior,plan),/거절/);
+  assert.deepEqual(backup(g),prior);
+  apps.SetAppLaunchOptions=send;
+  await commitCombo(g,t.read(),plan.text,false,15,prior,plan);
+  assert.match(t.read(),/\.lsfg %command%/);
+  assert.doesNotMatch(t.read(),/mako-run/);
+  await t.change("C",true);
+  assert.equal(t.read(),prior.before);
+  for(const tab of [...mods].reverse()) await t.change(tab,true);
+  assert.equal(t.read(),original);
+});
+test("exact combo rollback can retry a silently ignored reapply",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps;
+  for(const k of "OEC") await t.change(k);
+  const before=backup(g)!.before;
+  await apps.SetAppLaunchOptions(g.id,before);
+  const send=apps.SetAppLaunchOptions;
+  apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change("C"),/저장 결과/);
+  assert.equal(backup(g)?.pending,true);
+  assert.equal(t.read(),before);
+  apps.SetAppLaunchOptions=send;
+  await t.change("C");
+  assert.equal(backup(g)?.pending,false);
+  await t.change("C",true);
+  assert.equal(t.read(),before);
+});
+test("exact combo rollback blocks manual edits, changed backups and unrelated transactions",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps;
+  await t.change("O");await t.change("C");
+  const prior=backup(g)!;
+  await apps.SetAppLaunchOptions(g.id,prior.before);
+  const preview=()=>comboPlan(g,t.read(),prior.before,choice,st);
+  const plan=preview();
+  t.edit();
+  assert.throws(preview);
+  await assert.rejects(commitCombo(g,prior.before,plan.text,false,15,prior,plan),/다시 읽/);
+  assert.equal(t.read(),prior.before+" -manual");
+  await apps.SetAppLaunchOptions(g.id,prior.before);
+  const k="decky-fsr:v1:15:app:123:undo";
+  w.localStorage.setItem(k,JSON.stringify({...prior,after:"-different"}));
+  assert.throws(preview);
+  w.localStorage.setItem(k,JSON.stringify(prior));
+  w.localStorage.setItem("decky-fsr:layers:1:15:123:saving",JSON.stringify({combo:false,task:"other"}));
+  assert.throws(preview);
+  assert.deepEqual(backup(g),prior);
+  assert.equal(t.read(),prior.before);
+});
+
+for (const mods of ["OE","EO","OE-remove","EO-remove"]) test("other tab after exact confirmed rollback "+mods,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps;
+  const first=mods[0], second=mods[1], remove=mods.includes("remove");
+  await t.change(first);
+  if(remove)await t.change(second);
+  await t.change("C");
+  const prior=backup(g)!;
+  await apps.SetAppLaunchOptions(g.id,prior.before);
+  await t.change(second,remove);
+  assert.doesNotMatch(t.read(),/PROTON_FSR4|mako-run/);
+  assert.match(t.read(),first==="O"?/dxgi=n,b/:/version=n,b/);
+  assert.equal(backup(g),null);
+  if(!remove)await t.change(second,true);
+  await t.change(first,true);
+  assert.equal(t.read(),original);
+});
+
+for(const order of ["OE","EO"]) test("retry same tab after ignored post-rollback write "+order,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps,send=apps.SetAppLaunchOptions;
+  await t.change(order[0]);await t.change("C");
+  const prior=backup(g)!;
+  await send(g.id,prior.before);
+  let calls=0;
+  apps.SetAppLaunchOptions=()=>{calls++;return true};
+  await assert.rejects(t.change(order[1]));
+  assert.equal(calls,1);
+  assert.deepEqual(backup(g),prior);
+  assert.equal(t.read(),prior.before);
+  apps.SetAppLaunchOptions=send;
+  await assert.rejects(t.change("C"));
+  assert.equal(t.read(),prior.before);
+  await t.change(order[1]);
+  assert.match(t.read(),/dxgi=n,b/);
+  assert.match(t.read(),/version=n,b/);
+  assert.doesNotMatch(t.read(),/mako-run/);
+  await t.change(order[1],true);await t.change(order[0],true);
+  assert.equal(t.read(),original);
+});

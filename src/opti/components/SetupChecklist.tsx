@@ -1,3 +1,4 @@
+import { zenlessMode } from "../../zenless";
 import {
   ConfirmModal,
   DialogButton,
@@ -38,6 +39,7 @@ import {
   mergeLaunchOptions,
   hasDeckOverride,
   launchChoices,
+  supportsLauncherChoice,
   launchForInstalledProxy,
   backupLaunchOptions,
   recordedValue,
@@ -407,7 +409,12 @@ export function SetupChecklist({
   // REFramework override can still be required by the game's wiki plan.
   const asi = filename.toLowerCase().endsWith(".asi");
   const recovery = !installed && appid ? detail.pending_launch : null;
-  const launchWanted = launchForInstalledProxy(filename, planned);
+  const [launchNow, setLaunchNow] = useState<string | null>(null);
+  const [skipChoice, setSkipChoice] = useState<boolean>();
+  const launcherChoice = supportsLauncherChoice(planned);
+  const savedMode = zenlessMode(launchNow);
+  const skipLauncher = skipChoice ?? savedMode ?? true;
+  const launchWanted = launchForInstalledProxy(filename, planned, skipLauncher);
   const needsLaunch = launchWanted.trim() !== "%command%";
   const target = installed ? detail.install.path : detail.target;
 
@@ -429,7 +436,7 @@ export function SetupChecklist({
     setWorking(null);
   };
   /** Steam's current launch options, or null when the client will not say. */
-  const [launchNow, setLaunchNow] = useState<string | null>(null);
+
   const [savedLaunch, setSavedLaunch] = useState<string | null>(null);
   const [launchReadable, setLaunchReadable] = useState(false);
   const [launchLoading, setLaunchLoading] = useState(Boolean(appid));
@@ -549,6 +556,10 @@ export function SetupChecklist({
     // Read again at the moment of the edit. A prior render may be stale.
     const current = await currentLaunchOptions(appid);
     if (id !== confirmation.current) return changed;
+    if (requested && installed && launcherChoice && current !== launchNow) {
+      await refreshLaunch();
+      return changed;
+    }
     if (current === null) {
       return "Steam에서 기존 시작 옵션을 읽지 못해 변경하지 않았습니다.";
     }
@@ -583,6 +594,7 @@ export function SetupChecklist({
     }
     ++launchRequest.current;
     setLaunchNow(value);
+    if (launcherChoice) setSkipChoice(undefined);
     setLaunchLoading(false);
     setLaunchReadable(true);
     return null;
@@ -607,7 +619,7 @@ export function SetupChecklist({
   const applyPlannedLaunch = async (selected = planned, proxy = filename): Promise<string | null> => {
     if (!withLaunch || !appid || !selected) return null;
     try {
-      const wanted = launchForInstalledProxy(proxy, selected);
+      const wanted = launchForInstalledProxy(proxy, selected, skipLauncher);
       if (wanted.trim() === "%command%") return null;
       return await updateLaunch(wanted);
     } catch (error) {
@@ -1369,7 +1381,7 @@ export function SetupChecklist({
                   description={
                     <span style={{ overflowWrap: "anywhere" }}>
                       {withLaunch ? "기존 옵션에 병합합니다." : "아래 옵션을 Steam에 직접 추가하세요."}
-                      {withLaunch && planned.game === "Zenless Zone Zero" && " · 런처 건너뛰기 · DX12 · DXVK GPU 설정"}
+                      {withLaunch && launcherChoice && " · DX12 · DXVK GPU 설정"}
                       {!withLaunch && <> <Mono>{launchWanted}</Mono></>}
                       {ref ? ` · ${planned.filename} 및 ${ref.dll} 모두 필요합니다.` : null}
                     </span>
@@ -1382,6 +1394,11 @@ export function SetupChecklist({
               </PanelSectionRow>
             ) : null}
 
+            {needsLaunch && appid && launcherChoice && <PanelSectionRow>
+              <ToggleField label="런처 건너뛰기" checked={skipLauncher} disabled={busy || !withLaunch}
+                description={skipLauncher ? "게임을 바로 실행합니다." : "HoYoPlay 런처를 통해 실행합니다. DX12와 DXVK 설정은 유지됩니다."}
+                onChange={setSkipChoice} bottomSeparator="standard" />
+            </PanelSectionRow>}
             {needsLaunch && appid && withLaunch && <PanelSectionRow>
               <LaunchFrame frame={{...frame,refresh:()=>{frame.refresh();void refreshLaunch();}}} busy={busy}/>
             </PanelSectionRow>}
@@ -1558,6 +1575,18 @@ export function SetupChecklist({
             </PanelSectionRow>
           )
         ) : null}
+
+        {launcherChoice && appid && launchReadable && !launchLoading && <PanelSectionRow>
+          <ToggleField label="런처 건너뛰기" checked={overrideSet ? savedMode === true : skipLauncher}
+            disabled={busy || running || loadingWiki}
+            description={overrideSet
+              ? "변경하면 Steam 시작 옵션에 바로 저장합니다. 꺼도 DX12와 DXVK 설정은 유지됩니다."
+              : "Steam 시작 옵션을 설정할 때 반영됩니다."}
+            onChange={checked => {
+              if (overrideSet) void applyLaunchOptions(launchForInstalledProxy(filename, planned, checked));
+              else setSkipChoice(checked);
+            }} bottomSeparator="standard" />
+        </PanelSectionRow>}
 
         {/* Only for the games whose entry asks for it. For everything else
             there is no such thing as REFramework being missing, and a row
