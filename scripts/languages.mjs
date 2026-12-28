@@ -90,11 +90,18 @@ export async function verifyLanguages(page, errors) {
   };
   for(const [steam,code,tab,name] of languages){
     await page.goto("http://localhost/?steam="+steam);
-    await page.locator('.dfsr[lang="'+code+'"] .code').first().waitFor();
+    await page.locator('.dfsr[lang="'+code+'"] .launchToggle').first().waitFor();
     assert.equal((await tabs.first().innerText()).trim(),tab);
-    const original=await page.locator(".code").first().innerText();
+    const original=await page.locator(".code").first().textContent();
     assert.match(original,/PROTON_FSR4_MODEL=int8_lite/);
     await shot(code,"combo");
+    const toggle=page.locator(".launchToggle");
+    assert.equal(await toggle.getAttribute("aria-expanded"),"false");
+    await toggle.click();
+    assert.equal(await toggle.getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator(".launchCard .code").innerText(),original);
+    await shot(code,"command");
+    await toggle.click();
     await page.locator(".card.main button.line:has(.key)").first().click();
     await shot(code,"models",page.getByRole("dialog"));
     await page.locator(".controls button").last().click();
@@ -127,6 +134,15 @@ export async function verifyLanguages(page, errors) {
     await shot(code,"eclipse");
     await page.locator('[data-eclipse-id="3489700"] button').click();
     await shot(code,"mod");
+    await page.locator(".eclipse-qam .stack > button:enabled").last().focus();
+    await gear.click();
+    await page.locator(".langPicker").waitFor();
+    await gear.click();
+    await page.locator(".eclipseBack").waitFor();
+    await page.waitForFunction(()=>!!document.activeElement.closest(".eclipse-qam"));
+    await shot(code,"mod-return");
+    await page.locator(".eclipseBack").press("Escape");
+    await page.locator(".eclipseBack").waitFor({state:"detached"});
     await tabs.nth(1).click();
     await page.evaluate(()=>{
       window.testEclipseTitle="Cyberpunk2077"+"PhantomLiberty".repeat(5);
@@ -137,7 +153,23 @@ export async function verifyLanguages(page, errors) {
       ]};
     });
     await tabs.nth(2).click();
+    const transferToggle=page.locator(".transferToggle");
+    await transferToggle.waitFor();
+    assert.equal(await transferToggle.getAttribute("aria-expanded"),"false");
+    assert.equal(await page.locator(".transferBrief").count(),3);
+    const transferColors=async()=>page.locator(".transferPercent").evaluateAll(nodes=>nodes.map(n=>{
+      const bar=n.parentElement.parentElement.querySelector('[role=progressbar] > div');
+      return [getComputedStyle(n).color,getComputedStyle(bar).backgroundColor];
+    }));
+    const expectedColors=["rgb(97, 228, 213)","rgb(97, 228, 213)","rgb(255, 180, 84)"].map(c=>[c,c]);
+    assert.deepEqual(await transferColors(),expectedColors);
+    const edges=await page.locator(".transferPercent").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().right));
+    assert.ok(Math.max(...edges)-Math.min(...edges)<1);
+    await shot(code,"downloads-compact");
+    await transferToggle.click();
+    assert.equal(await transferToggle.getAttribute("aria-expanded"),"true");
     await page.locator(".transferDetails").first().waitFor();
+    assert.deepEqual(await transferColors(),expectedColors);
     await shot(code,"downloads");
     await page.locator(".transferDetails button").nth(1).click();
     await shot(code,"cancel-download",page.getByRole("dialog"));
@@ -166,10 +198,43 @@ export async function verifyLanguages(page, errors) {
     assert.equal(titles.size,groups);
     await page.locator(".hudTitle").click();
     await shot(code,"hud-menu");
-    await page.locator(".hudTitle").click();
+    await page.locator(".hudGrid button").last().press("Escape");
+    await page.locator(".hudGrid").waitFor({state:"detached"});
+    await page.waitForFunction(()=>document.activeElement.matches(".hudTitle"));
+    const secondDetail=page.locator(".hudExpand").nth(1);
+    await secondDetail.click();
+    await gear.click();
+    await page.locator(".langPicker").waitFor();
+    await gear.click();
+    await page.waitForFunction(()=>document.activeElement===document.querySelectorAll(".hudExpand")[1]);
+    assert.equal(await secondDetail.getAttribute("aria-expanded"),"true");
+    await shot(code,"hud-return");
+    await page.waitForTimeout(700);
+    await page.evaluate(()=>window.rejectNextSave=true);
+    await page.locator(".hudTitle").press("e");
+    await page.locator(".hudRetrySave").waitFor({timeout:9000});
+    await shot(code,"overlay-retry");
+    await page.locator(".hudRetrySave").click();
+    await page.locator(".hudRetrySave").waitFor({state:"detached"});
     await gear.click();
     await page.locator(".langPicker button").waitFor();
     assert.match(await page.locator(".langPicker button").innerText(),new RegExp(name));
+    const languageButton=page.locator(".langPicker button");
+    const checkManagementOrder=async()=>{
+      const lastGame=page.locator("button.game").last();
+      await lastGame.waitFor();
+      assert.equal(await languageButton.count(),1);
+      const follows=await languageButton.evaluate(btn=>{
+        const card=btn.closest(".langPicker");
+        const game=card.previousElementSibling.querySelector("button.game");
+        const dll=card.nextElementSibling;
+        return !!game && dll.matches(".card.main") && dll.textContent.includes("FSR 4.1.2 DLL") &&
+          game.getBoundingClientRect().bottom<=btn.getBoundingClientRect().top &&
+          btn.getBoundingClientRect().bottom<=dll.getBoundingClientRect().top;
+      });
+      assert.ok(follows,"language picker must follow applied games and precede the DLL");
+    };
+    await checkManagementOrder();
     await shot(code,"manage");
     await page.evaluate(()=>{
       window.overlayRouter.MainRunningApp={appid:1091500,display_name:"Cyberpunk 2077"};
@@ -177,6 +242,7 @@ export async function verifyLanguages(page, errors) {
     });
     await page.getByText("Cyberpunk 2077",{exact:true}).first().click();
     await page.locator(".recoveryBack").waitFor();
+    assert.equal(await languageButton.count(),0);
     await shot(code,"recovery");
     await page.locator(".liveToggle").first().click();
     await page.locator(".liveNote").waitFor();
@@ -188,7 +254,7 @@ export async function verifyLanguages(page, errors) {
     await page.locator(".controls button").last().click();
     await gear.click();
     await tabs.first().click();
-    assert.equal(await page.locator(".code").first().innerText(),original);
+    assert.equal(await page.locator(".code").first().textContent(),original);
     await page.evaluate(()=>{
       window.statusMock.state = "installed";
       window.testBuilds={3489700:"26348912"};
@@ -200,10 +266,21 @@ export async function verifyLanguages(page, errors) {
     await page.locator(".dfsr button.game").first().click();
     await page.getByText("Stellar Blade™",{exact:true}).first().waitFor();
     await shot(code,"games");
+    await page.locator(".dfsr input").first().fill("Stellar");
+    await page.locator("button.game").filter({hasText:"Stellar Blade"}).first().focus();
+    await gear.click();
+    await page.locator(".langPicker").waitFor();
+    await gear.click();
+    await page.waitForFunction(()=>document.activeElement.matches("button.game")&&document.activeElement.innerText.includes("Stellar"));
+    await shot(code,"picker-return");
     await page.getByText("Stellar Blade™",{exact:true}).first().click();
-    await page.locator(".dfsr .code").filter({hasText:"~/.lsfg"}).first().waitFor();
+    await page.locator(".dfsr .code").filter({hasText:"~/.lsfg"}).first().waitFor({state:"attached"});
     await page.locator(".buildFlag").first().waitFor();
     await shot(code,"selected");
+    assert.equal(await page.locator(".frameManaged button").count(),0);
+    await toggle.click();
+    assert.match(await page.locator(".launchCard .code").innerText(),/~\/\.lsfg %command%/);
+    await shot(code,"merged");
     await page.locator(".dfsr button.game").first().click();
     await page.getByText(/26123819.*26348912/).first().waitFor();
     await shot(code,"build-info");
@@ -211,17 +288,107 @@ export async function verifyLanguages(page, errors) {
     await page.waitForFunction(()=>localStorage.getItem("decky-proton-fsr.build.3489700")==="26348912");
     await shot(code,"build-checked");
     await page.locator(".dfsr button.game").filter({hasText:"Stellar Blade"}).first().click();
-    await page.locator(".dfsr .code").filter({hasText:"~/.lsfg"}).first().waitFor();
+    await page.locator(".dfsr .code").filter({hasText:"~/.lsfg"}).first().waitFor({state:"attached"});
     await page.locator(".actions .primary").last().click();
     await page.getByRole("dialog").waitFor();
     await shot(code,"confirm",page.getByRole("dialog"));
     const raw=await page.getByRole("dialog").locator(".code").first().textContent();
     assert.match(raw,/~\/.lsfg %command% -title "서울 게임"/);
     await page.locator(".controls button").first().click();
+    const reload = page.locator(".launchCard .thin").first();
+    await page.evaluate(()=>{window.delayStatus=true;window.resumeStatus=null;});
+    await reload.click();
+    await page.locator(".frameChecking").waitFor();
+    assert.equal(await page.locator(".frameChecking button:disabled").count(),3);
+    await shot(code,"frame-check");
+    await page.waitForFunction(()=>!!window.resumeStatus);
+    await page.evaluate(()=>window.resumeStatus());
+    await page.locator(".frameManaged").waitFor();
+    await page.evaluate(()=>{
+      window.readerBeforeDrop=window.SteamClient.Apps.RegisterForAppDetails;
+      delete window.SteamClient.Apps.RegisterForAppDetails;
+      window.diskOnly="-dx12";
+    });
+    await reload.click();
+    await page.locator(".frameChecking .buildFlag").waitFor();
+    assert.equal(await page.locator(".launchDock button:enabled").count(),0);
+    await shot(code,"frame-unverified");
+    await page.evaluate(()=>{
+      window.SteamClient.Apps.RegisterForAppDetails=window.readerBeforeDrop;
+      delete window.diskOnly;
+      window.options[3489700]="flatpak run game ~/.lsfg %command%";
+    });
+    await reload.click();
+    await page.locator(".launchCard .warn").first().waitFor();
+    await page.locator(".frameManaged").waitFor();
+    assert.equal(await page.locator(".launchDock button:enabled").count(),0);
+    await shot(code,"blocked");
+    await page.evaluate(()=>window.options[3489700]="flatpak run game %command%");
+    await reload.click();
+    await page.locator(".launchToggle").waitFor();
+    // Removing the launch command does not remove Decky LSFG-VK's auto profile.
+    await page.locator(".frameManaged").waitFor();
+    assert.equal(await page.locator(".frameManaged button").count(),0);
+    await shot(code,"auto-profile");
+    await page.evaluate(()=>window.lsfgConfig={profile:[]});
+    await reload.click();
+    await page.locator(".frameManaged").waitFor({state:"detached"});
+    await page.locator(".launchDock button:enabled").first().waitFor();
+    assert.equal(await page.locator(".launchDock button:enabled").count(),1);
+    await shot(code,"manual");
+    await page.evaluate(()=>window.options[3489700]='WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12');
+    await reload.click();
+    const scope=page.locator(".copyScope button");
+    await scope.first().waitFor();
+    assert.equal(await scope.first().getAttribute("aria-pressed"),"true");
+    if (await toggle.getAttribute("aria-expanded")==="true") await toggle.click();
+    await shot(code,"copy-only");
+    await scope.last().click();
+    assert.equal(await scope.last().getAttribute("aria-pressed"),"true");
+    assert.match(await page.locator(".launchCard .code").innerText(),/WINEDLLOVERRIDES.*-dx12/);
+    await shot(code,"copy-merged");
+    await page.evaluate(()=>window.options[3489700]="~/.lsfg %command% "+Array.from({length:38},(_,i)=>"-testflag"+i+"=testvalue").join(" "));
+    await reload.click();
+    await page.locator(".frameManaged").waitFor();
+    if (await toggle.getAttribute("aria-expanded")!=="true") await toggle.click();
+    await page.locator(".scrollHint").waitFor();
+    await page.locator(".launchPreview .code").focus();
+    await shot(code,"long-command");
+    await page.locator(".launchDock .primary").click();
+    const comparison=page.getByRole("dialog");
+    const commands=comparison.locator(".code");
+    await comparison.locator(".scrollHint").first().waitFor();
+    await commands.first().focus();
+    await shot(code,"compare-current",comparison);
+    await commands.last().focus();
+    await commands.last().evaluate(el=>el.scrollTop=el.scrollHeight);
+    await shot(code,"compare-merged",comparison);
+    await comparison.locator(".controls button").first().click();
+    await page.evaluate(()=>{
+      const write=Storage.prototype.setItem;
+      Storage.prototype.setItem=function(key,value){
+        if (key.endsWith(":prefs")) {Storage.prototype.setItem=write;throw Error("simulated save error")}
+        write.call(this,key,value);
+      };
+    });
+    await page.locator(".fsrSettings button.line:has(.sw):not(.title)").first().click();
+    await page.locator(".prefsFailure button").waitFor();
+    await shot(code,"save-retry");
+    await page.locator(".prefsFailure button").click();
+    await page.locator(".prefsFailure").waitFor({state:"detached"});
+    await gear.click();
+    const dll=page.locator(".card.main button[aria-expanded]").last();
+    await dll.waitFor();
+    assert.equal(await dll.getAttribute("aria-expanded"),"false");
+    await checkManagementOrder();
+    await shot(code,"dll");
+    await dll.press("Enter");
+    await page.locator(".card.main .red").waitFor();
+    await shot(code,"dll-open");
+    await dll.press("Enter");
     await page.evaluate(()=>localStorage.clear());
     console.log("Checked",code);
   }
-  await gear.click();
   for(const [,code,,name] of languages) {
     await page.locator(".langPicker button").click();
     await page.getByRole("dialog").getByText(name,{exact:true}).last().click();
@@ -230,7 +397,7 @@ export async function verifyLanguages(page, errors) {
     await shot(code,"override",panel,false);
   }
   await page.goto("http://localhost/?steam=japanese");
-  await page.locator('.dfsr[lang="ko"] .code').first().waitFor();
+  await page.locator('.dfsr[lang="ko"] .launchToggle').first().waitFor();
   await gear.click();
   await page.locator(".langPicker button").click();
   await page.locator(".modal .stack button").first().click();
@@ -243,7 +410,7 @@ export async function verifyLanguages(page, errors) {
   await page.waitForTimeout(80);
   assert.equal(await page.locator(".panel .dfsr").first().getAttribute("lang"),"ja");
   await page.reload();
-  await page.locator('.dfsr[lang="ja"] .code').first().waitFor();
+  await page.locator('.dfsr[lang="ja"] .launchToggle').first().waitFor();
   assert.deepEqual(errors,[]);
   if (notes.length) console.log(JSON.stringify(notes));
   assert.deepEqual(notes,[]);

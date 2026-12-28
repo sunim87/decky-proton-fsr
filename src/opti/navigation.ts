@@ -34,6 +34,7 @@ type Listener = (target: ManagerTarget) => void;
 
 /** Set before navigating, taken by the page when it mounts. */
 let pending: ManagerTarget | null = null;
+let lastNavigation: { route: string; at: number } | undefined;
 const listeners = new Set<Listener>();
 
 function routeFor(target: ManagerTarget) {
@@ -48,14 +49,22 @@ function routeFor(target: ManagerTarget) {
 
 /** Navigate to the full page, at a game when one is named. */
 export function openManager(target: ManagerTarget = {}) {
+  // A second A press can arrive while Steam is still closing Quick Access.
+  // Only coalesce the same destination. A different game always wins.
+  const route = routeFor(target);
+  const at = performance.now();
+  if (lastNavigation?.route === route && at - lastNavigation.at < 250) return;
+  const navigation = { route, at };
+  lastNavigation = navigation;
   // Always overwritten, never merged: a request with no game is a request for
   // the library list, and must not be answered with the last game picked.
   const request = { ...target };
   const existing = [...listeners];
   pending = request;
   try {
-    Navigation.Navigate(routeFor(target));
+    Navigation.Navigate(route);
   } catch (error) {
+    if (lastNavigation === navigation) lastNavigation = undefined;
     if (pending === request) pending = null;
     throw error;
   }

@@ -1,9 +1,10 @@
 import { gameSearchText } from "./opti/gameSearch";
 import { AppliedGames } from "./AppliedGames";
+import { LanguagePicker } from "./locale/LanguagePicker";
 import { TextField } from "@decky/ui";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Btn, Icon, Row, Select, Toggle } from "./components";
-import { lsfgIssue, models, type Model, type Renderer, type Settings, type Status } from "./commands";
+import { lsfgIssue, models, type Model, type Settings, type Status } from "./commands";
 import { backup, linked, usesDll, type Game } from "./steam";
 
 const modelTargets: Record<Model, string> = {
@@ -15,42 +16,48 @@ const modelTargets: Record<Model, string> = {
 };
 
 export function Options({
+  view,
+  checkingFrame,
+  uncertainFrame,
   s,
   update,
   status,
   manage,
   setup,
+  checking,
 }: {
+  view: {advanced:boolean};
+  checkingFrame: boolean;
+  uncertainFrame: boolean;
   s: Settings;
   status: Status;
   update: (v: Partial<Settings>) => void;
   manage: () => void;
   setup: () => void;
+  checking?: boolean;
 }) {
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(view.advanced);
+  useLayoutEffect(() => { view.advanced = more; }, [more,view]);
   const managed = !!status.externalFrame || status.lsfgProfile === true;
   const needs = s.fsr && !s.builtin && status.state !== "installed";
   return (
     <>
-      <div className="card main">
-        <Toggle label="FSR 4.1.2" icon="mark" cls="title" checked={s.fsr} change={(fsr) => update({ fsr })} />
+      <div className="card main fsrSettings">
+        <Toggle label="FSR 4.1.2" icon="mark" cls="title" checked={s.fsr} change={(fsr) => update({ fsr })}
+          sub={s.fsr && !needs && <span className="pos">{s.builtin ? "Proton 기본 DLL 사용" : "✓ 공용 DLL 설치됨"}</span>} />
         {s.fsr && (
           <>
-            {needs ? (
+            {needs && (
               status.state === "missing" ? (
-                <Btn cls="primary" onClick={setup}>
+                <Btn cls="primary" disabled={checking} onClick={setup}>
                   <Icon name="get" />
-                  DLL 설치 · 42.8 MiB 다운로드
+                  {checking ? "확인 중…" : "DLL 설치 · 42.8 MiB 다운로드"}
                 </Btn>
               ) : (
                 <Btn cls="red" onClick={manage}>
                   DLL 상태 확인 <Icon name="right" />
                 </Btn>
               )
-            ) : (
-              <div className="detail pos" style={{ margin: "0 0 5px 4px" }}>
-                {s.builtin ? "Proton 기본 DLL 사용" : "✓ 공용 DLL 설치됨"}
-              </div>
             )}
             <div className="rule" />
             <Select
@@ -68,7 +75,7 @@ export function Options({
             )}
             <Toggle label="버전 표시" checked={s.hud} change={(hud) => update({ hud })} />
             <div className="rule" />
-            <Btn cls="line thin flat" onClick={() => setMore(!more)}>
+            <Btn cls="line thin flat advancedToggle" expanded={more} onClick={() => setMore(!more)}>
               <span className="grow">고급 옵션{s.mlfg ? " · MLFG" : ""}</span>
               <Icon name={more ? "up" : "down"} size={14} />
             </Btn>
@@ -93,7 +100,7 @@ export function Options({
                 )}
                 {s.renderer === "keep" && !managed ? (
                   <>
-                    <Toggle label="AMD MLFG 요청" checked={s.mlfg} change={(mlfg) => update({ mlfg })} />
+                    <Toggle label="AMD MLFG 요청" disabled={checkingFrame} checked={s.mlfg} change={(mlfg) => update({ mlfg })} />
                     <div className="hint">게임과 GPU의 프레임 생성 지원이 필요합니다.</div>
                   </>
                 ) : (
@@ -104,68 +111,92 @@ export function Options({
           </>
         )}
       </div>
-      <FrameControls s={s} status={status} update={update} />
+      <FrameControls s={s} status={status} update={update} checking={checkingFrame} uncertain={uncertainFrame} />
     </>
   );
 }
 
-export function FrameControls({s, status, update, opti = false}: {
+export function FrameControls({s, status, update, opti = false, checking = false, uncertain = false}: {
+  uncertain?: boolean;
+  checking?: boolean;
   s: Settings; status: Status; update: (v: Partial<Settings>) => void; opti?: boolean;
 }) {
-  const managed = !!status.externalFrame || status.lsfgProfile === true;
+  const { externalFrame, lsfgProfile } = status;
+  const managed = !!externalFrame || lsfgProfile === true;
+  const conflict = externalFrame === "multiple" || (externalFrame === "mako" && lsfgProfile === true);
+  const checkLsfg = (lsfgProfile === true || externalFrame === "lsfg") &&
+    (!status.lsfgLayer || status.lsfgDll !== true);
   const issue = lsfgIssue(s.renderer, status);
   return (
-      <div className="card">
-        <div className="h heading">
-          <Icon name="spark" />
-          <span className="grow">프레임 생성</span>
-          {managed && <span className="tag">{status.externalFrame === "multiple" ? "명령어 중복" :
-            status.externalFrame === "mako" ? "MAKO 적용 중" :
-            status.externalFrame === "lsfg" ? "LSFG-VK 적용 중" : "LSFG-VK 자동 적용"}</span>}
-        </div>
-        <Row cls="seg">
-          {(["keep", "mako", "lsfg"] as Renderer[]).map((k, i) => (
-            <Btn
-              key={k}
-              disabled={k !== "keep" && (managed || (opti && ((status.lsfgProfile == null && !(k==="mako" && status.lsfgAbsent)) ||
-                (k === "mako" ? !status.mako : !status.lsfg || !status.lsfgLayer || status.lsfgDll !== true))))}
-              cls={k === s.renderer ? "active" : "flat"}
-              onClick={() => update({ renderer: k })}
-            >
-              {["추가 안 함", "MAKO", "LSFG-VK"][i]}
-            </Btn>
-          ))}
-        </Row>
-        {status.externalFrame && (
-          <div className="hint" role="status">
-            {status.externalFrame === "multiple" || (status.externalFrame === "mako" && status.lsfgProfile)
-              ? "프레임 생성 설정이 겹칩니다. 기존 명령어를 유지하므로 해당 플러그인에서 하나만 남겨 주세요."
-              : "기존 시작 옵션의 프레임 생성 명령어를 유지합니다. 변경하려면 해당 플러그인에서 해제한 뒤 시작 옵션을 다시 읽으세요."}
-          </div>
-        )}
-        {managed && !status.externalFrame && (
-          <div className="hint" role="status">
-            Decky LSFG-VK 플러그인에서 이 게임에 자동 적용을 설정했습니다.
-            {!status.lsfgLayer || status.lsfgDll === false
-              ? " Decky LSFG-VK에서 레이어와 Lossless Scaling DLL 설치 상태를 확인하세요."
-              : " 변경하려면 해당 플러그인에서 자동 적용을 해제하세요."}
-          </div>
-        )}
-        {s.renderer === "mako" && (
-          <div className="hint">
-            {status.mako
-              ? "mako-run을 사용합니다. 배율과 화질은 MAKO에서 설정하세요."
-              : "MAKO 플러그인에서 렌더러를 먼저 설치하세요."}
-          </div>
-        )}
-        {s.renderer === "lsfg" && <div className={issue ? "hint warntext" : "hint"}>
-          {issue?.message || "~/.lsfg %command%"}
-        </div>}
+    <div className={checking ? "card frameChecking" : managed ? "card frameManaged" : "card"}
+      role={checking || managed ? "status" : undefined}>
+      <div className="h heading">
+        <Icon name="spark" />
+        <span className="grow">프레임 생성</span>
+        {checking && <span className={uncertain ? "tag buildFlag" : "tag"}>{uncertain ? "확인 필요" : "확인 중"}</span>}
+        {!checking && managed && <span className={conflict ? "tag buildFlag" : "tag"}>
+          {externalFrame === "multiple" ? "명령어 중복" : externalFrame === "mako" ? "MAKO 적용 중" :
+            externalFrame === "lsfg" ? "LSFG-VK 적용 중" : "LSFG-VK 자동 적용"}
+        </span>}
       </div>
+      {!checking && managed ? (
+        <>
+          <div className={conflict ? "hint warntext" : "hint"}>
+            {conflict
+              ? "프레임 생성 설정이 겹칩니다. 기존 명령어를 유지하므로 해당 플러그인에서 하나만 남겨 주세요."
+              : externalFrame
+                ? "기존 명령어를 유지합니다. 변경하려면 해당 플러그인에서 해제한 뒤 다시 읽으세요."
+                : "Decky LSFG-VK 플러그인에서 이 게임에 자동 적용을 설정했습니다."}
+            {!externalFrame && !checkLsfg && " 변경하려면 해당 플러그인에서 자동 적용을 해제하세요."}
+          </div>
+          {checkLsfg && (
+            <div className="hint warntext">Decky LSFG-VK에서 레이어와 Lossless Scaling DLL 설치 상태를 확인하세요.</div>
+          )}
+        </>
+      ) : (
+        <>
+          <Row cls="seg">
+            {(["keep", "mako", "lsfg"] as const).map((k, i) => (
+              <Btn
+                key={k}
+                disabled={checking || (opti && k !== "keep" && (
+                  (lsfgProfile == null && !(k === "mako" && status.lsfgAbsent)) ||
+                  (k === "mako" ? !status.mako : !status.lsfg || !status.lsfgLayer || status.lsfgDll !== true)
+                ))}
+                cls={!checking && k === s.renderer ? "active" : "flat"}
+                pressed={!checking && k === s.renderer}
+                onClick={() => update({ renderer: k })}
+              >
+                {["추가 안 함", "MAKO", "LSFG-VK"][i]}
+              </Btn>
+            ))}
+          </Row>
+          {checking && <div className="hint">{uncertain
+            ? "기존 프레임 생성 명령어를 확인하려면 시작 옵션을 다시 읽어 주세요."
+            : "기존 실행 명령어 확인 중…"}</div>}
+          {!checking && s.renderer === "mako" && (
+            <div className="hint">
+              {status.mako
+                ? "mako-run을 사용합니다. 배율과 화질은 MAKO에서 설정하세요."
+                : "MAKO 플러그인에서 렌더러를 먼저 설치하세요."}
+            </div>
+          )}
+          {!checking && s.renderer === "lsfg" && <div className={issue ? "hint warntext" : "hint"}>
+            {issue?.message || "~/.lsfg %command%"}
+          </div>}
+        </>
+      )}
+    </div>
   );
 }
 
+export type GamePicker = {
+  carry: boolean;
+  saved?: {search:string; filter:number; limit?:number};
+};
+
 export function Games({
+  picker,
   names,
   buildNotice,
   updates,
@@ -175,6 +206,7 @@ export function Games({
   choose,
   refresh,
 }: {
+  picker?: GamePicker;
   names: Record<string,string>;
   buildNotice: string;
   updates: (id: string) => boolean;
@@ -182,11 +214,18 @@ export function Games({
   games: Game[];
   selected?: Game;
   choose: (g?: Game) => void;
-  refresh: () => void;
+  refresh: () => Promise<void> | void;
 }) {
-  const [search, query] = useState("");
-  const [limit, page] = useState(15);
-  const [filter, setFilter] = useState(historyPath ? 3 : 0);
+  const [search, query] = useState(picker?.saved?.search ?? "");
+  const [limit, page] = useState<number | undefined>(picker?.saved?.limit);
+  const list = useRef<HTMLDivElement>(null);
+  const nextPage = useRef<number | null>(null);
+  const refreshLock = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [filter, setFilter] = useState(historyPath ? 3 : picker?.saved?.filter ?? 0);
+  useLayoutEffect(() => {
+    if (picker) picker.saved = {search,filter,limit};
+  }, [picker,search,filter,limit]);
   const updated = games.filter(g => !g.shortcut && updates(String(g.id)));
   const term = gameSearchText(search);
   const visible = (filter === 4 ? updated : games).filter(
@@ -196,13 +235,36 @@ export function Games({
         (!g.shortcut && gameSearchText(names[g.id] ?? "").includes(term))),
   );
   const caption = filter === 3 ? "DLL 적용 기록" : filter === 4 ? "업데이트 감지" : filter === 1 ? "백업 있음" : filter === 2 ? "비 Steam" : "설치된 게임";
+  // The opener restores focus to .game.active. Include its page on entry,
+  // even if the library finished loading after this view mounted.
+  const selectedIndex = selected ? visible.findIndex((g) => g.id === selected.id) : -1;
+  const shown = limit ?? Math.max(1, Math.ceil((selectedIndex + 1) / 15)) * 15;
+  useLayoutEffect(() => {
+    const first = nextPage.current;
+    nextPage.current = null;
+    if (first === null) return;
+    const row = list.current?.querySelectorAll<HTMLButtonElement>("button.game")[first];
+    row?.focus();
+    row?.scrollIntoView({ block: "nearest" });
+  }, [shown]);
+  const refreshGames = async () => {
+    if (refreshLock.current) return;
+    refreshLock.current = true;
+    setRefreshing(true);
+    try {
+      await refresh();
+    } finally {
+      refreshLock.current = false;
+      setRefreshing(false);
+    }
+  };
   return (
     <>
       <Row>
         <div className="heading grow">{caption} · {visible.length}</div>
-        <Btn cls="mini" onClick={refresh}>
+        <Btn cls="mini pickerRefresh" pending={refreshing} onClick={() => void refreshGames()}>
           <Icon name="refresh" size={14} />
-          새로고침
+          {refreshing ? "확인 중…" : "새로고침"}
         </Btn>
       </Row>
       {buildNotice && <div className="warn">{buildNotice}</div>}
@@ -221,6 +283,7 @@ export function Games({
           <Btn
             key={i}
             cls={filter === i ? "active" : "flat"}
+            pressed={filter === i}
             onClick={() => {
               setFilter(i);
               page(15);
@@ -231,7 +294,7 @@ export function Games({
         ))}
       </Row>
       {!historyPath && (updated.length > 0 || filter === 4) && (
-        <Btn cls={"line thin " + (filter === 4 ? "active" : "flat")} onClick={() => {
+        <Btn cls={"line thin " + (filter === 4 ? "active" : "flat")} pressed={filter === 4} onClick={() => {
           setFilter(filter === 4 ? 0 : 4);
           page(15);
         }}>
@@ -245,28 +308,36 @@ export function Games({
         <span className="grow">게임 선택 없이 조합</span>
         <Icon name="right" size={14} />
       </Btn>
-      {visible.slice(0, limit).map((g) => (
-        <Btn key={g.id} cls={"game " + (g.id === selected?.id ? "active" : "")} onClick={() => choose(g)}>
-          <Icon name={g.id === selected?.id ? "check" : "pad"} />
-          <span className="grow">
-            <span className="gname">{g.name}</span>
-            <span className="detail">
-              {g.shortcut ? "비 Steam" : "Steam"} · {g.id}
-              {backup(g) ? " · 백업 있음" : ""}
-              {!g.shortcut && updates(String(g.id)) && <span className="badge warntext"> · 업데이트</span>}
-            </span>
-          </span>
-          {g.running && <span className="tag">실행 중</span>}
-          <Icon name="right" size={13} />
-        </Btn>
-      ))}
+      {!!visible.length && (
+        <div ref={list} className="stack">
+          {visible.slice(0, shown).map((g) => (
+            <Btn key={g.id} cls={"game " + (g.id === selected?.id ? "active" : "")} onClick={() => choose(g)}>
+              <Icon name={g.id === selected?.id ? "check" : "pad"} />
+              <span className="grow">
+                <span className="gname" data-picker-id={(g.shortcut ? "shortcut:" : "app:") + g.id}>{g.name}</span>
+                <span className="detail">
+                  {g.shortcut ? "비 Steam" : "Steam"} · {g.id}
+                  {backup(g) ? " · 백업 있음" : ""}
+                  {!g.shortcut && updates(String(g.id)) && <span className="badge warntext"> · 업데이트</span>}
+                </span>
+              </span>
+              {g.running && <span className="tag">실행 중</span>}
+              <Icon name="right" size={13} />
+            </Btn>
+          ))}
+        </div>
+      )}
       {!visible.length && (
+        !games.length && refreshing ? <div className="hint" role="status">확인 중…</div> :
         <div className="hint">
           {filter === 4 && !updated.length ? buildNotice ? "표시할 업데이트 정보가 없습니다." : "모든 업데이트를 확인했습니다." : games.length ? "일치하는 게임이 없습니다." : "Steam 라이브러리를 연 뒤 새로고침해 주세요."}
         </div>
       )}
-      {visible.length > limit && (
-        <Btn onClick={() => page(limit + 15)}>더 보기 · {visible.length - limit}개 남음</Btn>
+      {visible.length > shown && (
+        <Btn onClick={() => {
+          nextPage.current = shown;
+          page(shown + 15);
+        }}>더 보기 · {visible.length - shown}개 남음</Btn>
       )}
     </>
   );
@@ -290,43 +361,67 @@ export function Manage({
   checked: string;
   games: () => void;
 }) {
-  const installed = st.state === "installed",
-    refs = linked(st.path);
   return (
     <AppliedGames games={library} checked={checked} checking={checking} refresh={refresh}>
-      <div className="card main stack">
-        <div className="h heading">
-          <Icon name="box" />
-          <span className="grow">FSR 4.1.2 DLL</span>
-          <span className="tag">
-            {installed ? "설치됨" : st.state === "missing" ? "미설치" : "확인 필요"}
-          </span>
-        </div>
+      <LanguagePicker />
+      <SharedDll key={st.state + st.path} status={st} setup={setup} erase={erase} games={games} checking={checking} />
+    </AppliedGames>
+  );
+}
+
+function SharedDll({ status: st, setup, erase, games, checking }: {
+  status: Status;
+  setup: () => void;
+  erase: () => void;
+  games: () => void;
+  checking: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const installed = st.state === "installed";
+  const details = !installed || open;
+  const refs = details ? linked(st.path) : [];
+  return (
+    <div className="card main stack">
+      <div className="h heading">
+        <Icon name="box" />
+        <span className="grow">FSR 4.1.2 DLL</span>
+        <span className="tag">
+          {installed ? "설치됨" : st.state === "missing" ? "미설치" : "확인 필요"}
+        </span>
+      </div>
+      {installed && (
+        <>
+          <div className="muted">SHA-256 검증 완료 · 81.7 MiB</div>
+          <Btn cls="line" expanded={open} onClick={() => setOpen(v => !v)}>
+            <span className="grow">공용 DLL 관리</span>
+            <Icon name={open ? "up" : "down"} size={14} />
+          </Btn>
+        </>
+      )}
+      {details && <>
         <div className="mono">{st.path}</div>
-        <div className="muted">
-          {installed
-            ? "SHA-256 검증 완료 · 81.7 MiB"
-            : st.state === "missing"
-              ? "설치할 때 AMD 서버에서 42.8 MiB를 받아 검증합니다. 설치 후 크기는 81.7 MiB입니다."
-              : st.message}
-        </div>
+        {!installed && <div className="muted">
+          {st.state === "missing"
+            ? "설치할 때 AMD 서버에서 42.8 MiB를 받아 검증합니다. 설치 후 크기는 81.7 MiB입니다."
+            : st.message}
+        </div>}
         {refs.length > 0 && (
           <Btn cls="mini" onClick={games}>
             이 DLL을 사용한 게임 · {refs.length}개 <Icon name="right" size={14} />
           </Btn>
         )}
         {installed ? (
-          <Btn cls="red" onClick={erase}>
+          <Btn cls="red" disabled={checking} onClick={erase}>
             <Icon name="trash" />
-            공용 DLL 삭제
+            {checking ? "확인 중…" : "공용 DLL 삭제"}
           </Btn>
         ) : st.state === "missing" ? (
-          <Btn cls="primary" onClick={setup}>
+          <Btn cls="primary" disabled={checking} onClick={setup}>
             <Icon name="get" />
-            공용 DLL 설치
+            {checking ? "확인 중…" : "공용 DLL 설치"}
           </Btn>
         ) : null}
-      </div>
-    </AppliedGames>
+      </>}
+    </div>
   );
 }

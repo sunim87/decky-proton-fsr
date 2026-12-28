@@ -1,11 +1,21 @@
 import { Focusable, GamepadButton, PanelSection } from "@decky/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Btn, Row, Icon, ask } from "../components";
 import { MangoIndex, ParamItem } from "./components";
-import { ParamGroup, ParamName, Settings } from "./util";
+import { ParamGroup, ParamName, RunningApps, Settings } from "./util";
 import { Config } from "./util/config";
+import { editorStyle } from "./editorStyle";
 
-export function Content({children}:{children:ReactNode}) {
+export type OverlayView = {
+  fields?: {
+    target: ReturnType<typeof Settings.getSettings>;
+    app: string;
+    group: ParamGroup;
+    expanded: Set<ParamName>;
+  };
+};
+
+export function Content({children,view}:{children:ReactNode;view?:OverlayView}) {
   const [, refresh] = useState(0);
   const [route, select] = useState(Settings.getCurrentTabRoute());
   const [open, expand] = useState(false);
@@ -13,48 +23,95 @@ export function Content({children}:{children:ReactNode}) {
   useEffect(()=>{
     const update = ()=>refresh(n=>n+1);
     const bus = Settings.settingChangeEventBus;
+    const unsubscribe = RunningApps.listenActiveChange(update);
     const groups = Object.values(ParamGroup);
     groups.forEach(g=>bus.addEventListener(g,update));
-    return ()=>groups.forEach(g=>bus.removeEventListener(g,update));
+    return ()=>{
+      unsubscribe();
+      groups.forEach(g=>bus.removeEventListener(g,update));
+    };
   },[]);
   const level = Settings.getSettingsIndex();
   const target = Settings.getSettings(level);
   const groups = Object.values(ParamGroup).filter(g=>Settings.getGroupVisible(level,g));
   const pos = Math.max(0,groups.findIndex(g=>g===route));
   const group = groups[pos];
+  // Keep only expanded controls in the parent panel. The actual settings
+  // are always read from the live session, even after a fast reconnect.
+  const app = RunningApps.active();
+  const expanded = useMemo(() => {
+    const previous = view?.fields;
+    return previous && previous.target === target && previous.app === app && previous.group === group
+      ? previous.expanded : new Set<ParamName>();
+  }, [view, target, app, group]);
+  useLayoutEffect(() => {
+    if (view) view.fields = { target, app, group, expanded };
+  }, [view, target, app, group, expanded]);
   useEffect(()=>expand(false),[level,group,groups.length]);
   const hidden = Settings.getParamWork(level,ParamName.no_display);
+  function focusTitle() {
+    const bar = pager.current;
+    if (!bar) return;
+    bar.querySelector<HTMLElement>(".hudTitle")?.focus({preventScroll:true});
+    // Scrolling a pinned bar into view is a no-op. Reveal the first row of
+    // the new group using the card's original (non-sticky) position instead.
+    const card = bar.parentElement;
+    if (card && bar.getBoundingClientRect().top > card.getBoundingClientRect().top + 8)
+      card.scrollIntoView({block:"start",behavior:"instant"});
+    else bar.scrollIntoView({block:"nearest",behavior:"instant"});
+  }
+  function revealField(field:HTMLElement) {
+    const bar = pager.current;
+    if (!bar || bar.contains(field)) return;
+    // Some Steam clients align D-pad focus to the very top of the scroll
+    // area. Recheck after their scroll and ignore stale focus events.
+    field.ownerDocument.defaultView?.requestAnimationFrame(()=>{
+      if (!field.isConnected || field.ownerDocument.activeElement!==field || pager.current!==bar) return;
+      if (field.getBoundingClientRect().top < bar.getBoundingClientRect().bottom + 3)
+        field.scrollIntoView({block:"start",behavior:"instant"});
+    });
+  }
   function choose(next:ParamGroup) {
-    if (!Settings.canEdit(level,target)) return;
-    pager.current?.querySelector<HTMLElement>(".hudTitle")?.focus({preventScroll:true});
+    if (!Settings.canEdit(level,target) || !Settings.getGroupVisible(level,next)) return;
+    focusTitle();
     select(next);
     expand(false);
     Settings.setCurrentTabRoute(next);
-    requestAnimationFrame(()=>pager.current?.scrollIntoView({block:"nearest"}));
   }
   function move(delta:number) {
     // Several shoulder presses can arrive before React paints the new title.
     const last = groups.findIndex(g=>g===Settings.getCurrentTabRoute());
     if(groups.length>1) choose(groups[((last<0?pos:last)+delta+groups.length)%groups.length]);
   }
-  return <Focusable className="stack hudEditor" flow-children="vertical" onButtonDown={event=>{
-    if(groups.length<2) return;
+  return <Focusable className="stack hudEditor" flow-children="vertical" onCancel={open && groups.length>1 ? event=>{
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    focusTitle();
+    expand(false);
+  } : undefined} onButtonDown={event=>{
+    if(groups.length<2 || event.defaultPrevented) return;
     const button = event.detail.button;
     if(button!==GamepadButton.BUMPER_LEFT && button!==GamepadButton.BUMPER_RIGHT) return;
     event.preventDefault();
     event.stopPropagation();
     move(button===GamepadButton.BUMPER_LEFT?-1:1);
   }}>
+    <style>{editorStyle}</style>
     {children}
     <MangoIndex/>
-    {group && <div className="card stack hudCard">
+    {group && <div className="card stack hudCard" onFocusCapture={event=>revealField(event.target)}>
       <div ref={pager} className="hudPager">
         <div className="h hudLabel"><span className="grow">편집 항목</span>
           <span>{pos+1} / {groups.length}</span>
         </div>
         <Row>
           {groups.length>1 && <Btn cls="hudKey" onClick={()=>move(-1)}>L1</Btn>}
-          <Btn cls="active hudTitle" disabled={groups.length===1} onClick={()=>expand(!open)}>
+          <Btn cls="active hudTitle" expanded={groups.length>1 ? open : undefined} disabled={groups.length===1} onClick={()=>{
+            if (!Settings.canEdit(level,target)) return;
+            focusTitle();
+            expand(current=>!current);
+          }}>
             {labels[group]||group}{groups.length>1 && <Icon name={open?"up":"down"} size={14}/>}
           </Btn>
           {groups.length>1 && <Btn cls="hudKey" onClick={()=>move(1)}>R1</Btn>}
@@ -68,9 +125,9 @@ export function Content({children}:{children:ReactNode}) {
         {groups.map((g,i)=>i%2===0 && <Row key={g}>{groups.slice(i,i+2).map(entry=>
           <Btn key={entry} cls={entry===group?"active":""} onClick={()=>choose(entry)}>{labels[entry]||entry}</Btn>)}</Row>)}
       </div>}
-      <div className="hudFields" key={level+"-"+group}><PanelSection>
+      <div className="hudFields" key={app+":"+level+":"+group}><PanelSection>
         {Object.values(Config.paramList).filter(p=>p.group===group).map(p=>
-          <ParamItem key={p.name} paramData={p}/>)}
+          <ParamItem key={p.name} paramData={p} expanded={expanded}/>)}
       </PanelSection></div>
     </div>}
     <Btn cls="flat" onClick={()=>ask("현재 단계를 초기화할까요?", "선택한 단계의 설정만 기본값으로 되돌립니다.", "초기화", ()=>{

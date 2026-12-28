@@ -204,9 +204,9 @@ function NowPlayingTab({
                 <Notice tone="error">{config.error || "설정 파일을 복원했다면 다시 읽어 주세요."}</Notice>
               </PanelSectionRow>
               <PanelSectionRow>
-                <ButtonItem layout="below" disabled={config.loading || config.pendingSave}
-                  onClick={() => detail.install.ini_present === false ? resolve() : void config.reload()}>
-                  설정 다시 읽기
+                <ButtonItem layout="below" disabled={config.loading || config.pendingSave || config.retrying}
+                  onClick={() => detail.install.ini_present === false ? resolve() : void config.retry()}>
+                  {config.retrying ? "설정 읽는 중…" : "설정 다시 읽기"}
                 </ButtonItem>
               </PanelSectionRow>
             </PanelSection>
@@ -216,7 +216,7 @@ function NowPlayingTab({
             <Centered>설정 읽는 중…</Centered>
           ) : (
             <BasicPanel
-              disabled={config.readFailed || config.pendingSave || detail.install.ini_present === false}
+              disabled={config.readFailed || config.pendingSave || config.retrying || detail.install.ini_present === false}
               values={config.values}
               gpu={detail.gpu}
               live={live}

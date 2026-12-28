@@ -21,7 +21,10 @@ function render() {
     </>,
   );
 }
+let releaseModal: (() => void) | undefined;
 function close() {
+  releaseModal?.();
+  releaseModal = undefined;
   modal = null;
   render();
 }
@@ -46,27 +49,27 @@ const ui = {
   DropdownItem: ({label,selectedOption,rgOptions,onChange}:any)=><label>{label}<select value={selectedOption} onChange={e=>onChange(rgOptions[e.target.selectedIndex])}>{rgOptions.map((x:any,i:number)=><option key={i} value={x.data}>{x.label}</option>)}</select></label>,
   Router: w.overlayRouter={},
   Navigation: {NavigateBack:()=>{w.qaBack=(w.qaBack||0)+1},Navigate:(route:string)=>{w.visited=route},CloseSideMenus:()=>{}},
-  DialogButton: ({ className, disabled, onClick, children, style, "aria-label":label }: any) => (
-    <button aria-label={label} className={className} disabled={disabled} onClick={onClick} style={style}>
+  DialogButton: ({ className, disabled, onClick, children, style, "aria-label":label, "aria-expanded":expanded, "aria-pressed":pressed, "aria-disabled":inert }: any) => (
+    <button aria-label={label} aria-expanded={expanded} aria-pressed={pressed} aria-disabled={inert} className={className} disabled={disabled} onClick={onClick} style={style}>
       {children}
     </button>
   ),
-  GamepadButton:{BUMPER_LEFT:5,BUMPER_RIGHT:6,DIR_DOWN:10},
+  GamepadButton:{BUMPER_LEFT:5,BUMPER_RIGHT:6,DIR_UP:9,DIR_DOWN:10},
   Tabs: ({tabs,activeTab}:any)=><>
     <button role="tab" aria-selected="true" aria-controls="test-content">{activeTab}</button>
     <div id="test-content">{tabs.find((t:any)=>t.id===activeTab)?.content}</div>
   </>,
-  Focusable: React.forwardRef<HTMLDivElement,any>(({ children, className, onButtonDown, onCancel, style, lang },ref) => <div ref={ref} className={className} style={style} lang={lang}
+  Focusable: React.forwardRef<HTMLDivElement,any>(({ children, className, onButtonDown, onCancel, style, lang, hidden, tabIndex },ref) => <div ref={ref} hidden={hidden} tabIndex={tabIndex} className={className} style={style} lang={lang}
     onKeyDown={e=>e.key==="Escape"?onCancel?.(e):onButtonDown?.({detail:{button:e.key==="q"?5:e.key==="e"?6:0},preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation()})}>{children}</div>),
   TextField: ({ value, placeholder, onChange }: any) => (
     <input value={value} onChange={onChange} placeholder={placeholder} />
   ),
-  ConfirmModal: ({ strTitle, bOKDisabled, bAlertDialog, children, strOKButtonText, strCancelButtonText, onOK }: any) => (
+  ConfirmModal: ({ strTitle, bOKDisabled, bAlertDialog, children, strOKButtonText, strCancelButtonText, onOK, onCancel }: any) => (
     <div className="modal" role="dialog">
       <h3>{strTitle}</h3>
       {children}
       <div className="controls">
-        {!bAlertDialog && <button onClick={close}>{strCancelButtonText}</button>}
+        {!bAlertDialog && <button onClick={()=>{close();onCancel?.()}}>{strCancelButtonText}</button>}
         <button disabled={bOKDisabled}
           onClick={() => {
             close();
@@ -78,10 +81,12 @@ const ui = {
       </div>
     </div>
   ),
-  showModal: (el: React.ReactNode) => {
+  showModal: (el: React.ReactNode, _parent?: unknown, props?: any) => {
+    w.modalCount = (w.modalCount || 0)+1;
+    const ClosedPromise = new Promise<void>(resolve => { releaseModal = () => { props?.fnOnClose?.(); resolve(); }; });
     modal = el;
     render();
-    return { Close: close };
+    return { Close: close, ClosedPromise };
   },
 };
 const status = {
@@ -118,10 +123,14 @@ const api = {
       w.waiting="";
       w.following=true;
       w.followLevel=arg;
+      if (w.holdOverlay==="follow") return new Promise(()=>{});
       return true;
     }
     if(method==="overlay_enable"){
+      w.switchCalls=(w.switchCalls || 0)+1;
+      if(w.holdOverlay==="before") return new Promise(()=>{});
       w.ov=w.service=arg;
+      if(w.holdOverlay==="after") return new Promise(()=>{});
       if(!arg)w.following=false;
       if(arg && w.loseEnableStatus){w.loseEnableStatus=false;w.failNextHudStatus=true;}
     }
@@ -149,9 +158,21 @@ const api = {
     if (method === "game_builds") return {builds:w.testBuilds || {},names:{3489700:"Stellar Blade™",2638890:"Onimusha: Way of the Sword"}};
     if (method === "game_snapshot") return w.testSnapshot || null;
     if (method === "eclipse_available") return !w.standaloneEclipse;
+    if (method === "eclipse_catalog" && appid && w.holdEclipseCatalog)
+      return new Promise(resolve=>{w.resumeEclipseCatalog=()=>resolve({});});
     if (method === "eclipse_catalog") return {needs_refresh:false};
+    if (method === "eclipse_apply" && w.holdInstall) {
+      w.installCalls = (w.installCalls || 0)+1;
+      w.testTransfer={appid: action, phase:"download", token:"install", message:"다운로드 중", percent:42};
+      return new Promise(resolve=>{w.finishInstall=()=>{
+        if(w.markInstalled) w.stellarInstalled=true;
+        w.testTransfer={appid:action,phase:"done",message:"작업이 완료되었습니다.",percent:100};
+        resolve({ok:true});
+      }});
+    }
     if (method === "eclipse_download") {
-      w.testTransfer={...w.testTransfer,jobs:[{appid:action,slug:appid,token:"other",phase:"download",message:"다른 게임 다운로드",percent:17,workers:6}]};
+      w.mockJobNumber=(w.mockJobNumber||0)+1;
+      w.testTransfer={...w.testTransfer,jobs:[{appid:action,slug:appid,token:"other"+w.mockJobNumber,phase:"download",message:w.testJobCaption || "다른 게임 다운로드",percent:17,workers:6}]};
       if(w.loseStart) return new Promise(resolve=>{w.lateStart=resolve});
       return {ok:true};
     }
@@ -172,8 +193,9 @@ const api = {
       w.startDuringCheck=false;
       w.overlayRouter.MainRunningApp={appid:1091500};
     }
+    if (method === "eclipse_games" && w.mockEclipseGames) return structuredClone(w.mockEclipseGames);
     if (method === "eclipse_games") return [
-      {appid:"3489700",name:"Stellar Blade™",build:"123",installed:false,mod_available:true,mod_slug:"stellar",mod_version:"1.0",can_install:true},
+      {appid:"3489700",name:"Stellar Blade™",build:"123",installed:!!w.stellarInstalled,mod_available:true,mod_slug:"stellar",mod_version:"1.0",can_install:true},
       {appid:"1091500",name:w.testEclipseTitle || "Cyberpunk 2077",build:"27201887",installed:true,mod_available:true,mod_slug:"cyberpunk-2077-2",can_install:true},
     ];
     if (method === "list_all_games") return [

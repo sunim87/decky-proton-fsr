@@ -3,6 +3,7 @@ const paths = {
   pad: "M7 6h10q3 0 4 4l1 6q0 5-4 2l-3-3H9l-3 3q-4 3-4-2l1-6q1-4 4-4ZM6 11h4m-2-2v4m7-2h.2M18 9h.2",
   box: "M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7 5l9 5",
   right: "m9 5 7 7-7 7",
+  down: "m5 9 7 7 7-7",
   refresh: "M20 10a8.2 8.2 0 1 0-.6 6M20 4v6h-6",
   restore: "M4 4v6h6M4 10a8 8 0 1 1 1 7",
   get: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
@@ -33,7 +34,7 @@ export const css = `
 .eclipse-qam .stack{display:flex;flex-direction:column;gap:9px;min-width:0}
 .eclipse-qam .b{justify-content:center;background:#273b4b!important;color:inherit!important;margin:0!important;padding:0 10px!important;min-height:38px;min-width:0!important;width:100%;line-height:1.3!important;border:1px solid transparent!important;box-shadow:none!important;font-size:13px!important;font-weight:600!important;font-family:inherit!important;white-space:normal!important;cursor:pointer;border-radius:7px!important;transition:background-color .14s,color .14s}
 .eclipse-qam .b::before,.eclipse-qam .b::after{display:none!important}
-.eclipse-qam .b:disabled,.eclipse-qam .b.disabled{opacity:.44;cursor:default}
+.eclipse-qam .b:disabled,.eclipse-qam .b.disabled,.eclipse-qam .b[aria-disabled=true]{opacity:.56;cursor:default}
 .eclipse-qam .b>svg,.eclipse-qam .h>svg{flex-shrink:0}
 .eclipse-qam .b.primary{background:linear-gradient(105deg,#0b776e,#0e647e)!important;border-color:#70f7e03d!important;color:white!important}
 .eclipse-qam .b.tab,.eclipse-qam .b.flat{background:transparent!important;color:var(--dim)!important}
@@ -62,7 +63,16 @@ export const css = `
 .eclipse-qam .b.game .badge {font-size:12px;background:transparent}
 .eclipse-qam .b:disabled {pointer-events:none}
 .dfsr .eclipse-qam{padding:0;font-family:inherit;min-width:0}
-.eclipse-qam .transferTitle,.eclipse-qam .variantName,.eclipse-qam .transferDetails{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.eclipse-qam .transferTitle,.eclipse-qam .variantName,.eclipse-qam .transferDetails,.eclipse-qam .game .gname{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.eclipse-qam .transferDetails .b.grow{text-align:center;padding:5px 6px!important;overflow-wrap:anywhere}
+.eclipse-qam .b.transferToggle{gap:5px;padding:6px 8px!important;scroll-margin-block:10px;background:#1b3545!important;border-color:#558e9f54!important}
+.eclipse-qam .transferToggle[aria-expanded=true]>svg:last-child{transform:rotate(180deg)}
+.eclipse-qam .transferBrief{font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums;padding:0 4px}
+.eclipse-qam .transferBrief .detail{flex:0 0 auto;max-width:40%;text-align:right;overflow-wrap:anywhere}
+.eclipse-qam .transferPercent{flex:none;min-width:5ch;text-align:right;white-space:nowrap;font-size:19px;font-variant-numeric:tabular-nums}
+.eclipse-qam .transferBrief .transferPercent{min-width:5ch;font-size:13px}
+.eclipse-qam .transferTrack{height:4px;margin-top:4px;border-radius:4px;background:#364859;overflow:hidden}
+.eclipse-qam .transferTrack>div{height:100%;background:var(--mint);border-radius:inherit;transition:width .25s ease}
 .eclipse-qam .meta .badge{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .dfsr .eclipse-qam .tabs .tab{font-size:12px!important}
 .dfsr[lang=en] .eclipse-qam .tabs .tab{gap:3px;flex:1 1 auto}

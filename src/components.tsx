@@ -1,6 +1,7 @@
 import { ConfirmModal, DialogButton, Focusable, showModal } from "@decky/ui";
 import type { ReactNode } from "react";
 import { css } from "./theme";
+import { ConfirmationBody } from "./CommandText";
 
 const paths = {
   mark: "M3 7.5 12 3l9 4.5-9 4.4-9-4.4ZM3 12l9 4.4 9-4.4M3 16.5 12 21l9-4.5",
@@ -43,19 +44,31 @@ export function Btn({
   children,
   onClick,
   disabled,
+  pending,
+  expanded,
+  pressed,
+  ariaLabel,
   cls = "",
 }: {
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  pending?: boolean;
+  expanded?: boolean;
+  pressed?: boolean;
+  ariaLabel?: string;
   cls?: string;
 }) {
   return (
     <DialogButton
       className={"b hiddenFocus " + cls}
       disabled={disabled}
+      aria-disabled={pending || undefined}
+      aria-label={ariaLabel}
+      aria-expanded={expanded}
+      aria-pressed={pressed}
       onClick={() => {
-        if (!disabled) onClick();
+        if (!disabled && !pending) onClick();
       }}
     >
       {children}
@@ -75,9 +88,11 @@ export function Toggle({
   change,
   icon,
   sub,
+  disabled,
   cls = "",
 }: {
   label: ReactNode;
+  disabled?: boolean;
   checked: boolean;
   change: (v: boolean) => void;
   icon?: keyof typeof paths;
@@ -85,7 +100,7 @@ export function Toggle({
   cls?: string;
 }) {
   return (
-    <Btn cls={"line " + cls} onClick={() => change(!checked)}>
+    <Btn cls={"line " + cls} disabled={disabled} onClick={() => change(!checked)}>
       {icon && <Icon name={icon} />}
       <span className="grow">
         {label}
@@ -95,6 +110,22 @@ export function Toggle({
     </Btn>
   );
 }
+// Steam can dispatch a second OK before the new modal receives focus.
+let activeModal: symbol | undefined;
+function showOnce(body: ReactNode) {
+  if (activeModal) return;
+  const token = activeModal = Symbol();
+  const release = () => { if (activeModal === token) activeModal = undefined; };
+  try {
+    const modal = showModal(body, undefined, {fnOnClose:release});
+    modal.ClosedPromise?.then(release, release);
+    return modal;
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
 export function Select({
   label,
   value,
@@ -109,7 +140,8 @@ export function Select({
   change: (v: string) => void;
 }) {
   function open() {
-    const modal = showModal(
+    let chosen = false;
+    const modal = showOnce(
       <ConfirmModal bAlertDialog strTitle={label} strOKButtonText="닫기">
         <div className="dfsr">
           <style>{css}</style>
@@ -119,8 +151,9 @@ export function Select({
                 key={v}
                 cls={v === value ? "active" : ""}
                 onClick={() => {
-                  change(v);
-                  modal.Close();
+                  if (chosen || !modal) return;
+                  chosen = true;
+                  try { change(v); } finally { modal.Close(); }
                 }}
               >
                 {descriptions ? (
@@ -148,18 +181,19 @@ export function Select({
   );
 }
 export function ask(title: string, body: ReactNode, ok: string, action: () => void, danger = false) {
-  showModal(
+  let confirmed = false;
+  showOnce(
     <ConfirmModal
       strTitle={title}
       strOKButtonText={ok}
       strCancelButtonText="취소"
       bDestructiveWarning={danger}
-      onOK={action}
+      onOK={() => { if (!confirmed) { confirmed = true; action(); } }}
     >
-      <div className="dfsr" style={{ padding: 0, maxHeight: "52vh", overflowY: "auto" }}>
+      <ConfirmationBody>
         <style>{css}</style>
         {body}
-      </div>
+      </ConfirmationBody>
     </ConfirmModal>,
   );
 }

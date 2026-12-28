@@ -9,6 +9,7 @@ import ssl
 from functools import lru_cache
 import subprocess
 import threading
+import uuid
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -22,7 +23,7 @@ BLOCKED_SLUGS = {
 }
 BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
 BLOCKED_APPID = '1222680'
-REFRESH_VERSION = 'proton-fsr-0.1.5'
+REFRESH_VERSION = 'proton-fsr-0.1.6'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -303,9 +304,14 @@ class EclipseManager:
         return dict(self.progress)
 
     def update(self, phase, message, percent=None, appid=None):
-        self.progress = dict(phase=phase, message=message,
-                             percent=max(0, min(100, percent if percent is not None else self.progress['percent'])),
-                             appid=appid if appid is not None else self.progress.get('appid'))
+        progress = dict(phase=phase, message=message,
+                        percent=max(0, min(100, percent if percent is not None else self.progress['percent'])),
+                        appid=appid if appid is not None else self.progress.get('appid'))
+        # A repeated error can have exactly the same message and percentage.
+        # Publish the event and its identifier together for polling clients.
+        if phase in ('error', 'cancelled'):
+            progress['failure_event'] = uuid.uuid4().hex
+        self.progress = progress
 
     def copy_progress(self, source, target, phase, message, start, end, completed, total):
         """Report byte progress, including during a single large executable copy."""

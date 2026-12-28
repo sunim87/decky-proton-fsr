@@ -1356,3 +1356,33 @@ test("FrameFix4 duplicate shortcut IDs stay separate at uint32 maximum and do no
   assert.equal(saved.perAppSetting["-1"],undefined);
   assert.equal(saved.perAppSetting[id],undefined);
 });
+
+
+for (const operation of ["enable", "disable", "connect", "follow"]) {
+  test("LayoutFix6 a missing overlay " + operation + " reply allows status checks without replay", async t => {
+    const requests: unknown[][] = [];
+    let reply!: (ok: boolean) => void;
+    const original=glob.backend;
+    t.mock.timers.enable({apis:["setTimeout"]});
+    try {
+      glob.backend=(...args: unknown[])=>{
+        requests.push(args);
+        if (args[0] === "overlay_status") return Promise.resolve({enabled: true});
+        return new Promise<boolean>(resolve=>{reply=resolve;});
+      };
+      const action=operation==="enable" || operation==="disable"
+        ? Backend.enableOverlay(operation==="enable")
+        : Backend.followOverlay(3, operation==="connect");
+      t.mock.timers.tick(8001);
+      assert.equal(await action,undefined);
+      assert.deepEqual(await Backend.read("overlay_status"),{enabled:true});
+      reply(false);
+      await Promise.resolve();
+      assert.deepEqual(requests,[
+        operation==="enable" || operation==="disable" ? ["overlay_enable",operation==="enable"] :
+          ["overlay_follow",3,operation==="connect"],
+        ["overlay_status"],
+      ]);
+    } finally { glob.backend=original; }
+  });
+}

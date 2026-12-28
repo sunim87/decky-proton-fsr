@@ -443,7 +443,7 @@ export function SetupChecklist({
   const [savedLaunch, setSavedLaunch] = useState<string | null>(null);
   const [launchReadable, setLaunchReadable] = useState(false);
   const [launchLoading, setLaunchLoading] = useState(Boolean(appid));
-  const frame = useLaunchFrame(!installed && withLaunch ? appid : null, launchNow, launchWanted);
+  const frame = useLaunchFrame(!installed && withLaunch ? appid : null, launchLoading ? null : launchNow, launchWanted);
   const frameBlocked = !!(withLaunch && appid && !installed && (!frame.preview || frame.problem || launchLoading));
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -470,14 +470,17 @@ export function SetupChecklist({
       setLaunchLoading(false);
       return;
     }
-    const value = await currentLaunchOptions(appid);
+    // A fresh renderer status can arrive before Steam replies. Never use
+    // the previous launch command for the preview or for an install.
+    setLaunchLoading(true);
+    const value = await currentLaunchOptions(appid).catch(() => null);
     if (id !== launchRequest.current) return;
     setLaunchNow(value);
     setLaunchReadable(value !== null);
     setLaunchLoading(false);
-  }, [appid]);
+  }, [appid, steamOwner]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setSavedLaunch(null);
     setLaunchNow(null);
     setLaunchReadable(false);
@@ -559,7 +562,9 @@ export function SetupChecklist({
     // Read again at the moment of the edit. A prior render may be stale.
     const current = await currentLaunchOptions(appid);
     if (id !== confirmation.current) return changed;
-    if (requested && installed && launcherChoice && current !== launchNow) {
+    // A stale toggle can otherwise strip a newly added DLL override from
+    // a legacy install with no layered launch record. Refresh before editing.
+    if (installed && current !== launchNow) {
       await refreshLaunch();
       return changed;
     }
@@ -1401,18 +1406,23 @@ export function SetupChecklist({
                   checked={withLaunch}
                   disabled={busy}
                   bottomSeparator="standard"
-                  onChange={setWithLaunch}
+                  onChange={checked => {
+                    if (busy || checked === withLaunch) return;
+                    setWithLaunch(checked);
+                    // Steam may have been edited while this step was off.
+                    if (checked) void refreshLaunch();
+                  }}
                 />
               </PanelSectionRow>
             ) : null}
 
             {needsLaunch && appid && launcherChoice && <PanelSectionRow>
-              <ToggleField label="런처 건너뛰기" checked={skipLauncher} disabled={busy || !withLaunch}
+              <ToggleField label="런처 건너뛰기" checked={skipLauncher} disabled={busy || !withLaunch || launchLoading || !launchReadable}
                 description={skipLauncher ? "게임을 바로 실행합니다." : "HoYoPlay 런처를 통해 실행합니다. DX12와 DXVK 설정은 유지됩니다."}
                 onChange={setSkipChoice} bottomSeparator="standard" />
             </PanelSectionRow>}
             {needsLaunch && appid && withLaunch && <PanelSectionRow>
-              <LaunchFrame frame={{...frame,refresh:()=>{frame.refresh();void refreshLaunch();}}} busy={busy}/>
+              <LaunchFrame frame={{...frame,refresh:()=>{frame.refresh();void refreshLaunch();}}} busy={busy} reading={launchLoading}/>
             </PanelSectionRow>}
             {!appid && needsLaunch ? (
               <PanelSectionRow>

@@ -80,6 +80,7 @@ export function TabStrip({
           <DialogButton
             className={"b " + (selected ? "active" : "flat")}
             key={tab.id}
+            aria-pressed={selected}
             {...marker(markerName, tab.id, selected)}
             onClick={() => onChange(tab.id)}
             onOKActionDescription={`${tab.title} 보기`}

@@ -59,7 +59,22 @@ try {
     );
   });
   page.setDefaultTimeout(4500);
-  if (process.argv.includes("--languages")) {
+  if (process.argv.includes("--guards")) {
+    const { verifyGuards } = await import("./guards.mjs");
+    await verifyGuards(page, errors);
+  } else if (process.argv.includes("--eclipse-audit")) {
+    const { verifyEclipse } = await import("./eclipse-audit.mjs");
+    await verifyEclipse(page, errors);
+  } else if (process.argv.includes("--overlay-audit")) {
+    const { verifyOverlay } = await import("./overlay-audit.mjs");
+    await verifyOverlay(page, errors);
+  } else if (process.argv.includes("--return")) {
+    const { verifyReturn } = await import("./return.mjs");
+    await verifyReturn(page, errors);
+  } else if (process.argv.includes("--layout")) {
+    const { verifyLayout } = await import("./layout.mjs");
+    await verifyLayout(page, errors);
+  } else if (process.argv.includes("--languages")) {
     const { verifyLanguages } = await import("./languages.mjs");
     await verifyLanguages(page, errors);
   } else {
@@ -74,8 +89,8 @@ try {
     }, ids);
   const managed = async () => {
     await page.getByText(/Decky LSFG-VK 플러그인에서/).first().waitFor();
-    for (const mode of ["MAKO", "LSFG-VK"]) assert.ok(await btn(mode).isDisabled(), mode);
-    assert.ok(await btn("추가 안 함").evaluate((el) => el.classList.contains("active")));
+    await page.locator(".frameManaged").waitFor();
+    for (const mode of ["MAKO", "LSFG-VK", "추가 안 함"]) assert.equal(await btn(mode).count(),0,mode);
     assert.equal(await btn(/LSFG-VK 2.0 직접 설정|프레임 배율|플로 스케일/).count(), 0);
     const text = await page.locator(".dfsr .code").textContent();
     assert.match(text, /PROTON_FSR4_MODEL=int8_lite/);
@@ -257,6 +272,10 @@ try {
   assert.ok(await page.evaluate(()=>!!window.ovSettings));
   const title = page.locator(".hudTitle");
   assert.equal(await page.locator(".hudTrack i").count(),14);
+  await title.click();
+  await page.locator(".hudGrid button").last().press("Escape");
+  await page.locator(".hudGrid").waitFor({state:"detached"});
+  await page.waitForFunction(()=>document.activeElement.matches(".hudTitle"));
   await title.focus();
   await page.keyboard.press("q");
   assert.equal(await title.innerText(),"색상");
@@ -621,7 +640,7 @@ try {
     .first()
     .waitFor();
   await click("MAKO");
-  await click(/버전 표시/);
+  await click("버전 표시");
   await click("게임 선택");
   // Clicking a row left behind by the previous session must refresh the
   // list, without changing the new account's stored game or preferences.
@@ -641,7 +660,7 @@ try {
   });
   await click("새로고침");
   await click(/Stellar Blade/);
-  await page.locator(".dfsr .code").filter({ hasText: "mako-run" }).waitFor();
+  await page.locator(".dfsr .code").filter({ hasText: "mako-run" }).waitFor({state:"attached"});
   await shot("mako");
   await click("이클립스");
   await click(/조합에서 선택한 게임/);
@@ -673,11 +692,12 @@ try {
   await click(/Stellar Blade.*설정 열기/);
   assert.match(await page.evaluate(()=>window.visited),/appid=3489700/);
   await click("조합");
-  await click("복사");
+  await click(/^(조합 |병합 )?복사$/);
+  await btn("복사됨").waitFor();
   const standalone = await page.evaluate(() => window.copied);
   assert.match(standalone, /PROTON_FSR4_INDICATOR=1 .*mako-run %command%$/);
   assert.ok(!standalone.includes("WINEDLL"));
-  await click("기존 포함");
+  await click("기존 옵션 포함");
   const preview = await page.locator(".code").textContent();
   assert.match(preview, /WINEDLLOVERRIDES="dxgi=n,b" .*mako-run %command% -dx12/);
   await click("게임에 적용");
@@ -701,7 +721,7 @@ try {
   await page.getByRole("alert").filter({hasText:"원래 값으로 돌아갔습니다"}).waitFor();
   assert.equal(await btn("적용됨").count(),0);
   assert.ok(await page.getByRole("alert").getByText(/붙여 넣으세요/).count());
-  await click("복사");
+  await click(/^(조합 |병합 )?복사$/);
   await page.waitForFunction(v=>window.copied===v,preview);
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("decky-fsr:v1:42:app:3489700:undo")).pending),true);
   await click("게임에 적용");
@@ -766,16 +786,16 @@ try {
   await click(/시작 옵션 다시 읽기/);
   await page.getByText(/Steam 쓰기 API가 없습니다/).waitFor();
   // Change the draft first, so "already applied" is not the reason it is disabled.
-  await click(/버전 표시/);
+  await click("버전 표시");
   assert.ok(await btn("게임에 적용").isDisabled());
   assert.ok(await btn(/원래 시작 옵션 복원/).isDisabled());
-  await click("기존 포함");
-  await click("복사");
+  await click("기존 옵션 포함");
+  await click(/^(조합 |병합 )?복사$/);
   await btn("복사됨").waitFor();
   assert.equal(await page.evaluate(()=>window.copied),preview.replace("PROTON_FSR4_INDICATOR=1 ",""));
   assert.equal(await page.evaluate(()=>window.options[3489700]),preview);
   await click("조합만");
-  await click(/버전 표시/);
+  await click("버전 표시");
   await page.evaluate(()=>window.SteamClient.Apps.SetAppLaunchOptions=window.restoreWriter);
   await click(/시작 옵션 다시 읽기/);
   await btn(/원래 시작 옵션 복원/).waitFor();
@@ -794,6 +814,8 @@ try {
   await click("시작 옵션 원상 복구");
   await click("취소");
   await click("‹ 게임 목록");
+  assert.equal(await btn("공용 DLL 삭제").count(),0);
+  await click("공용 DLL 관리");
   await click(/이 DLL을 사용한 게임/);
   assert.equal(await btn(/Stellar Blade/).count(),1);
   assert.equal(await btn(/검은 신화|귀무자/).count(),0);
@@ -811,8 +833,9 @@ try {
   await click(/시작 옵션 다시 읽기/);
   await page.getByText(/Steam 설정 파일이나 캐시만 읽을 수 있어/).waitFor();
   assert.ok(await btn("게임에 적용").isDisabled());
-  assert.equal(await btn(/원래 시작 옵션 복원|기존 백업 확인|기존 포함/).count(), 0);
-  await click("복사");
+  assert.equal(await btn(/원래 시작 옵션 복원|기존 백업 확인|기존 옵션 포함/).count(), 0);
+  await click(/^(조합 |병합 )?복사$/);
+  await btn("복사됨").waitFor();
   assert.equal(await page.evaluate(() => window.copied), standalone);
   await page.evaluate(() => {
     window.SteamClient.Apps.RegisterForAppDetails = window.restoreReader;
@@ -853,12 +876,12 @@ try {
   // Unknown LSFG automation cannot authorize a second renderer.
   assert.ok(await btn("게임에 적용").isDisabled());
   assert.equal(await page.evaluate(() => window.options[3489700]), beforeUnknownProfile);
-  assert.ok(await btn("복사").isDisabled());
+  assert.ok(await btn(/^(조합 |병합 )?복사$/).isDisabled());
   await click("MAKO");
-  assert.ok(await btn("복사").isDisabled());
+  assert.ok(await btn(/^(조합 |병합 )?복사$/).isDisabled());
   assert.ok(await btn("설정 확인 필요").isDisabled());
   await click("추가 안 함");
-  assert.ok(await btn("복사").isEnabled());
+  assert.ok(await btn(/^(조합 |병합 )?복사$/).isEnabled());
   await click("LSFG-VK");
   await setProfiles([]);
   await refreshTools();
@@ -908,9 +931,10 @@ try {
     await page.evaluate(w => { window.options[3489700] = w+" %command% -dx12"; },wrapper);
     await refreshTools();
     await page.getByText(label+" 적용 중",{exact:true}).waitFor();
-    for (const k of ["LSFG-VK","MAKO"]) assert.ok(await btn(k).isDisabled());
+    await page.locator(".frameManaged").waitFor();
+    for (const k of ["LSFG-VK","MAKO","추가 안 함"]) assert.equal(await btn(k).count(),0);
     assert.ok((await page.locator(".code").textContent()).includes(wrapper+" %command% -dx12"));
-    await click("복사");
+    await click(/^(조합 |병합 )?복사$/);
     await btn("복사됨").waitFor();
     assert.ok((await page.evaluate(()=>window.copied)).includes(wrapper+" %command% -dx12"));
   }
@@ -935,7 +959,7 @@ try {
   await click(/귀무자/);
   await click("LSFG-VK");
   assert.equal(await btn(/직접 설정|프레임 배율|플로 스케일/).count(),0);
-  await page.locator(".code").filter({ hasText: "~/.lsfg" }).waitFor();
+  await page.locator(".code").filter({ hasText: "~/.lsfg" }).waitFor({state:"attached"});
   await setProfiles([3489700, 2638890]);
   await click("관리");
   await click("새로고침");
@@ -943,7 +967,7 @@ try {
   await click("조합");
   const fsrOnly = await managed();
   await shot("managed");
-  await click("복사");
+  await click(/^(조합 |병합 )?복사$/);
   await btn("복사됨").waitFor();
   assert.equal(await page.evaluate(() => window.copied), fsrOnly);
   // Steam accepts both operations but drops the RPC acknowledgements.
@@ -987,13 +1011,13 @@ try {
   await setProfiles([]);
   await page.locator(".dfsr .b.game").first().click();
   await click(/Stellar Blade/);
-  await page.locator(".code").filter({ hasText: "mako-run" }).waitFor();
+  await page.locator(".code").filter({ hasText: "mako-run" }).waitFor({state:"attached"});
   await page.locator(".dfsr .b.game").first().click();
   await click(/귀무자/);
-  await page.locator(".code").filter({ hasText: "~/.lsfg" }).waitFor();
+  await page.locator(".code").filter({ hasText: "~/.lsfg" }).waitFor({state:"attached"});
   await setProfiles([2638890]);
   await page.evaluate(() => (window.copied = "unchanged"));
-  await click("복사");
+  await click(/^(조합 |병합 )?복사$/);
   await managed();
   assert.equal(await page.evaluate(() => window.copied), "unchanged");
   await page.locator(".dfsr .b.game").first().click();
@@ -1017,7 +1041,7 @@ try {
   assert.match(await page.locator(".code").textContent(), /int8_rdna2/);
   await click(/업스케일러 모델/);
   await page.getByRole("dialog").getByText("INT8 Lite").click();
-  await click(/버전 표시/);
+  await click("버전 표시");
   await click("LSFG-VK");
   await shot("compose");
   assert.equal(await btn(/직접 설정|프레임 배율|플로 스케일/).count(),0);
@@ -1041,6 +1065,12 @@ try {
   await click("관리");
   await btn(/Cyberpunk 2077/).waitFor();
   await shot("manage");
+  assert.equal(await btn("공용 DLL 삭제").count(),0);
+  await btn("공용 DLL 관리").press("Enter");
+  await btn("공용 DLL 삭제").waitFor();
+  await shot("dll-open");
+  await btn("공용 DLL 관리").press("Enter");
+  assert.equal(await btn("공용 DLL 삭제").count(),0);
   const setPending=async pending=>{
     await page.evaluate(([key,flag])=>{
       const record=JSON.parse(localStorage.getItem(key));
@@ -1085,6 +1115,8 @@ try {
   await btn("제거 및 백업 복원 화면 열기").waitFor();
   await click("‹ 게임 목록");
   assert.ok(await btn(/Stellar Blade/).evaluate(el=>el===document.activeElement));
+  assert.equal(await btn("공용 DLL 관리").getAttribute("aria-expanded"),"false");
+  await click("공용 DLL 관리");
   await btn("공용 DLL 삭제").waitFor();
   await page.evaluate(()=>window.delayStatus=true);
   await click("새로고침");
@@ -1116,6 +1148,7 @@ try {
   assert.equal(await page.evaluate(()=>window.restoreCalls),0);
   await page.evaluate(()=>{window.overlayRouter.MainRunningApp=null;});
   await click("‹ 게임 목록");
+  if (!await btn("공용 DLL 삭제").count()) await click("공용 DLL 관리");
   await click(/공용 DLL 삭제/);
   await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({
     name:"New game",before:"",after:"PROTON_FSR4_UPGRADE="+window.statusMock.path+" %command%"
@@ -1124,6 +1157,7 @@ try {
   await page.getByText(/DLL 사용 기록이 바뀌었습니다/).waitFor();
   assert.equal(await page.evaluate(()=>window.statusMock.state),"installed");
   await page.evaluate(key=>localStorage.removeItem(key),undoKey);
+  if (!await btn("공용 DLL 삭제").count()) await click("공용 DLL 관리");
   await click(/공용 DLL 삭제/);
   await click("DLL 삭제");
   await btn(/공용 DLL 설치/).waitFor();

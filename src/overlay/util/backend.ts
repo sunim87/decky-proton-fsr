@@ -11,6 +11,9 @@ export class Backend {
   private static saveSession = 0;
   private static interrupted = new Map<number, string>();
   private static interruptedSave = false;
+  private static rejectedSave = false;
+
+  public static get saveRejected() { return this.rejectedSave; }
 
   public static init() {
     this.saveSession++;
@@ -26,6 +29,7 @@ export class Backend {
     this.pending.clear();
     this.interrupted.clear();
     this.interruptedSave = false;
+    this.rejectedSave = false;
   }
 
   // A successful status read is the signal that Decky is reachable again.
@@ -59,6 +63,7 @@ export class Backend {
     if (generation === this.generation) {
       this.latest = undefined;
       this.interruptedSave = false;
+      this.rejectedSave = false;
     }
     return this.saving;
   }
@@ -77,6 +82,30 @@ export class Backend {
     } finally {
       window.clearTimeout(timer);
     }
+  }
+
+  // A missing reply is not a rejection. Return control to the panel so it
+  // can query the real service state instead of replaying a toggle.
+  private static async acknowledgement(request: Promise<boolean>) {
+    let timer: number | undefined;
+    try {
+      return await Promise.race([
+        request,
+        new Promise<undefined>(resolve => {
+          timer = window.setTimeout(() => resolve(undefined), 8000);
+        }),
+      ]);
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  public static enableOverlay(on: boolean) {
+    return this.acknowledgement(call<[boolean], boolean>("overlay_enable", on));
+  }
+
+  public static followOverlay(level: number, start: boolean) {
+    return this.acknowledgement(call<[number, boolean], boolean>("overlay_follow", level, start));
   }
 
   public static getSteamIndex() { return this.read<number>("get_steamIndex"); }
@@ -136,6 +165,7 @@ export class Backend {
   public static setSettings(settings: unknown) {
     this.latest = settings;
     this.interruptedSave = false;
+    this.rejectedSave = false;
     const generation = this.generation;
     const session = this.saveSession;
     const save = async () => {
@@ -145,6 +175,9 @@ export class Backend {
       if (this.latest !== settings) return { replacement: this.saving };
       try {
         const saved = await call<[unknown], boolean>("set_settings", settings);
+        // A rejected write can be retried explicitly. Never offer a stale
+        // snapshot after another edit, a reconnect or a successful rollback.
+        if (this.latest === settings && generation === this.generation) this.rejectedSave = saved !== true;
         return saved === true && session === this.saveSession;
       } catch (error) {
         if (this.latest === settings && generation === this.generation) this.interruptedSave = true;

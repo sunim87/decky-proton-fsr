@@ -145,6 +145,9 @@ export function parts(input: Settings, status: Status) {
   return { flags, wrapper, standalone: [...flags, wrapper, command].filter(Boolean).join(" ") };
 }
 
+// Callers must not suggest copying a partial launch line over an existing wrapper.
+export class ManualLaunchError extends Error {}
+
 type Word = { raw: string; value: string; expandable: boolean };
 // Parse just enough shell syntax to identify assignments and wrappers. Retain
 // quoted strings and escapes byte for byte. Never evaluate the option string.
@@ -155,7 +158,7 @@ function tokenize(source: string): Word[] {
     expandable = false,
     q = "";
   const fail = () => {
-    throw Error("복잡한 셸 명령은 자동으로 변경하지 않습니다. 복사 후 직접 합쳐 주세요.");
+    throw new ManualLaunchError("복잡한 셸 명령은 자동으로 변경하지 않습니다. 복사 후 직접 합쳐 주세요.");
   };
   const emit = () => {
     if (raw) words.push({ raw, value, expandable });
@@ -463,7 +466,7 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   }
   // Avoid injecting a command between env and its options, or into a nested shell.
   if (kept.some((w) => executable(w) && /^(?:.*\/)?(?:sh|bash|fish|zsh|dash|flatpak|lutris|heroic|eval|exec)$/.test(w.value)))
-    throw Error("별도 런처나 셸을 사용하는 게임은 복사 후 런처에서 직접 설정해 주세요.");
+    throw new ManualLaunchError("별도 런처나 셸을 사용하는 게임은 복사 후 런처에서 직접 설정해 주세요.");
   const insert = s.renderer === "mako" ? tailEnv(kept) : kept.length;
   const wrappers = kept.map((w) => w.raw);
   if (wrapper) wrappers.splice(insert, 0, wrapper);

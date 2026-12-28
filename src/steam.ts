@@ -68,7 +68,7 @@ const steam = globalThis as Client;
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 // Steam RPCs can lose their reply when the client reconnects. Release the
 // timer on normal completion, including for synchronous Steam API versions.
-async function response<T>(request: T | PromiseLike<T>, ms: number): Promise<T | undefined> {
+export async function response<T>(request: T | PromiseLike<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([

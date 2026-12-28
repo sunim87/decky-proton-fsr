@@ -29,6 +29,7 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
   const [fsr4Sdk, setFsr4Sdk] = useState<Fsr4Sdk | null>(null);
   const [fsr4Build, setFsr4BuildId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -61,14 +62,19 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
     setQueued(false);
     setReconciling(false);
     setLoading(false);
+    setRetrying(false);
     setError(null);
     // A restart prompt or live receipt belongs to a single game session.
     setLive(null);
     setDirty(false);
   }, [edits]);
 
-  const load = useCallback(async (afterWrite = false) => {
+  const load = useCallback(async (afterWrite = false, retry = false) => {
     if (!targetDir || !enabled || active.current !== edits) return;
+    // Only suppress duplicate manual retries. Installation and write
+    // receipts must still supersede any earlier read, including a retry.
+    if (retry && edits.reading) return;
+    if (retry) setRetrying(true);
     const revision = ++edits.revision;
     edits.reading = true;
     const current = () => active.current === edits && revision === edits.revision;
@@ -80,7 +86,7 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
     // An explicit reload acknowledges earlier errors. Automatic reads after
     // a write must keep rejections for any unrelated settings.
     if (!afterWrite && edits.seen) edits.failures.clear();
-    setError(edits.seen ? failureMessage(edits.failures) : null);
+    if (!retry) setError(edits.seen ? failureMessage(edits.failures) : null);
     try {
       const result = await readConfig(targetDir);
       if (!current()) return;
@@ -123,6 +129,7 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
         edits.reconciling = false;
         setReconciling(false);
         setLoading(false);
+        setRetrying(false);
       }
     }
   }, [targetDir, enabled, edits]);
@@ -193,6 +200,7 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
   }, [load, edits]);
 
   const reload = useCallback(() => load(), [load]);
+  const retry = useCallback(() => load(false, true), [load]);
   // A menu or keyboard opened before a same-path reinstall must not use
   // the new install's baseline when its delayed callback finally arrives.
   const install = edits.base?.revision;
@@ -266,6 +274,8 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
     fsr4Build,
     fsr4Sdk,
     loading,
+    retrying,
+    retry,
     readFailed,
     error,
     dirty,

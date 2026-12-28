@@ -1,6 +1,6 @@
 import { Toggle, Btn, Icon } from "../../components";
 import { DropdownItem, PanelSectionRow, SliderField,showModal,ButtonItem, Focusable } from "@decky/ui";
-import { useEffect, useState, FC } from "react";
+import { useEffect, useLayoutEffect, useState, FC } from "react";
 import { ParamName, ParamPatchType, ResortType, Settings } from "../util";
 import { Config } from "../util/config";
 import { ParamData, ParamPatch } from "../util/interface";
@@ -177,13 +177,18 @@ const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: 
   }
 };
 
-export const ParamItem: FC<{ paramData: ParamData}> = ({paramData}) => {
+export const ParamItem: FC<{ paramData: ParamData; expanded: Set<ParamName> }> = ({paramData,expanded}) => {
       const level = Settings.getSettingsIndex();
       const target = Settings.getSettings(level);
       const [enable, setEnable] = useState(Settings.getParamEnable(level,paramData.name));
       const [visible,setVisible] = useState(Settings.getParamVisible(Settings.getSettingsIndex(),paramData.name as ParamName));
-      const [showPatch,setShowPatch] = useState(false);
-      const [showArrawItem,setShowArrawItem] = useState(true);
+      const [showPatch,setShowPatch] = useState(()=>expanded.has(paramData.name));
+      const [hasItems,setHasItems] = useState(true);
+      const expandable=hasItems && (paramData.toggle.isShowPatchWhenEnable ?? true)===enable && paramData.patchs?.length>0;
+      useLayoutEffect(()=>{
+        if (showPatch && visible && expandable) expanded.add(paramData.name);
+        else expanded.delete(paramData.name);
+      },[expanded,paramData.name,showPatch,visible,expandable]);
       const updateEvent=()=>{
         //console.log(`enable=${enable} new_enable=${new_enable}`);
         setEnable(Settings.getParamEnable(Settings.getSettingsIndex(),paramData.name as ParamName));
@@ -191,7 +196,7 @@ export const ParamItem: FC<{ paramData: ParamData}> = ({paramData}) => {
 
         //当排序参数数量为0时需要隐藏箭头按钮
         if(paramData.name == ParamName.legacy_layout){
-          setShowArrawItem(Settings.getSortParamCount(Settings.getSettingsIndex())>0);
+          setHasItems(Settings.getSortParamCount(Settings.getSettingsIndex())>0);
         }
       }
       useEffect(()=>{
@@ -203,7 +208,7 @@ export const ParamItem: FC<{ paramData: ParamData}> = ({paramData}) => {
       },[])
       return (
         visible?
-        <>
+        <div data-hud-param={level+":"+paramData.name} style={{display:"contents"}}>
           <Toggle cls="hudOption"
             label={paramData.toggle.label ? LocalizationManager.getString(paramData.toggle.label as localizeStrEnum) : paramData.name}
             sub={paramData.toggle.description ? LocalizationManager.getString(paramData.toggle.description as localizeStrEnum) : undefined}
@@ -215,19 +220,21 @@ export const ParamItem: FC<{ paramData: ParamData}> = ({paramData}) => {
               Settings.setParamEnable(level,paramData.name,value);
             }}
           />
-          {showArrawItem&&(paramData.toggle.isShowPatchWhenEnable??true)==enable&&paramData.patchs?.length > 0&&
-          <Btn cls="flat hudExpand" onClick={()=>setShowPatch(!showPatch)}>
+          {expandable &&
+          <Btn cls="flat hudExpand" expanded={showPatch} onClick={()=>setShowPatch(current=>!current)}>
             {showPatch ? "세부 설정 접기" : "세부 설정 열기"}
             <Icon name={showPatch?"up":"down"} size={14}/>
           </Btn>
           }
-          {showPatch&&(paramData.toggle.isShowPatchWhenEnable??true)==enable&&paramData.patchs?.length > 0 ? (
+          {showPatch && expandable ? (
             <>
               {paramData.patchs?.map((e: ParamPatch, patchIndex: number) => (
-                 <ParamPatchItem key={patchIndex} paramName={paramData.name} patch={e} patchIndex={patchIndex}/>
+                 <div key={patchIndex} data-hud-patch={patchIndex} style={{display:"contents"}}>
+                   <ParamPatchItem paramName={paramData.name} patch={e} patchIndex={patchIndex}/>
+                 </div>
               ))}
             </>
           ) : null}
-        </>:<></>
+        </div>:null
       );
 };

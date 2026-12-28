@@ -5,7 +5,7 @@ import { call } from "@decky/api";
 import { t } from "./locale";
 import { toaster } from "./locale/toast";
 import { Focusable } from "@decky/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ask, Btn, Icon } from "./components";
 import {
   library,
@@ -161,10 +161,13 @@ export function AppliedGames({
   refresh: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null),
-    previous = useRef("");
+    previous = useRef(""),
+    lastIndex = useRef(0),
+    refreshing = useRef<{ owner: number; button: HTMLElement | null } | null>(null);
   const [data, setData] = useState<Awaited<ReturnType<typeof collect>>>();
   const [id, select] = useState(""),
     [error, report] = useState(""),
+    [recovering, setRecovering] = useState(busy),
     [tick, reload] = useState(0);
   const builds = useBuilds(tick);
   const [snap, setSnap] = useState<{ row: Entry; value?: string }>();
@@ -173,20 +176,32 @@ export function AppliedGames({
     b = item?.undo,
     e = item?.eclipse;
   useEffect(() => {
-    if (!data || (previous.current === id && (!id || root.current?.contains(document.activeElement)))) return;
+    const panel = root.current;
+    if (!data || !panel) return;
+    const doc = panel.ownerDocument;
+    const active = doc.activeElement;
     const old = previous.current;
     previous.current = id;
-    const rows = root.current?.querySelectorAll<HTMLButtonElement>("button.game");
+    if (id) lastIndex.current = data.items.findIndex((i) => i.id === id);
+    // A refresh can remove the selected record. Keep its neighbour reachable
+    // without pulling focus back from the tabs, language picker or a modal.
+    if (refreshing.current?.button || (active && active !== doc.body && !panel.contains(active))) return;
+    if (old === id && (!id || (active && panel.contains(active)))) return;
+    const rows = panel.querySelectorAll<HTMLButtonElement>("button.game");
+    const index = data.items.findIndex((i) => i.id === old);
     const target = id
-      ? root.current?.querySelector<HTMLButtonElement>("button.recoveryBack")
-      : (rows?.[data.items.findIndex((i) => i.id === old)] ??
-        root.current?.querySelector<HTMLButtonElement>("button:not(:disabled)"));
+      ? panel.querySelector<HTMLButtonElement>("button.recoveryBack")
+      : (rows[index >= 0 ? index : Math.min(lastIndex.current, rows.length - 1)] ??
+        panel.querySelector<HTMLButtonElement>("button:not(:disabled)"));
     target?.focus();
     target?.scrollIntoView({ block: "nearest" });
   }, [data, id]);
   const live = snap?.row === item ? snap?.value : undefined;
   useEffect(() => {
-    const update = () => reload((v) => v + 1);
+    const update = () => {
+      setRecovering(busy);
+      if (!busy) reload((v) => v + 1);
+    };
     window.addEventListener(changed, update);
     return () => window.removeEventListener(changed, update);
   }, []);
@@ -231,14 +246,15 @@ export function AppliedGames({
     };
   }, [item]);
   function confirm(label: string, message: ReactNode, action: () => Promise<void>) {
-    if (!item || !data || busy) return;
+    if (!item || !data || busy || refreshing.current) return;
     ask(
       item.name + " · " + label,
       <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message}</div>,
       "복구 실행",
       async () => {
-        if (busy) return;
+        if (busy || refreshing.current) return;
         busy = true;
+        window.dispatchEvent(new Event(changed));
         let body = label + " 완료";
         try {
           if (data.owner !== account()) throw Error(conflict);
@@ -257,6 +273,31 @@ export function AppliedGames({
   }
   const safe =
     data?.owner === account() && game && b && live !== undefined && matchesApplied(b, live) && canSet(game);
+  const loading = !data && !error;
+  const checkingRecords = checking || loading;
+  // The DLL check and the records scan can finish in either order. Keep the
+  // refresh lock until both finish, even when one of them fails.
+  const waiting = checkingRecords || recovering;
+  useLayoutEffect(() => {
+    const request = refreshing.current;
+    if (!request?.button || !waiting) return;
+    const doc = request.button.ownerDocument;
+    const cancel = () => { request.button = null; };
+    const events = ["focusin", "pointerdown", "wheel", "vgp_ondirection"];
+    for (const event of events) doc.addEventListener(event, cancel, true);
+    return () => {
+      for (const event of events) doc.removeEventListener(event, cancel, true);
+    };
+  }, [waiting]);
+  useEffect(() => {
+    if (waiting || !refreshing.current) return;
+    const { owner, button } = refreshing.current;
+    refreshing.current = null;
+    if (!button?.isConnected || owner !== account() || !root.current?.contains(button)) return;
+    if (button.ownerDocument.activeElement !== button.ownerDocument.body) return;
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: "nearest" });
+  }, [waiting]);
   const back = () => {
     select("");
     setSnap(undefined);
@@ -277,20 +318,32 @@ export function AppliedGames({
             : undefined
         }
       >
-        <div className="h heading">
-          <span className="grow">적용한 게임 {data?.items.length}</span>
+        <div className="h heading appliedHeading">
+          <Icon name="pad" size={16} />
+          <span className="grow">적용한 게임</span>
+          {data && <span className="tag">{data.items.length}{language() === "ko" && "개"}</span>}
           <Btn
             cls="mini flat"
-            disabled={checking}
+            disabled={waiting}
             onClick={() => {
+              if (busy || refreshing.current || waiting) return;
+              const button = root.current?.querySelector<HTMLElement>(".appliedHeading .mini");
+              refreshing.current = {
+                owner: account(),
+                button: button && button.ownerDocument.activeElement === button ? button : null,
+              };
+              report("");
+              setData(undefined);
               reload((v) => v + 1);
               refresh();
             }}
           >
-            {checking ? "확인 중…" : "새로고침"}
+            <Icon name="refresh" size={14} />
+            {checkingRecords ? "확인 중…" : "새로고침"}
           </Btn>
         </div>
-        {checked && (
+        {recovering && <div className="hint" role="status">원본 복구 중</div>}
+        {checked && !checkingRecords && !recovering && (
           <div className="detail" role="status">
             {checked}
           </div>
@@ -301,7 +354,7 @@ export function AppliedGames({
             {w}
           </div>
         ))}
-        {!data && !error && <div className="hint">적용 기록 확인 중…</div>}
+        {loading && <div className="hint" role="status">적용 기록 확인 중…</div>}
         {data?.items.length === 0 && <div className="hint">확인된 적용 기록이 없습니다.</div>}
         {!item ? (
           data?.items.map((i) => (
@@ -309,7 +362,7 @@ export function AppliedGames({
               <Icon name="pad" />
               <span className="grow">
                 <span className="gname">{i.name}</span>
-                <span className="detail">{labels(i)}{builds.changed(i.id) && " · 업데이트 감지"}</span>
+                <span className="detail" data-recovery-id={i.id}>{labels(i)}{builds.changed(i.id) && " · 업데이트 감지"}</span>
               </span>
               <Icon name="right" />
             </Btn>
@@ -349,7 +402,7 @@ export function AppliedGames({
                 )}
                 <Btn
                   cls="red"
-                  disabled={!safe}
+                  disabled={!safe || waiting}
                   onClick={() =>
                     safe &&
                     confirm(
@@ -375,6 +428,7 @@ export function AppliedGames({
                   {o.filename && " · " + o.filename}
                 </div>
                 <Btn
+                  disabled={recovering}
                   onClick={() =>
                     openManager({ path: o.path, name: o.name, appid: o.appid ?? undefined, recovery: true })
                   }
@@ -392,6 +446,7 @@ export function AppliedGames({
                 </div>
                 <Btn
                   cls="red"
+                  disabled={waiting}
                   onClick={() =>
                     confirm(
                       "이클립스 복구",
@@ -436,6 +491,7 @@ export function AppliedGames({
                 <div className="heading">오버레이 · 레벨 {item.level}</div>
                 <Btn
                   cls="red"
+                  disabled={waiting}
                   onClick={() =>
                     confirm(
                       "오버레이 복구",

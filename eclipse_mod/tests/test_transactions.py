@@ -18,6 +18,16 @@ class TransactionTests(unittest.TestCase):
         self.journal = self.manager.journal('123')
         self.backup = self.journal.parent / 'original/game/game.exe'
 
+    def test_failed_attempts_are_distinct_and_polling_does_not_change_the_event(self):
+        for phase in ('error', 'cancelled'):
+            self.manager.update(phase, 'same', 0, '123')
+            first = self.manager.downloads.status()['failure_event']
+            self.assertEqual(first, self.manager.status()['failure_event'])
+            self.manager.update(phase, 'same', 0, '123')
+            self.assertNotEqual(first, self.manager.downloads.status()['failure_event'])
+            self.manager.update('prepare', 'retry', 0, '123')
+            self.assertNotIn('failure_event', self.manager.status())
+
     def test_fix5_cancelled_foreground_has_no_error_or_rollback(self):
         from eclipse_mod.transfer import Cancelled
         with patch.object(self.manager, "download", side_effect=Cancelled("다운로드를 취소했습니다.")):

@@ -2,17 +2,19 @@ import { LanguagePicker, useLanguage } from "./locale/LanguagePicker";
 import { syncLanguage, watchLanguage } from "./locale/language";
 import { t } from "./locale";
 import { LiveStatus, useBuilds } from "./Diagnostics";
-import { optionWarnings } from "./commands";
 import { definePlugin } from "@decky/api";
 import { toaster } from "./locale/toast";
 import { DialogButton, Focusable } from "@decky/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import manifest from "../plugin.json";
 import pkg from "../package.json";
+import { CommandText, CommandNotes } from "./CommandText";
+import { usePanelNavigation, useRequestFocus } from "./usePanelNavigation";
+import { LaunchPreview } from "./LaunchPreview";
 import { Btn, Icon, Row, ask } from "./components";
-import { Games, Manage, Options } from "./panels";
+import { Games, Manage, Options, type GamePicker } from "./panels";
 import {frameStatus,checkComboPreview,comboPlan,commitCombo,discardCombo,reconcile} from "./layers";
-import { forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
+import { ManualLaunchError, optionWarnings, forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   account,
   appPage,
@@ -38,11 +40,11 @@ import {
   type Game,
   type Snapshot,
 } from "./steam";
-import { OverlayPanel, initOverlay, stopOverlay } from "./overlay/Panel";
+import { OverlayPanel, type OverlayView, initOverlay, stopOverlay } from "./overlay/Panel";
 import { css } from "./theme";
 import { OptiPanel, startOpti } from "./opti";
 import { openManager } from "./opti/navigation";
-import { Content as EclipsePanel } from "./eclipse/Content";
+import { Content as EclipsePanel, type EclipseView } from "./eclipse/Content";
 
 function problem(err: unknown) {
   return err instanceof Error ? err.message : "다시 시도해 주세요.";
@@ -87,6 +89,14 @@ async function panelOptions(g: Game, owner: number, manual = false) {
   return result;
 }
 let toggleManagement: (() => void) | undefined;
+// Decky mounts title and content separately. Keep the gear's disabled
+// state aligned with the tab strip during a write or DLL installation.
+let setGearBusy: ((busy: boolean) => void) | undefined;
+let gearBusy = false;
+function markGearBusy(value: boolean) {
+  gearBusy = value;
+  setGearBusy?.(value);
+}
 function Panel() {
   const lang = useLanguage();
   useEffect(() => { void syncLanguage(); }, []);
@@ -94,29 +104,16 @@ function Panel() {
   const content = useRef<HTMLDivElement>(null);
   const previousTab = useRef(0);
   const reloadCombo = useRef(false);
-  useEffect(() => {
+  // Clear stale launch options before a focus target can be restored.
+  useLayoutEffect(() => {
     const old = previousTab.current;
     previousTab.current = tab;
     if(tab===4 || tab===5) reloadCombo.current=true;
     if(tab===0 && (reloadCombo.current || old===3)){
       const reloadPrefs=reloadCombo.current;
       reloadCombo.current=false;
-      if(account()!==loadedAccount) void refresh(true);
-      else if(game) void load(game,reloadPrefs);
+      if(account()===loadedAccount && game) void load(game,reloadPrefs);
     }
-    if (old === tab || (old !== 1 && old !== 3 && tab !== 1 && tab !== 3)) return;
-    const root = content.current;
-    const win = root?.ownerDocument.defaultView;
-    if (!root || !win) return;
-    const frame = win.requestAnimationFrame(() => {
-      if (!root.isConnected || root.contains(root.ownerDocument.activeElement)) return;
-      const target = tab === 1 ? ".game.active, .game" : tab === 0 ? ".game" : "button:not(:disabled)";
-      const item = (tab === 1 && root.querySelector<HTMLElement>(".game.active")) ||
-        root.querySelector<HTMLElement>(target) || root.querySelector<HTMLElement>("button:not(:disabled)");
-      item?.focus();
-      item?.scrollIntoView({block:"nearest"});
-    });
-    return () => win.cancelAnimationFrame(frame);
   }, [tab]);
   const [historyPath, setHistoryPath] = useState("");
   const [games, setGames] = useState<Game[]>([]);
@@ -130,24 +127,54 @@ function Panel() {
   const [busy, setBusy] = useState("");
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState("");
+  const [copying, setCopying] = useState(false);
   const [copied, check] = useState(false);
   const [saveFailure, setSaveFailure] = useState<{key:string; undo:boolean; message:string}>();
   const [msg, display] = useState("");
   const [see, toggle] = useState(false);
-  const [carry, setCarry] = useState(false);
+  // Only a temporary detour to management keeps the picker alive.
+  const [picker, setPicker] = useState<GamePicker>();
+  const carry = !!picker?.carry && !historyPath;
+  const [unsaved, setUnsaved] = useState<{base:string; value:Settings}>();
   const gen = useRef(0),
     statusRequest = useRef(0),
     copyRequest = useRef(0),
+    copyPending = useRef(false),
+    checkingStatus = useRef(false),
+    rereading = useRef(false),
     lock = useRef(false),
     note = useRef(0),
     copyTimer = useRef(0);
   const builds = useBuilds(games, tab === 0 || tab === 1);
   const id = game?.id || 0;
   const [loadedAccount, setLoadedAccount] = useState(account);
+  const liveAccount = account();
+  useLayoutEffect(() => {
+    if (liveAccount !== loadedAccount && !busy) void refresh(true);
+  }, [liveAccount, loadedAccount, busy]);
+  const scope = game ? writeKey(loadedAccount,game) : loadedAccount + ":draft";
+  // A cached option can predate a known external wrapper. Only a live read
+  // for this account and game can confirm that the wrapper was removed.
+  const knownWrappers = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    if (!game || !current || current.disk || !deviceStatus || loadedAccount !== account()) return;
+    if (st?.externalFrame) knownWrappers.current.add(scope);
+    else knownWrappers.current.delete(scope);
+  }, [scope,game,current,deviceStatus,st?.externalFrame,loadedAccount]);
+  const uncertainFrame = !!game && (current === null || !!current?.disk) &&
+    !st?.externalFrame && knownWrappers.current.has(scope);
+  const origin = usePanelNavigation(content, tab, scope, !!picker && !historyPath);
+  const comboView = useMemo(() => ({advanced:false,open:false,command:"",offset:0}), [scope]);
+  // Keep view state within the current game and account. Switching tabs
+  // still unmounts panels and stops their polling.
+  const eclipseView = useMemo<{current:EclipseView|null}>(() => ({current:null}), [scope]);
+  const overlayView = useMemo<OverlayView>(() => ({}), [scope]);
   const failure = game && loadedAccount === account() && saveFailure?.key === writeKey(loadedAccount, game) ? saveFailure : undefined;
   const prev = game && loadedAccount === account() ? backup(game) : null;
   function cancelCopy() {
     copyRequest.current++;
+    copyPending.current = false;
+    setCopying(false);
     check(false);
     clearTimeout(copyTimer.current);
   }
@@ -166,14 +193,24 @@ function Panel() {
     const owner = account();
     cancelCopy();
     setChecked("");
+    const sameSelection = owner === loadedAccount && game?.id === g?.id && !!game?.shortcut === !!g?.shortcut;
+    if (!sameSelection) {
+      setUnsaved(undefined);
+      toggle(false);
+      setSaveFailure(undefined);
+    }
     pick(g);
-    if (change || owner !== loadedAccount) {
+    if (change || !sameSelection) {
       show(undefined);
       setLoadedAccount(owner);
-      set(draft ?? prefs(g));
+      const saved = prefs(g);
+      // A failed write is a draft for this selection only. Never replay it
+      // over a newer preference saved by the OptiScaler panel.
+      const pending = sameSelection && unsaved?.base === JSON.stringify(saved) ? unsaved.value : undefined;
+      set(draft ?? pending ?? saved);
+      if (!pending || draft) setUnsaved(undefined);
       // A partially loaded library must not erase the last explicit selection.
       if (g) selectGame(g.id);
-      toggle(false);
       display("");
     }
     received(undefined);
@@ -200,11 +237,30 @@ function Panel() {
   async function refresh(first = false) {
     selectionRevision++;
     const k = ++gen.current;
+    const owner = account();
+    if (owner !== loadedAccount) {
+      cancelCopy();
+      setGames([]);
+      pick(undefined);
+      show(undefined);
+      received(undefined);
+      set(prefs());
+      toggle(false);
+      setUnsaved(undefined);
+      setSaveFailure(undefined);
+      setChecked("");
+      setHistoryPath("");
+      // The next account starts with its own unfiltered game list and must
+      // never inherit a draft intended for the previous Steam session.
+      setPicker(old => tab === 1 || old ? {carry:false} : undefined);
+      display("");
+      setLoadedAccount(owner);
+    }
     try {
       const all = await library();
       if (k !== gen.current) return;
       setGames(all);
-      const newSession = first || loadedAccount !== account();
+      const newSession = first || loadedAccount !== account() || owner !== account();
       const want = newSession ? running() || appPage() || lastGame() : id || lastGame();
       const selected = all.find((g) => g.id === want);
       await load(selected, newSession || id !== (selected?.id || 0));
@@ -212,7 +268,7 @@ function Panel() {
       if (k === gen.current) {
         // Keep both the selected game and its LSFG status when only the library failed.
         const retry = gen.current + 1;
-        await load(game);
+        await load(loadedAccount === account() ? game : undefined);
         if (gen.current === retry)
           error("게임 목록을 읽을 수 없습니다. Steam에서 라이브러리를 열어 주세요.");
       }
@@ -222,6 +278,7 @@ function Panel() {
     void refresh(true);
     return () => {
       gen.current++;
+      copyRequest.current++;
       clearTimeout(note.current);
       clearTimeout(copyTimer.current);
     };
@@ -230,31 +287,65 @@ function Panel() {
     const open = () => {
       if (lock.current) return;
       cancelCopy();
-      setCarry(false);
       setHistoryPath("");
       display("");
-      setTab(current => current === 3 ? 0 : 3);
+      setTab(current => current === 3 ? (picker ? 1 : origin.current) : 3);
     };
     toggleManagement = open;
-    return () => { if (toggleManagement === open) toggleManagement = undefined; };
-  }, []);
+    return () => {
+      if (toggleManagement === open) {
+        toggleManagement = undefined;
+        markGearBusy(false);
+      }
+    };
+  }, [picker, origin]);
+  useEffect(() => { markGearBusy(!!busy); }, [busy]);
   function update(v: Partial<Settings>) {
     if (account() !== loadedAccount) {
       void refresh(true);
       tell("Steam 계정이 바뀌어 설정을 다시 읽습니다.");
       return;
     }
-    if ((st?.externalFrame || st?.lsfgProfile) && (v.renderer !== undefined || v.mlfg !== undefined)) return;
+    if ((checkingFrame || st?.externalFrame || st?.lsfgProfile) &&
+        (v.renderer !== undefined || v.mlfg !== undefined)) return;
     const next = settings({ ...stored, ...v });
     set(next);
     cancelCopy();
-    if (savePrefs(next, game)) display("");
-    else tell("조합을 저장하지 못했습니다. 기기 저장 공간을 확인하세요.");
+    storeSettings(next, game);
+  }
+  function storeSettings(value: Settings, target?:Game) {
+    if (account() !== loadedAccount) { void refresh(true); return; }
+    if (savePrefs(value, target)) {
+      setUnsaved(undefined);
+      display("");
+    } else {
+      setUnsaved({base:JSON.stringify(prefs(target)),value});
+    }
+  }
+  function retrySettings() {
+    if (!unsaved || lock.current) return;
+    if (loadedAccount !== account()) { void refresh(true); return; }
+    const root = content.current;
+    const doc = root?.ownerDocument;
+    const focused = doc?.activeElement?.matches(".prefsFailure button");
+    if (focused && doc) doc.defaultView?.requestAnimationFrame(() => {
+      if (root?.isConnected && doc.activeElement === doc.body)
+        root.querySelector<HTMLElement>(".prefsFailure button, .fsrSettings .title")?.focus();
+    });
+    const latest = prefs(game);
+    if (JSON.stringify(latest) !== unsaved.base) {
+      setUnsaved(undefined);
+      set(latest);
+      cancelCopy();
+      tell("저장된 조합이 바뀌어 최신 설정을 불러왔습니다.");
+      return;
+    }
+    storeSettings(unsaved.value, game);
   }
   function choose(g?: Game) {
     if (lock.current) return;
     if (loadedAccount !== account()) {
-      setCarry(false);
+      setPicker(undefined);
       setHistoryPath("");
       void refresh(true);
       tell("Steam 계정이 바뀌어 게임 목록을 다시 읽습니다.");
@@ -263,11 +354,11 @@ function Panel() {
     reloadCombo.current=false;
     if (!g) selectGame(0);
     const draft = g && !game && (carry || !hasPrefs(g)) ? s : undefined;
-    setCarry(false);
+    setPicker(undefined);
+    setHistoryPath("");
     setTab(0);
     void load(g, true, draft);
-    if (draft && !savePrefs(draft, g))
-      tell("조합을 게임에 저장하지 못했습니다. 기기 저장 공간을 확인하세요.");
+    if (draft) storeSettings(draft,g);
   }
   async function work(name: string, task: () => Promise<void>) {
     if (lock.current) return;
@@ -285,8 +376,8 @@ function Panel() {
     }
   }
   async function refreshStatus() {
-    if (lock.current) return;
-    lock.current = true;
+    if (lock.current || checkingStatus.current) return;
+    checkingStatus.current = true;
     setChecking(true);
     setChecked("");
     display("");
@@ -302,12 +393,12 @@ function Panel() {
       if (k === gen.current && request === statusRequest.current)
         setChecked("새로고침 실패 · 이전 상태를 표시합니다.");
     } finally {
-      lock.current = false;
+      checkingStatus.current = false;
       setChecking(false);
     }
   }
   function manage(erase = false) {
-    if (lock.current) return;
+    if (lock.current || checkingStatus.current) return;
     const operation = () =>
       void work(erase ? "DLL 삭제 중" : "AMD 드라이버 다운로드 및 DLL 검증 중", async () => {
         const request = ++statusRequest.current;
@@ -346,6 +437,7 @@ function Panel() {
     );
   }
   const empty = !s.fsr && s.renderer === "keep";
+  let manualLauncher = false;
   let preview = "",
     plan: Plan | undefined,
     reason = "";
@@ -359,7 +451,7 @@ function Panel() {
         if (!loadedAccount || loadedAccount!==account()) reason = "Steam 계정을 확인한 뒤 시작 옵션을 다시 읽으세요.";
         else if (current === null) reason = "Steam 시작 옵션을 읽지 못했습니다. 복사하거나 새로고침하세요.";
         else if (current?.disk) reason = diskWarning;
-        else if (current?.launcher) reason = "이 바로가기는 별도 런처에서 설정해 주세요.";
+        else if (current?.launcher) manualLauncher = true;
         else if (external) reason = "Steam에서 다른 변경이 감지됐습니다. 기존 백업을 확인하세요.";
         else if (current) {
           plan = comboPlan(game,current.value,prev?.before ?? current.value,s,st);
@@ -367,6 +459,7 @@ function Panel() {
         }
       }
     } catch (e) {
+      manualLauncher = e instanceof ManualLaunchError;
       reason = problem(e);
     }
   const unknownFrame = game && st ? profileWarning(s,st) : "";
@@ -405,18 +498,20 @@ function Panel() {
       (undo ? "시작 옵션 복원" : "시작 옵션 적용") + " · " + game.name,
       <>
         <div className="muted">현재 옵션</div>
-        <div className="code">{current.value || t("비어 있음")}</div>
+        <CommandText>{current.value || t("비어 있음")}</CommandText>
         <div className="pos">{undo ? "복원할 원본" : "적용할 옵션"}</div>
-        <div className="code">{next || t("비어 있음")}</div>
-        {!undo && plan && plan.changes.length > 0 && (
-          <div className="warn">교체되는 기존 항목 · {plan.changes.join(", ")}</div>
-        )}
-        {!undo && pending.length > 0 && <div className="warn">적용 후 주의 · {pending.join(" / ")}</div>}
-        {!undo && lsfg && <p className="warn">{lsfg.message}</p>}
-        <p>
-          {undo ? "복원 후 이 게임의 백업을 지웁니다." : "원래 시작 옵션을 이 기기에 백업합니다."} 다음 게임
-          실행부터 적용됩니다.
-        </p>
+        <CommandText>{next || t("비어 있음")}</CommandText>
+        <CommandNotes>
+          {!undo && plan && plan.changes.length > 0 && (
+            <div className="warn">교체되는 기존 항목 · {plan.changes.join(", ")}</div>
+          )}
+          {!undo && pending.length > 0 && <div className="warn">적용 후 주의 · {pending.join(" / ")}</div>}
+          {!undo && lsfg && <p className="warn">{lsfg.message}</p>}
+          <p>
+            {undo ? "복원 후 이 게임의 백업을 지웁니다." : "원래 시작 옵션을 이 기기에 백업합니다."} 다음 게임
+            실행부터 적용됩니다.
+          </p>
+        </CommandNotes>
       </>,
       undo ? "복원" : "적용",
       () =>
@@ -445,7 +540,6 @@ function Panel() {
           try {
             await saving;
             tell(game.name + (undo ? " 시작 옵션을 복원했습니다." : " 시작 옵션을 적용했습니다."));
-            toggle(false);
           } catch (err) {
             if (submitted && loadedAccount === account()) {
               setSaveFailure({key, undo, message: problem(err)});
@@ -463,17 +557,19 @@ function Panel() {
     );
   }
   function discard() {
-    if (!prev || !game) return;
+    if (!prev || !game || lock.current) return;
     const opened = gen.current;
     ask(
       "기존 백업을 지울까요?",
       <>
-        <div className="code">{prev.before || t("비어 있음")}</div>
-        {external && <p>외부에서 수정한 시작 옵션을 새 기준으로 사용합니다. 기존 옵티·이클립스 옵션 병합 기록도 초기화됩니다.</p>}
-        <p>Steam의 현재 옵션은 유지합니다. 이 백업을 지우면 위 값으로 자동 복원할 수 없습니다.</p>
+        <CommandText>{prev.before || t("비어 있음")}</CommandText>
+        <CommandNotes>
+          {external && <p>외부에서 수정한 시작 옵션을 새 기준으로 사용합니다. 기존 옵티·이클립스 옵션 병합 기록도 초기화됩니다.</p>}
+          <p>Steam의 현재 옵션은 유지합니다. 이 백업을 지우면 위 값으로 자동 복원할 수 없습니다.</p>
+        </CommandNotes>
       </>,
       "백업만 삭제",
-      async () => {
+      () => void work("백업 확인 중", async () => {
         const latest=await panelOptions(game,loadedAccount).catch(()=>null);
         if (opened !== gen.current) {
           tell("선택한 게임이 바뀌었습니다. 다시 확인하세요.");
@@ -486,25 +582,58 @@ function Panel() {
         if (!latest || latest.disk || latest.launcher || latest.value!==current?.value ||
             !discardCombo(game,prev,latest.value,!!external))
           tell("현재 시작 옵션이나 복구 기록을 확인하지 못해 백업을 유지했습니다.");
-        void load(game);
-      },
+        await load(game);
+      }),
       true,
     );
   }
-  const includeExisting = !!plan && (see || !!st?.externalFrame);
-  const raw = includeExisting && plan ? plan.text : st?.externalFrame ? "" : preview;
+  const includeExisting = !!plan && ((see && preview !== merged) || !!st?.externalFrame);
+  const reading = !!game && current === undefined;
+  const checkingFrame = reading || uncertainFrame || (!!game && checking);
+  const raw = reading || uncertainFrame ? "" : includeExisting && plan ? plan.text : st?.externalFrame ? "" : preview;
+  const canCopy = !empty && !!raw && !unknownFrame && loadedAccount === account();
+  const focusAfterRequest = useRequestFocus(content, scope + ":" + tab, reading, copying);
+  if (manualLauncher) {
+    reason = canCopy
+      ? "런처에서 직접 설정하세요. 복사한 명령어에 기존 옵션은 포함되지 않습니다."
+      : "기존 실행 명령어를 보호하기 위해 복사와 적용을 중지했습니다. 런처에서 직접 설정하세요.";
+  } else if (!canCopy && (current === null || current?.disk || (reason && !writable && plan))) {
+    reason = "기존 실행 명령어를 확인할 수 없어 복사와 적용을 중지했습니다.";
+  }
+  async function reread() {
+    if (!game || reading || rereading.current || lock.current) return;
+    focusAfterRequest("read");
+    rereading.current = true;
+    try {
+      if (loadedAccount !== account()) await refresh(true);
+      else await load(game, false, undefined, true);
+    } finally { rereading.current = false; }
+  }
   async function copyTo() {
+    if (!canCopy || copyPending.current || lock.current) return;
+    focusAfterRequest("copy");
+    copyPending.current = true;
+    check(false);
+    setCopying(true);
     const request = ++copyRequest.current;
     const serial = gen.current;
     const valid = () => request === copyRequest.current && serial === gen.current;
     try {
-      if (!raw) return;
       if (game) {
         const fresh = await verifyProfile();
         if (!valid()) return;
         if (includeExisting && plan && current) {
           await verifySource(game, current.value, loadedAccount, false, prev);
           checkComboPreview(game,plan);
+        } else {
+          // A launcher or an external MAKO/LSFG wrapper may have appeared
+          // since the user opened Combo. Standalone copies never merge it.
+          const latest = await read(game);
+          if (!valid()) return;
+          if (loadedAccount !== account()) throw Error("Steam 계정이 바뀌었습니다. 설정을 다시 읽으세요.");
+          if (latest?.value !== current?.value || !!latest?.launcher !== !!current?.launcher ||
+              !!latest?.disk !== !!current?.disk)
+            throw Error("시작 옵션이 바뀌었습니다. 다시 읽은 후 확인해 주세요.");
         }
         if (!valid()) return;
         if (parts(s, fresh).standalone !== preview) {
@@ -521,6 +650,11 @@ function Panel() {
       tell("시작 옵션을 복사했습니다.");
     } catch (err) {
       if (valid()) tell(problem(err));
+    } finally {
+      if (request === copyRequest.current) {
+        copyPending.current = false;
+        setCopying(false);
+      }
     }
   }
   return (
@@ -530,12 +664,13 @@ function Panel() {
         {[0, 4, 5, 2].map(i => (
           <Btn
             key={i}
+            pressed={tab === i || (tab === 1 && i === 0)}
             cls={"tab " + (tab === i || (tab === 1 && i === 0) ? "active" : "flat")}
             onClick={() => {
               if (!lock.current) {
                 cancelCopy();
                 display("");
-                setCarry(false);
+                setPicker(undefined);
                 setHistoryPath("");
                 setTab(i);
               }
@@ -548,14 +683,14 @@ function Panel() {
       </Row>
       <Focusable className="stack" ref={content} flow-children="vertical"
         onCancel={tab === 1 || tab === 3 ? event => {
-          if (event.defaultPrevented || lock.current || (event.target as HTMLElement)?.closest?.("input,textarea")) return;
+          if (event.defaultPrevented || (event.target as HTMLElement)?.closest?.("input,textarea")) return;
           event.preventDefault();
           event.stopPropagation();
-          setTab(tab === 1 && historyPath ? 3 : 0);
-          setCarry(false);
+          if (lock.current) return;
+          setTab(tab === 3 ? (picker ? 1 : origin.current) : historyPath ? 3 : 0);
+          if (tab === 1 && !historyPath) setPicker(undefined);
           setHistoryPath("");
         } : undefined}>
-        {tab === 3 && <LanguagePicker />}
         {fault && <div className="warn">{fault}</div>}
         {msg && (
           <div role="status" className="hint">
@@ -563,8 +698,8 @@ function Panel() {
           </div>
         )}
         {busy ? (
-          <div className="card heading">{busy}…</div>
-        ) : tab === 5 ? <EclipsePanel preferred={game?.id.toString()} /> : tab === 4 ? (
+          <div className="card heading" role="status">{busy}…</div>
+        ) : tab === 5 ? <EclipsePanel key={scope} preferred={game?.id.toString()} view={eclipseView} /> : tab === 4 ? (
           <>
             {game && <Btn cls="game" onClick={() => openManager({ appid: String(game.id), name: game.name })}>
               <span className="tile"><Icon name="pad" size={21} /></span>
@@ -575,7 +710,7 @@ function Panel() {
             </Btn>}
             <OptiPanel />
           </>
-        ) : tab === 2 ? (<OverlayPanel/>) : tab === 1 ? (
+        ) : tab === 2 ? (<OverlayPanel key={scope} view={overlayView} />) : tab === 1 ? (
           <>
             {carry && (
               <div className="hint">현재 조합을 가져올 게임을 선택하세요. 적용 전에 확인할 수 있습니다.</div>
@@ -584,16 +719,19 @@ function Panel() {
               <div className="gname">{game.name}</div>
               {builds.info(String(id))}
             </div>}
-            <Games names={builds.names} buildNotice={historyPath ? "" : builds.notice} updates={builds.changed} key={historyPath} historyPath={historyPath} games={games} selected={game} choose={choose} refresh={() => void refresh()} />
+            <Games picker={historyPath ? undefined : picker} names={builds.names} buildNotice={historyPath ? "" : builds.notice} updates={builds.changed} key={loadedAccount + ":" + historyPath} historyPath={historyPath} games={games} selected={game} choose={choose} refresh={() => refresh()} />
           </>
         ) : !st ? (
-          fault ? (
-            <Btn onClick={() => void refresh(true)}>다시 연결</Btn>
-          ) : (
-            <div className="hint">설치 상태를 확인하고 있습니다…</div>
-          )
+          <>
+            {fault ? (
+              <Btn cls="reconnect" onClick={() => void refresh(true)}>다시 연결</Btn>
+            ) : (
+              <div className="hint comboLoading">설치 상태를 확인하고 있습니다…</div>
+            )}
+            {tab === 3 && <LanguagePicker />}
+          </>
         ) : tab === 3 ? (
-          <><div className="heading">관리 · 적용 및 복구</div><Manage library={games}
+          <Manage library={games}
             status={st}
             setup={() => manage()}
             erase={() => manage(true)}
@@ -601,10 +739,10 @@ function Panel() {
             refresh={() => void refreshStatus()}
             checking={checking}
             checked={checked}
-          /></>
+          />
         ) : (
           <>
-            <Btn cls="game" onClick={() => {cancelCopy();setHistoryPath("");setTab(1);}}>
+            <Btn cls="game" onClick={() => {cancelCopy();setPicker({carry:false});setHistoryPath("");setTab(1);}}>
               <span className="tile">
                 <Icon name="pad" size={21} />
               </span>
@@ -620,35 +758,27 @@ function Panel() {
               <Icon name="right" size={15} />
             </Btn>
             {game && <LiveStatus key={id} id={id} />}
-            <Options s={s} status={st} update={update} setup={() => manage()} manage={() => setTab(3)} />
-            <div className="card">
-              <div className="h heading">
-                <Icon name="terminal" />
-                <span className="grow">{includeExisting ? "병합 결과" : "시작 옵션"}</span>
-                {!st.externalFrame && plan && preview !== merged && !empty && (
-                  <Btn
-                    cls="flat mini"
-                    onClick={() => {
-                      toggle(!see);
-                      cancelCopy();
-                    }}
-                  >
-                    {see ? "조합만" : "기존 포함"}
-                  </Btn>
-                )}
-              </div>
+            {unsaved && <div className="warn stack prefsFailure" role="alert">
+              <span>조합을 저장하지 못했습니다. 기기 저장 공간을 확인하세요.</span>
+              <Btn cls="mini" onClick={retrySettings}>저장 다시 시도</Btn>
+            </div>}
+            <Options key={scope} view={comboView} checkingFrame={checkingFrame} uncertainFrame={uncertainFrame} s={s} status={st} checking={checking} update={update} setup={() => manage()} manage={() => setTab(3)} />
+            <div className="card launchCard">
+              <LaunchPreview key={scope} view={comboView} reading={reading} raw={empty ? "" : raw} merged={includeExisting} settings={s} externalFrame={st.externalFrame}
+                compare={!empty && !st.externalFrame && plan && preview !== merged
+                  ? include => { toggle(include); cancelCopy(); } : undefined} />
               {game && (warnings.length > 0 || pending.length > 0) && <div className="warn launchIssues">
                 {beforeOnly.length > 0 && <div><strong>현재 시작 옵션</strong> · {beforeOnly.join(" / ")}</div>}
                 {retained.length > 0 && <div><strong>{unchanged ? "현재 시작 옵션" : "적용 후에도 남는 문제"}</strong> · {retained.join(" / ")}</div>}
                 {afterOnly.length > 0 && <div><strong>적용 예정</strong> · {afterOnly.join(" / ")}</div>}
               </div>}
-              {current?.disk && <div className="warn">{diskWarning}</div>}
+              {current?.disk && <div className="warn">{reason}</div>}
               {failure && <div role="alert" className="warn">
                 <strong>{failure.undo ? "복원 확인 필요" : "적용 확인 필요"}</strong> · {failure.message}
                 <div>Steam 게임 속성 → 일반 → 시작 옵션을 다시 열어 확인하세요.</div>
-                {!failure.undo && <div>{includeExisting
-                  ? "비어 있다면 아래 병합 결과를 확인하고 ‘복사’ 후 직접 붙여 넣으세요."
-                  : "기존 옵션을 따로 보관하고 ‘복사’한 명령과 비교하세요. 기존 값을 덮어쓰지 마세요."}</div>}
+                {!failure.undo && canCopy && <div>{includeExisting
+                  ? "비어 있다면 전체 명령어를 확인하고 ‘병합 복사’ 후 직접 붙여 넣으세요."
+                  : "기존 옵션을 따로 보관하고 ‘조합 복사’로 복사한 명령과 비교하세요. 기존 값을 덮어쓰지 마세요."}</div>}
               </div>}
               {empty ? (
                 <div className="hint">
@@ -656,30 +786,8 @@ function Panel() {
                 </div>
               ) : (
                 <>
-                  {raw && <div className="code">{raw}</div>}
                   {reason && !current?.disk && <div className="warn">{reason}</div>}
-                  <Row cls="actions">
-                    <Btn onClick={() => void copyTo()} disabled={!raw || !!unknownFrame}>
-                      <Icon name={copied ? "apply" : "copy"} />
-                      {copied ? "복사됨" : "복사"}
-                    </Btn>
-                    <Btn
-                      cls="primary"
-                      disabled={!!game && (!writable || !plan || !!requirement || unchanged)}
-                      onClick={() => {
-                        if (game) change();
-                        else {
-                          setHistoryPath("");
-                          setCarry(true);
-                          setTab(1);
-                        }
-                      }}
-                    >
-                      <Icon name={game ? "apply" : "pad"} />
-                      {!game ? "게임 선택" : unchanged ? (failure || (prev?.pending && prev.after === current?.value) ? "저장 확인 필요" : requirement || lsfg ? "설정 확인 필요" : "적용됨") : "게임에 적용"}
-                    </Btn>
-                  </Row>
-                  {game && !!requirement && !reason && (
+                  {game && !!requirement && (!reason || !!unknownFrame) && (
                     <div className="hint">
                       {lsfg?.block && requirement === lsfg.message
                         ? "LSFG 설정을 확인한 뒤 다시 읽으세요."
@@ -691,10 +799,7 @@ function Panel() {
               {game && (
                 <>
                   <div className="rule" />
-                  <Btn cls="line thin flat" onClick={() => {
-                    if (loadedAccount !== account()) void refresh(true);
-                    else void load(game, false, undefined, true);
-                  }}>
+                  <Btn cls="line thin flat launchRead" disabled={reading} onClick={() => void reread()}>
                     <Icon name="refresh" size={14} />
                     <span className="grow">{current === undefined ? "읽는 중…" : "시작 옵션 다시 읽기"}</span>
                   </Btn>
@@ -712,6 +817,29 @@ function Panel() {
                 </>
               )}
             </div>
+            {!empty && (
+              <Row cls="actions launchDock">
+                <Btn cls="launchCopy" onClick={() => void copyTo()} disabled={!canCopy || copying}>
+                  <Icon name={copied ? "apply" : "copy"} />
+                  {copying ? "복사 중…" : copied ? "복사됨" : !raw ? "복사" : includeExisting ? "병합 복사" : "조합 복사"}
+                </Btn>
+                <Btn
+                  cls="primary"
+                  disabled={!!game && (!writable || !plan || !!requirement || unchanged)}
+                  onClick={() => {
+                    if (game) change();
+                    else {
+                      setHistoryPath("");
+                      setPicker({carry:true});
+                      setTab(1);
+                    }
+                  }}
+                >
+                  <Icon name={game ? "apply" : "pad"} />
+                  {!game ? "게임 선택" : unchanged ? (failure || (prev?.pending && prev.after === current?.value) ? "저장 확인 필요" : requirement || lsfg ? "설정 확인 필요" : "적용됨") : "게임에 적용"}
+                </Btn>
+              </Row>
+            )}
           </>
         )}
       </Focusable>
@@ -721,6 +849,12 @@ function Panel() {
 
 function PluginTitle() {
   useLanguage();
+  const [disabled, setDisabled] = useState(gearBusy);
+  useEffect(() => {
+    setGearBusy = setDisabled;
+    setDisabled(gearBusy);
+    return () => { if (setGearBusy === setDisabled) setGearBusy = undefined; };
+  }, []);
   return (
     <div
       style={{
@@ -735,7 +869,7 @@ function PluginTitle() {
       }}
     >
       {manifest.name} <span style={{ fontSize: 11, color: "#9bb4c4", fontWeight: 500 }}>v{pkg.version}</span>
-      <DialogButton aria-label="관리" onOKActionDescription="관리" onClick={()=>toggleManagement?.()}
+      <DialogButton disabled={disabled} aria-label="관리" onOKActionDescription="관리" onClick={()=>toggleManagement?.()}
         style={{display:"flex",alignItems:"center",justifyContent:"center",marginLeft:"auto",minWidth:32,width:32,height:32,padding:0,borderRadius:7}}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
           <path d="M10 2h4l.7 2.6 2.1 1.2 2.6-.7 2 3.5-1.9 2v2.8l1.9 2-2 3.5-2.6-.7-2.1 1.2L14 22h-4l-.7-2.6-2.1-1.2-2.6.7-2-3.5 1.9-2v-2.8l-1.9-2 2-3.5 2.6.7 2.1-1.2Z"/>

@@ -132,7 +132,7 @@ export function useRunningDetail(appid?: number, gameid?: string) {
     detail: result?.detail ?? null,
     resolving: Boolean(appid && !result),
     lookupFailed: Boolean(result?.failed),
-    resolve: () => setAttempt(n => n + 1),
+    resolve: () => setAttempt(n => n === attempt ? n + 1 : n),
   };
 }
 

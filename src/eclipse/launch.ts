@@ -1,6 +1,7 @@
+import { readWithin } from "../readDeadline";
 import { checkLegacyFrames } from "../commands";
 import { acknowledgeEclipse, eclipseChange, exclusive, type Recipe } from "../layers";
-import { account, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet } from "../steam";
+import { account, response as waitForReply, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet } from "../steam";
 import { callable } from "@decky/api";
 
 type Task = {
@@ -12,7 +13,8 @@ type Task = {
   options: string;
   allowed: string[];
 };
-export const launchTask = callable<[appid: string | null], Task | null>("eclipse_launch_task");
+const readTask = callable<[appid: string | null], Task | null>("eclipse_launch_task");
+export const launchTask = (appid:string|null) => readWithin(readTask(appid), 8000, "시작 옵션 기록");
 const finish = callable<[appid: string, taskId: string, phase: string], { ok: boolean; error?: string }>(
   "eclipse_finish_launch",
 );
@@ -38,6 +40,7 @@ async function writeAndVerify(pending: Task) {
   const { appid, task_id, phase } = pending;
   const owner = account();
   if (pending.owner != null && pending.owner !== owner) throw Error("Steam 계정이 변경되었습니다.");
+  let confirming=false;
   try {
     let current = await currentLaunchOptions(appid);
     if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
@@ -73,13 +76,20 @@ async function writeAndVerify(pending: Task) {
     }
     if (owner !== account()) throw Error(conflict);
     change?.finish();
-    const result = await finish(appid, task_id, phase);
+    // A dropped journal acknowledgement must release the per-game lock.
+    // Do not resend a write or report the operation failed while its
+    // completion may still be reaching the backend.
+    confirming=true;
+    const result = await waitForReply(finish(appid, task_id, phase),8000);
+    if (!result) throw Error("시작 옵션 완료 기록을 확인하지 못했습니다. 게임 목록을 새로고침하세요.");
+    confirming=false;
     if (!result.ok) throw new Error(result.error || "시작 옵션 완료 기록을 저장하지 못했습니다.");
     if (owner === account()) acknowledgeEclipse(appid, phase + "/" + task_id);
   } catch (e) {
     // A delayed response from a previous phase must not mark its successor as failed.
     try {
-      if (unchanged(pending, await launchTask(appid))) await fail(String(e));
+      if (!confirming && owner===account() && unchanged(pending, await launchTask(appid)) && owner===account())
+        await waitForReply(fail(String(e)),2000);
     } catch { /* Keep the original Steam error if Decky disconnected. */ }
     throw e;
   }

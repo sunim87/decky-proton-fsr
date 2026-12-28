@@ -140,6 +140,8 @@ function GameDetailView({
   const [detail, setDetail] = useState<GameDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
+  const autoPending = useRef(false);
+  const retryPending = useRef(false);
   const [activeTab, setActiveTab] = useState("install");
   const [advanced, setAdvanced] = useState(loadAdvanced);
   // The Setup tab is a checklist; the two things it links to open in its place
@@ -219,7 +221,8 @@ function GameDetailView({
    * editable, not that the game goes back to stock.
    */
   const changeAuto = async (enabled: boolean) => {
-    if (config.pendingSave || applying) return;
+    if (autoPending.current || config.pendingSave || config.retrying || applying) return;
+    autoPending.current = true;
     setApplying(true);
     try {
       if (!enabled || !targetDir) {
@@ -237,6 +240,7 @@ function GameDetailView({
     } catch (exc) {
       toaster.toast({ title: "위키 설정을 변경하지 못했습니다", body: String(exc) });
     } finally {
+      autoPending.current = false;
       setApplying(false);
     }
   };
@@ -375,7 +379,7 @@ function GameDetailView({
               auto={auto}
               live={liveStatus}
               running={isThisGameRunning}
-              savingConfig={config.pendingSave || applying}
+              savingConfig={config.pendingSave || config.retrying || applying}
               onSetAuto={(enabled) => changeAuto(enabled)}
               onManual={() => setSetupView("manual")}
               onLogs={() => setSetupView("logs")}
@@ -407,7 +411,7 @@ function GameDetailView({
                   appid={appid}
                   live={liveStatus}
                   running={isThisGameRunning}
-                  savingConfig={config.pendingSave || applying}
+                  savingConfig={config.pendingSave || config.retrying || applying}
                   onChanged={async () => {
                     await load();
                     await reloadPlan(false);
@@ -453,7 +457,7 @@ function GameDetailView({
                     launch. */}
                 <BasicPanel
                   values={config.values}
-                  disabled={config.loading || config.readFailed || config.pendingSave || applying || detail.install.ini_present === false}
+                  disabled={config.loading || config.readFailed || config.pendingSave || config.retrying || applying || detail.install.ini_present === false}
                   gpu={detail.gpu}
                   live={liveStatus}
                   ffx={detail.install.fsr4?.ffx}
@@ -498,7 +502,7 @@ function GameDetailView({
                 sections={tab.sections}
                 blurb={tab.blurb}
                 values={config.values}
-                disabled={config.loading || config.readFailed || applying || detail.install.ini_present === false}
+                disabled={config.loading || config.readFailed || config.retrying || applying || detail.install.ini_present === false}
                 saving={config.saving}
                 onChange={config.setOption}
                 onResetSection={config.resetSection}
@@ -567,14 +571,20 @@ function GameDetailView({
           <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
             {config.error || "설정 파일을 복원했다면 다시 읽어 주세요."}
           </span>
-          <DialogButton disabled={loading || config.loading || config.pendingSave || applying}
+          <DialogButton disabled={loading || config.loading || config.pendingSave || config.retrying || applying}
             onClick={async () => {
+              if (retryPending.current) return;
+              retryPending.current = true;
               // Reload both readers after a repair. The install snapshot
               // also controls whether the basic and advanced tabs unlock.
-              if (detail.install.ini_present === false) await load();
-              await config.reload();
+              try {
+                if (detail.install.ini_present === false) await load();
+                await config.retry();
+              } finally {
+                retryPending.current = false;
+              }
             }} style={{ minWidth: 0, width: "auto", padding: "5px 10px", fontSize: 13 }}>
-            설정 다시 읽기
+            {config.retrying ? "설정 읽는 중…" : "설정 다시 읽기"}
           </DialogButton>
         </div>
       ) : null}
