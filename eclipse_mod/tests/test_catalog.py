@@ -22,6 +22,17 @@ class CatalogCoverageTests(unittest.TestCase):
         witcher = match_mod({'appid': '292030', 'name': 'The Witcher 3'}, items)
         self.assertTrue(witcher['supported'])
 
+    def test_borderlands_4_installs_only_the_graphics_pak(self):
+        root = Path(__file__).parents[1]
+        rule = json.loads((root / 'recipes.json').read_text(encoding='utf8'))['borderlands-4']
+        self.assertEqual(rule['appid'], '1285190')
+        self.assertEqual(rule['builds'], ['26007962'])
+        self.assertEqual(rule['payload'], 'Borderlands 4')
+        self.assertEqual(rule['anchor_dirs'], ['OakGame/Content/Paks'])
+        self.assertEqual(rule['files'], ['OakGame/Content/Paks/pakchunk0-Windows_24_P.pak'])
+        for key in ('launch', 'extras', 'remove'):
+            self.assertNotIn(key, rule)
+
     def test_all_releases_have_pinned_installation_recipes(self):
         root=Path(__file__).parents[1]
         catalog=json.loads((root/'catalog.json').read_text(encoding='utf8'))
