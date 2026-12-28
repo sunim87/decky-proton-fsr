@@ -2,7 +2,7 @@ import { wikiErrorText, wikiSource } from "../wikiDisplay";
 import { t as displayText } from "../../locale";
 import { zenlessMode } from "../../zenless";
 import {account} from "../../steam";
-import {saveOpti,checkOptiAccount} from "../../layers";
+import {previewOpti,readLayerOptions,saveOpti,checkOptiAccount} from "../../layers";
 import {
   ButtonItem,
   ConfirmModal,
@@ -187,7 +187,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
     setLaunchRead(false);
     setLaunchNow(null);
     void (async () => {
-      const value = await currentLaunchOptions(appid);
+      const value = await readLayerOptions(appid).catch(() => null);
       if (id !== launchRequest.current) return;
       setLaunchNow(value);
       setLaunchRead(true);
@@ -202,6 +202,11 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   const skipLauncher = skipChoice ?? zenlessMode(launchNow) ?? true;
   const launchOption = launchForInstalledProxy(filename, activePlan, skipLauncher);
   const needsLaunch = launchOption.trim() !== "%command%";
+  let proposal: {current:string; value:string} | undefined;
+  if (appid && launchRead && launchNow !== null && needsLaunch) {
+    try { proposal = {current:launchNow, value:previewOpti(appid,launchNow,{wanted:launchOption},steamOwner)}; }
+    catch { /* Recheck on apply and report the reason using fresh Steam data. */ }
+  }
   // A wiki refresh may alter the Steam command without changing the proxy.
   useLayoutEffect(() => () => { ++operation.current; }, [
     appid, detail.path, target, filename, running, launchOption,
@@ -304,16 +309,28 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
     }
     const canRemember = needsLaunch && await isRemembering();
     if (operation.current !== id) return;
+    let shown: {current:string; value:string} | undefined;
+    if (restore === undefined) {
+      const current = await currentLaunchOptions(appid);
+      if (operation.current !== id || steamOwner !== account()) return;
+      try {
+        if (current === null) throw Error("현재 시작 옵션을 읽지 못해 변경하지 않았습니다.");
+        shown = {current, value:previewOpti(appid,current,{wanted:launchOption},steamOwner)};
+      } catch (err) {
+        toaster.toast({title:"시작 옵션 확인 필요", body:err instanceof Error ? err.message : String(err)});
+        return;
+      }
+    }
     showModal(
       <LaunchOptionsPrompt
         filename={filename}
-        launchOption={launchOption}
+        launchOption={shown?.value ?? launchOption}
         restore={restore}
         canRemember={canRemember}
         onDecide={async (apply, rememberIt) => {
           if (operation.current !== id) return;
           const decision = ++operation.current;
-          if (apply && !await applyLaunchOptions(decision, previous, restore)) return;
+          if (apply && !await applyLaunchOptions(decision, previous, restore, shown)) return;
           if (canRemember && rememberIt && operation.current === decision) {
             await remember(PREF_INSTALL_LAUNCH, apply ? "always" : "never");
           }
@@ -332,7 +349,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
     void offerLaunchOptions(offer.id, offer.previous);
   }, [offer, busy, savingConfig, loadingWiki]);
 
-  const applyLaunchOptions = async (id: number, previous?: string, restore?: string) => {
+  const applyLaunchOptions = async (id: number, previous?: string, restore?: string, shown?: {current:string; value:string}) => {
     if (!appid || operation.current !== id) return false;
     setBusy(true);
     try {
@@ -342,19 +359,16 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
       if (restore !== undefined && (!previous || mergeLaunchOptions(restore, previous) !== current)) {
         throw new Error("Steam 시작 옵션이 변경되어 복원하지 않았습니다.");
       }
-      let merged = restore ?? mergeLaunchOptions(current, launchOption);
-      if (merged !== current) {
+      let merged = restore ?? previewOpti(appid,current,{wanted:launchOption},steamOwner);
+      if (shown && (shown.current !== current || shown.value !== merged))
+        throw Error("Steam 시작 옵션이 변경되었습니다. 다시 확인하세요.");
+      if (merged !== current || restore === undefined) {
         checkOptiAccount(appid,steamOwner,restore!==undefined);
         const original = await backupLaunchOptions(appid, target, current);
         if (operation.current !== id) return false;
-        // Switch the old managed override only when its original backup
-        // reproduces today's command exactly. Preserve any later edits.
-        if (restore !== undefined) {
-          if (original !== restore) throw new Error("시작 옵션 백업이 변경되어 복원하지 않았습니다.");
-        } else if (previous && mergeLaunchOptions(original, previous) === current) {
-          merged = mergeLaunchOptions(original, launchOption);
-        }
-        const saved = await saveOpti(appid, current, merged, () => operation.current === id,restore===undefined?{wanted:launchOption}:undefined,steamOwner);
+        if (restore !== undefined && original !== restore)
+          throw new Error("시작 옵션 백업이 변경되어 복원하지 않았습니다.");
+        const saved = await saveOpti(appid, current, merged, () => operation.current === id,restore===undefined?{wanted:launchOption}:undefined,steamOwner,true);
         if(saved.state==="confirmed")merged=saved.current??merged;
         if (operation.current !== id) return false;
         if (saved.state === "refused") throw new Error("Steam에서 직접 설정하세요.");
@@ -660,7 +674,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
             ) : (
               <>다음 설정이 없으면 Proton이 자체 <Mono>{filename}</Mono> 파일을 불러옵니다.</>
             )}
-            {needsLaunch && <div style={{ marginTop: "6px" }}><Mono>{launchOption}</Mono></div>}
+            {needsLaunch && <div style={{ marginTop: "6px" }}><Mono>{proposal?.value ?? launchOption}</Mono></div>}
           </Notice>
         </PanelSectionRow>
         {appid ? (
@@ -703,7 +717,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
         ) : null}
         {appid && detail.install.installed && filename === detail.install.filename && needsLaunch ? (
           <PanelSectionRow>
-            <ButtonItem layout="below" disabled={busy || savingConfig || loadingWiki} onClick={() => void applyLaunchOptions(++operation.current)}>
+            <ButtonItem layout="below" disabled={busy || savingConfig || loadingWiki} onClick={() => void applyLaunchOptions(++operation.current,undefined,undefined,proposal)}>
               시작 옵션 자동 설정
             </ButtonItem>
           </PanelSectionRow>

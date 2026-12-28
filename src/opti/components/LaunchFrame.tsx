@@ -5,8 +5,7 @@ import {defaults, forProfile, settings, type Status, type Settings} from "../../
 import {FrameControls} from "../../panels";
 import {DialogButton} from "@decky/ui";
 import {css} from "../../theme";
-import {frameStatus} from "../../layers";
-import {framePlan} from "../framePlan";
+import {frameStatus, previewOpti} from "../../layers";
 
 export function useLaunchFrame(appid: string | null, current: string | null, wanted: string) {
   const id = Number(appid) >>> 0;
@@ -37,17 +36,17 @@ export function useLaunchFrame(appid: string | null, current: string | null, wan
     fail("");
   }
   let preview = "", problem = error;
-  if (status && current !== null) {
-    try { preview = framePlan(current,wanted,choice,status).text; }
+  if (appid && status && current !== null) {
+    try { preview = previewOpti(appid,current,{wanted,frame:{choice,status}},owner); }
     catch (e) { problem = String(e instanceof Error ? e.message : e); }
   }
   async function verify(original:string, request:string) {
-    if (!status || owner !== account() || original !== current || request !== wanted || !preview || problem)
+    if (!appid || !status || owner !== account() || original !== current || request !== wanted || !preview || problem)
       throw Error("시작 옵션 또는 게임 상태가 바뀌었습니다. 다시 확인하세요.");
     const fresh = frameStatus(game,original,await statusFor(id));
     if (owner !== account() || fresh.externalFrame !== status.externalFrame || fresh.lsfgProfile !== status.lsfgProfile ||
         JSON.stringify(prefs(game)) !== JSON.stringify(raw) ||
-        framePlan(original,request,choice,fresh).text !== preview)
+        previewOpti(appid,original,{wanted:request,frame:{choice,status:fresh}},owner) !== preview)
       throw Error("프레임 생성 설정이 바뀌었습니다. 다시 확인하세요.");
     return preview;
   }

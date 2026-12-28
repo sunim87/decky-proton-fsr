@@ -13,14 +13,13 @@ import { usePanelNavigation, useRequestFocus } from "./usePanelNavigation";
 import { LaunchPreview } from "./LaunchPreview";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options, type GamePicker } from "./panels";
-import {frameStatus,checkComboPreview,comboPlan,commitCombo,discardCombo,reconcile} from "./layers";
+import {frameStatus,checkComboPreview,comboPlan,commitCombo,confirmCombo,discardCombo,reconcile} from "./layers";
 import { ManualLaunchError, optionWarnings, forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   account,
   appPage,
   backup,
   canSet,
-  confirmPending,
   copy,
   diskWarning,
   hasPrefs,
@@ -56,32 +55,91 @@ function blocked(s: Settings, d: Status) {
   if (issue?.block) return issue.message;
   return "";
 }
-// Steam may unmount the quick access panel while its confirmation stays open.
+// Reject stale dialogs before OK. After OK the target is fixed, and a new
+// quick access panel must not invalidate a save by refreshing its own library.
 let selectionRevision = 0;
-// Decky can recreate the panel while the modal's Steam write is still pending.
+let selectionKey = "";
+let watchSave: ((key: string) => void) | undefined;
+let dllChange: Promise<Status> | undefined;
 const writes = new Map<string, Promise<void>>();
-let recentWrite: { key: string; value: string; until: number } | undefined;
+const writeFailures = new Map<string, { undo: boolean; message: string; submitted: boolean }>();
+const recentWrites = new Map<string, {value: string; until: number}>();
+// A cached option cannot prove that a previously seen external wrapper
+// was removed. Keep this knowledge across panel mounts, keyed by account.
+const knownWrappers = new Set<string>();
 const writeKey = (owner: number, game: Game) => owner + ":" + !!game.shortcut + ":" + game.id;
+const savingLabel = "Steam 시작 옵션 저장 확인 중 · 보통 3~5초";
+
+function checkProfile(s: Settings, expected: Status | undefined, fresh: Status) {
+  if (fresh.lsfgProfile !== expected?.lsfgProfile || !!fresh.lsfgAbsent !== !!expected?.lsfgAbsent)
+    throw Error("LSFG-VK 자동 적용 설정이 바뀌었습니다. 시작 옵션을 다시 확인하세요.");
+  const warning = profileWarning(s, fresh);
+  if (warning) throw Error(warning);
+}
+
+// This job belongs to the plugin, not to the component that opened the modal.
+// Use the confirmed game, account and preview throughout, even if a different
+// game is selected on reopen. commitCombo rechecks Steam and the undo record.
+function saveConfirmed(
+  game: Game, owner: number, current: string, next: string, undo: boolean,
+  record: ReturnType<typeof backup>, plan: Plan | undefined, s: Settings,
+  status: Status | undefined, preview: string,
+) {
+  const key = writeKey(owner, game);
+  if (writes.has(key) || dllChange) throw Error("이미 변경 중입니다.");
+  writeFailures.delete(key);
+  const dispatch = {
+    submitted: false,
+    checkStatus: undo ? undefined : (fresh: Status) => {
+      checkProfile(s, status, fresh);
+      const missing = blocked(s, fresh);
+      if (missing) throw Error(missing);
+      const issue = lsfgIssue(s.renderer, fresh);
+      if (issue && issue.message !== (status && lsfgIssue(s.renderer, status)?.message)) throw Error(issue.message);
+      if (!status || parts(s, fresh).standalone !== preview)
+        throw Error("설치 경로가 바뀌었습니다. 다시 확인하세요.");
+    },
+  };
+  const saving = Promise.resolve().then(async () => {
+    if (owner !== account()) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
+    await commitCombo(game, current, next, undo, owner, record, plan, dispatch);
+    const now = Date.now();
+    for (const [id, entry] of recentWrites) if (entry.until <= now) recentWrites.delete(id);
+    recentWrites.set(key, {value: next, until: now + 10000});
+  }).catch(err => {
+    if (owner === account()) writeFailures.set(key, { undo, message: problem(err), submitted: dispatch.submitted });
+    throw err;
+  }).finally(() => writes.delete(key));
+  writes.set(key, saving);
+  watchSave?.(key);
+  return saving;
+}
+
 async function panelOptions(g: Game, owner: number, manual = false) {
   const key = writeKey(owner, g);
-  const pending = writes.get(key);
-  if (pending) await pending.catch(() => {});
-  if (owner !== account()) return null;
-  let result = await read(g);
+  async function readSettled() {
+    // A surviving confirmation can start a write during a Steam subscription.
+    for (;;) {
+      const pending = writes.get(key);
+      if (pending) await pending.catch(() => {});
+      if (owner !== account()) return null;
+      const result = await read(g);
+      if (!writes.has(key)) return result;
+    }
+  }
+  let result = await readSettled();
   // A new Steam subscription may initially replay the pre-save value.
   for (const delay of [120, 300, 600]) {
-    if (recentWrite?.key !== key || recentWrite.until < Date.now() ||
+    const recentWrite = recentWrites.get(key);
+    if (!recentWrite || recentWrite.until < Date.now() ||
         (result && !result.disk && result.value === recentWrite.value)) break;
     await new Promise(resolve => setTimeout(resolve, delay));
     if (owner !== account()) return null;
-    result = await read(g);
+    result = await readSettled();
   }
   if(owner===account() && result && !result.disk){
     try {
-      const prior = backup(g);
-      if (manual && prior?.pending && prior.after === result.value && !result.launcher) {
-        if (!await confirmPending(g, result.value, owner)) return owner === account() ? read(g) : null;
-      }
+      if (manual && !result.launcher && !await confirmCombo(g, result.value, owner)) return null;
       if (owner !== account()) return null;
       reconcile(g,result.value);
     } catch { return null; }
@@ -129,7 +187,6 @@ function Panel() {
   const [checked, setChecked] = useState("");
   const [copying, setCopying] = useState(false);
   const [copied, check] = useState(false);
-  const [saveFailure, setSaveFailure] = useState<{key:string; undo:boolean; message:string}>();
   const [msg, display] = useState("");
   const [see, toggle] = useState(false);
   // Only a temporary detour to management keeps the picker alive.
@@ -153,23 +210,29 @@ function Panel() {
     if (liveAccount !== loadedAccount && !busy) void refresh(true);
   }, [liveAccount, loadedAccount, busy]);
   const scope = game ? writeKey(loadedAccount,game) : loadedAccount + ":draft";
-  // A cached option can predate a known external wrapper. Only a live read
-  // for this account and game can confirm that the wrapper was removed.
-  const knownWrappers = useRef(new Set<string>());
+  // Decky's confirmation modal can outlive its panel. A replacement panel
+  // already showing this game must also wait for a newly confirmed write.
+  useLayoutEffect(() => {
+    const watch = (key: string) => {
+      if (game && key === scope && !lock.current && loadedAccount === account()) void load(game);
+    };
+    watchSave = watch;
+    return () => { if (watchSave === watch) watchSave = undefined; };
+  }, [scope, game, loadedAccount]);
   useLayoutEffect(() => {
     if (!game || !current || current.disk || !deviceStatus || loadedAccount !== account()) return;
-    if (st?.externalFrame) knownWrappers.current.add(scope);
-    else knownWrappers.current.delete(scope);
+    if (st?.externalFrame) knownWrappers.add(scope);
+    else knownWrappers.delete(scope);
   }, [scope,game,current,deviceStatus,st?.externalFrame,loadedAccount]);
   const uncertainFrame = !!game && (current === null || !!current?.disk) &&
-    !st?.externalFrame && knownWrappers.current.has(scope);
+    !st?.externalFrame && knownWrappers.has(scope);
   const origin = usePanelNavigation(content, tab, scope, !!picker && !historyPath);
   const comboView = useMemo(() => ({advanced:false,open:false,command:"",offset:0}), [scope]);
   // Keep view state within the current game and account. Switching tabs
   // still unmounts panels and stops their polling.
   const eclipseView = useMemo<{current:EclipseView|null}>(() => ({current:null}), [scope]);
   const overlayView = useMemo<OverlayView>(() => ({}), [scope]);
-  const failure = game && loadedAccount === account() && saveFailure?.key === writeKey(loadedAccount, game) ? saveFailure : undefined;
+  const failure = game && loadedAccount === account() ? writeFailures.get(scope) : undefined;
   const prev = game && loadedAccount === account() ? backup(game) : null;
   function cancelCopy() {
     copyRequest.current++;
@@ -187,17 +250,21 @@ function Panel() {
     } catch {}
   }
   async function load(g?: Game, change = false, draft?: Settings, manual = false) {
-    selectionRevision++;
     const k = ++gen.current;
     const request = ++statusRequest.current;
     const owner = account();
+    const key = g ? writeKey(owner, g) : owner + ":draft";
+    if (selectionKey !== key) {
+      selectionKey = key;
+      selectionRevision++;
+    }
+    const priorFailure = writeFailures.get(key);
     cancelCopy();
     setChecked("");
     const sameSelection = owner === loadedAccount && game?.id === g?.id && !!game?.shortcut === !!g?.shortcut;
     if (!sameSelection) {
       setUnsaved(undefined);
       toggle(false);
-      setSaveFailure(undefined);
     }
     pick(g);
     if (change || !sameSelection) {
@@ -217,6 +284,7 @@ function Panel() {
     error("");
     const fetchOptions = g ? panelOptions(g, owner, manual) : Promise.resolve(null);
     try {
+      if (dllChange) await dllChange.catch(() => {});
       const data = await statusFor(g?.id || 0);
       if (k === gen.current && request === statusRequest.current) show(data);
     } catch {
@@ -228,17 +296,16 @@ function Panel() {
     const got = await fetchOptions;
     if (k === gen.current) {
       if (manual && g && owner === account() && got && !got.disk && !got.launcher) {
-        const key = writeKey(owner, g);
-        setSaveFailure(old => old?.key === key ? undefined : old);
+        if (priorFailure === writeFailures.get(key)) writeFailures.delete(key);
       }
       received(owner === account() ? got : null);
     }
   }
   async function refresh(first = false) {
-    selectionRevision++;
     const k = ++gen.current;
     const owner = account();
     if (owner !== loadedAccount) {
+      selectionRevision++;
       cancelCopy();
       setGames([]);
       pick(undefined);
@@ -247,7 +314,6 @@ function Panel() {
       set(prefs());
       toggle(false);
       setUnsaved(undefined);
-      setSaveFailure(undefined);
       setChecked("");
       setHistoryPath("");
       // The next account starts with its own unfiltered game list and must
@@ -309,6 +375,7 @@ function Panel() {
     if ((checkingFrame || st?.externalFrame || st?.lsfgProfile) &&
         (v.renderer !== undefined || v.mlfg !== undefined)) return;
     const next = settings({ ...stored, ...v });
+    selectionRevision++;
     set(next);
     cancelCopy();
     storeSettings(next, game);
@@ -399,10 +466,18 @@ function Panel() {
   }
   function manage(erase = false) {
     if (lock.current || checkingStatus.current) return;
+    if (dllChange || writes.size) return tell("이미 변경 중입니다.");
     const operation = () =>
       void work(erase ? "DLL 삭제 중" : "AMD 드라이버 다운로드 및 DLL 검증 중", async () => {
+        if (dllChange || writes.size) throw Error("이미 변경 중입니다.");
         const request = ++statusRequest.current;
-        const data = await (erase ? remove : install)(id);
+        dllChange = (erase ? remove : install)(id);
+        let data: Status;
+        try {
+          data = await dllChange;
+        } finally {
+          dllChange = undefined;
+        }
         // After a network failure, restore the install button if the path is still empty.
         const latest = !erase && data.state === "error" ? await statusFor(id).catch(() => data) : data;
         if (request === statusRequest.current) show(latest);
@@ -473,20 +548,17 @@ function Panel() {
   const afterOnly = pending.filter(w => !warnings.includes(w));
   const canUndo = applied && !current?.disk;
   const unchanged = !!current && merged === current.value;
-  async function verifyProfile(confirmation?: number) {
+  async function verifyProfile() {
     const serial = gen.current;
     const request = ++statusRequest.current;
     const fresh = await statusFor(id);
-    if ((confirmation === undefined ? serial !== gen.current : confirmation !== selectionRevision) ||
-        request !== statusRequest.current)
+    if (serial !== gen.current || request !== statusRequest.current)
       throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
     if (fresh.lsfgProfile !== st?.lsfgProfile || !!fresh.lsfgAbsent !== !!st?.lsfgAbsent) {
       show(fresh);
       check(false);
-      throw Error("LSFG-VK 자동 적용 설정이 바뀌었습니다. 시작 옵션을 다시 확인하세요.");
     }
-    const warning = profileWarning(s, fresh);
-    if (warning) throw Error(warning);
+    checkProfile(s, st, fresh);
     return fresh;
   }
   function change(undo = false) {
@@ -494,6 +566,7 @@ function Panel() {
     if (!game || !writable || !current || current.disk || next == null || (!undo && requirement)) return;
     const opened = gen.current;
     const selection = selectionRevision;
+    const preferences = JSON.stringify(prefs(game));
     ask(
       (undo ? "시작 옵션 복원" : "시작 옵션 적용") + " · " + game.name,
       <>
@@ -515,39 +588,20 @@ function Panel() {
       </>,
       undo ? "복원" : "적용",
       () =>
-        void work("Steam 시작 옵션 저장 확인 중 · 보통 3~5초", async () => {
-          if (selection !== selectionRevision || account() !== loadedAccount)
+        void work(savingLabel, async () => {
+          if (selection !== selectionRevision || account() !== loadedAccount ||
+              (!undo && JSON.stringify(prefs(game)) !== preferences))
             throw Error("선택한 게임이나 Steam 계정이 바뀌었습니다. 다시 확인하세요.");
-          const key = writeKey(loadedAccount, game);
-          if (writes.has(key)) throw Error("이미 변경 중입니다.");
-          setSaveFailure(undefined);
-          let submitted = false;
-          const saving = (async () => {
-            if (!undo) {
-              const fresh = await verifyProfile(selection);
-              const missing = blocked(s, fresh);
-              if (missing) throw Error(missing);
-              const newIssue = lsfgIssue(s.renderer, fresh);
-              if (newIssue && newIssue.message !== lsfg?.message) throw Error(newIssue.message);
-              if (!st || parts(s, fresh).standalone !== preview)
-                throw Error("설치 경로가 바뀌었습니다. 다시 확인하세요.");
-            }
-            submitted = true;
-            await commitCombo(game, current.value, next, undo, loadedAccount, prev,plan);
-            recentWrite = { key, value: next, until: Date.now() + 10000 };
-          })();
-          writes.set(key, saving);
+          const saving = saveConfirmed(game, loadedAccount, current.value, next, undo, prev, plan, s, st, preview);
           try {
             await saving;
-            tell(game.name + (undo ? " 시작 옵션을 복원했습니다." : " 시작 옵션을 적용했습니다."));
+            if (loadedAccount === account())
+              tell(game.name + (undo ? " 시작 옵션을 복원했습니다." : " 시작 옵션을 적용했습니다."));
           } catch (err) {
-            if (submitted && loadedAccount === account()) {
-              setSaveFailure({key, undo, message: problem(err)});
-              if (!undo) toggle(true);
-            }
+            if (loadedAccount !== account()) return;
+            if (!undo && opened === gen.current && loadedAccount === account()) toggle(true);
             throw err;
           } finally {
-            writes.delete(key);
             if (opened === gen.current) {
               if (loadedAccount !== account()) await refresh(true);
               else await load(game);
@@ -764,6 +818,7 @@ function Panel() {
             </div>}
             <Options key={scope} view={comboView} checkingFrame={checkingFrame} uncertainFrame={uncertainFrame} s={s} status={st} checking={checking} update={update} setup={() => manage()} manage={() => setTab(3)} />
             <div className="card launchCard">
+              {reading && writes.has(scope) && <div role="status" className="hint">{savingLabel}…</div>}
               <LaunchPreview key={scope} view={comboView} reading={reading} raw={empty ? "" : raw} merged={includeExisting} settings={s} externalFrame={st.externalFrame}
                 compare={!empty && !st.externalFrame && plan && preview !== merged
                   ? include => { toggle(include); cancelCopy(); } : undefined} />
@@ -775,8 +830,8 @@ function Panel() {
               {current?.disk && <div className="warn">{reason}</div>}
               {failure && <div role="alert" className="warn">
                 <strong>{failure.undo ? "복원 확인 필요" : "적용 확인 필요"}</strong> · {failure.message}
-                <div>Steam 게임 속성 → 일반 → 시작 옵션을 다시 열어 확인하세요.</div>
-                {!failure.undo && canCopy && <div>{includeExisting
+                {failure.submitted && <div>Steam 게임 속성 → 일반 → 시작 옵션을 다시 열어 확인하세요.</div>}
+                {failure.submitted && !failure.undo && canCopy && <div>{includeExisting
                   ? "비어 있다면 전체 명령어를 확인하고 ‘병합 복사’ 후 직접 붙여 넣으세요."
                   : "기존 옵션을 따로 보관하고 ‘조합 복사’로 복사한 명령과 비교하세요. 기존 값을 덮어쓰지 마세요."}</div>}
               </div>}

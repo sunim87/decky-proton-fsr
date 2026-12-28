@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { launchLabels, profileWarning, optionWarnings, combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
+import { frameEdit, launchLabels, profileWarning, optionWarnings, combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
 
 const deck: Status = {
   ok: true,
@@ -130,6 +130,30 @@ test("stale managed aliases are replaced once and reported separately from game 
 test("argument-only launch options stay after the inserted Steam placeholder", () => {
   const args = "-dx12 -windowed --name \"공 백\" --empty '' --path save\\ slot";
   assert.equal(plan(args).text, lite + " %command% " + args);
+});
+
+test("ComboFix3 no placeholder must not silently turn a launcher into a game argument", () => {
+  for (const original of ["gamescope -f", "gamemoderun", "/usr/bin/mangohud --dlsym",
+      "bash -c run", "'/path with spaces/wrapper' --verbose", "custom-wrapper"]) {
+    assert.throws(() => plan(original), /%command%/, original);
+  }
+  for (const base of ["gamescope -f -- %command% -dx12","gamemoderun %command%","/usr/bin/mangohud --dlsym %command%"])
+    assert.equal(plan(base).text,lite+" "+base);
+  for (const args of ["+fps_max 60",'"My save.sav" -windowed',"42 -fullscreen",'"-dx12"'])
+    assert.equal(plan(args).text,lite+" %command% "+args);
+});
+
+test("external renderer changes keep quoted switches and +commands on the game side", () => {
+  for (const wrapper of ["~/.lsfg", deck.makopath]) {
+    for (const args of ['+fps_max 60', '"-windowed" -lang ko', "'+exec' autoexec.cfg", '"My save.sav" -windowed', "42 -fullscreen"]) {
+      const before = plan(args).text;
+      const change = frameEdit(before, before.replace("%command%", wrapper + " %command%"));
+      assert.equal(change?.(args), wrapper + " %command% " + args);
+    }
+    const add = frameEdit("F=1 %command%", "F=1 " + wrapper + " %command%");
+    for (const ambiguous of ["env A=1", "FOO=1", "gamescope -f", "mako-run", "~/.lsfg", "--file *.sav", "'-broken"])
+      assert.equal(add?.(ambiguous), undefined, ambiguous);
+  }
 });
 
 test("quoting, escaped spaces, existing wrappers and game arguments survive a merge", () => {

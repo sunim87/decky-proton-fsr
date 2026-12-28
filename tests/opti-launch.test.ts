@@ -117,6 +117,22 @@ test("MAKO-only Opti install does not require an LSFG config, unreadable profile
 import { mergeRecipeArgs } from "../src/opti/launchOptions";
 import { wrapZenless } from "../src/zenless";
 
+test("Opti and Eclipse place standalone Steam arguments after the game", () => {
+  for (const original of ['+fps_max 60', '"-windowed"', "'+exec' autoexec.cfg", '"My save.sav" -windowed', "42 -fullscreen", "demo.dem"]) {
+    const combined = mergeLaunchOptions(original, wanted);
+    assert.equal(combined, wanted + " " + original);
+    assert.equal(mergeLaunchOptions(combined, wanted), combined);
+    const eclipse = mergeLaunchOptions(original, "%command%");
+    assert.equal(mergeRecipeArgs(eclipse, "-dx12"), "%command% " + original + " -dx12");
+  }
+});
+test("Opti refuses ambiguous missing placeholders and retains explicit wrapper scope", () => {
+  for (const original of ["env A=1", "FOO=1", "gamescope -f", "mako-run", "~/.lsfg", "custom-wrapper", "--file *.sav", "ENV=1 %COMMAND%"])
+    assert.throws(() => mergeLaunchOptions(original, wanted), Error, original);
+  const explicit = "FOO=1 gamescope -f -- ~/.lsfg %command% -windowed";
+  assert.ok(mergeLaunchOptions(explicit, wanted).endsWith(explicit));
+});
+
 test("Audit4 rejects env reset after the env delimiter", () => {
   for (const prefix of ["env -- -", "/usr/bin/env '--' '-'"]) {
     assert.throws(() => mergeLaunchOptions(prefix + " %command%", wanted));

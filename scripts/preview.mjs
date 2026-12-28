@@ -59,7 +59,10 @@ try {
     );
   });
   page.setDefaultTimeout(4500);
-  if (process.argv.includes("--guards")) {
+  if (process.argv.includes("--combo-close")) {
+    const { verifyComboClose } = await import("./combo-close.mjs");
+    await verifyComboClose(page, errors);
+  } else if (process.argv.includes("--guards")) {
     const { verifyGuards } = await import("./guards.mjs");
     await verifyGuards(page, errors);
   } else if (process.argv.includes("--eclipse-audit")) {

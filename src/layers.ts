@@ -4,16 +4,18 @@ import {
   account,
   checkedBackup,
   commit,
+  confirmPending,
+  verifyLaunchWrite,
   replaceComboBackup,
   matchesApplied,
   forget,
   type Game,
+  type LaunchDispatch,
 } from "./steam";
 import { checkLegacyFrames, combine, protectFrame, frameEdit, type Settings, type Status } from "./commands";
-import { mergeRecipeArgs,mergeLaunchOptions, writeLaunchOptions } from "./opti/launchOptions";
+import { currentLaunchOptions,mergeRecipeArgs,mergeLaunchOptions, writeLaunchOptions } from "./opti/launchOptions";
 import { framePlan } from "./opti/framePlan";
 
-import { zenlessMode, unwrapZenless } from "./zenless";
 export type Recipe = { env?: Record<string, string>; args?: string };
 type Opti = { wanted: string; frame?: { choice: Settings; status: Status } };
 type Layers = { base: string; combo?: string; skipFrame?: boolean; opti?: Opti; eclipse?: Recipe };
@@ -78,8 +80,10 @@ type Intent = {
   next: Layers;
   combo: boolean;
   task?: string;
+  // An absent flag on an older mod transaction also requires live verification.
+  verified?: boolean;
 };
-function stage(s: Snapshot, next: Layers, combo = false, task?: string) {
+function stage(s: Snapshot, next: Layers, combo = false, task?: string, live?: string) {
   if (
     storage(s.g) !== s.key ||
     localStorage.getItem(s.key) !== s.raw ||
@@ -88,10 +92,14 @@ function stage(s: Snapshot, next: Layers, combo = false, task?: string) {
   )
     throw Error(mismatch);
   const record: Intent = { raw: s.raw, undo: s.undo, next, combo, task };
+  if (!combo) record.verified = live === undefined || live === renderLayers(next);
   const value = JSON.stringify(record),
     key = s.key + ":saving",
     previous = s.pending;
-  if (s.retryOnly && value !== previous) throw Error(mismatch);
+  if (s.retryOnly && value !== previous) {
+    // Older versions did not record the verification flag.
+    if (!previous || JSON.stringify({...JSON.parse(previous),verified:false}) !== value) throw Error(mismatch);
+  }
   // A rejected retry says nothing about a previous write whose reply was lost.
   const rollback = () => {
     if (localStorage.getItem(key) !== value) return;
@@ -118,9 +126,7 @@ function completeIntent(key: string, task?: string) {
 }
 // An external tool can toggle its wrapper after our first write. Only
 // migrate confirmed records when replaying every layer yields the live text.
-function syncExternalFrame(g: Game, current: string, key: string) {
-  const raw = localStorage.getItem(key);
-  const undo = checkedBackup(g);
+function projectExternalFrame(raw: string | null, undo: ReturnType<typeof checkedBackup>, current: string) {
   if (undo?.pending || (!raw && !undo)) return false;
   let next: Layers;
   let before: string;
@@ -138,6 +144,14 @@ function syncExternalFrame(g: Game, current: string, key: string) {
     before = renderLayers(next,false);
     if (renderLayers(next) !== current || (undo && change(undo.before) !== before)) return false;
   } catch { return false; }
+  return {next,before};
+}
+function syncExternalFrame(g: Game, current: string, key: string) {
+  const raw = localStorage.getItem(key);
+  const undo = checkedBackup(g);
+  const projected = projectExternalFrame(raw,undo,current);
+  if (!projected) return false;
+  const {next,before} = projected;
   if (raw && undo) {
     // Reuse the recovery journal for the two records. A reload after either
     // write can complete the migration without invoking the Steam setter.
@@ -155,12 +169,16 @@ function syncExternalFrame(g: Game, current: string, key: string) {
 export function reconcile(g: Game, current: string, inside = false) {
   if (!inside && locks.has(g.id)) return false;
   if (!account()) return false;
+  return reconcileSaved(g, current, false);
+}
+function reconcileSaved(g: Game, current: string, verified: boolean) {
   const key = storage(g),
     pending = localStorage.getItem(key + ":saving");
   if (pending === null) return syncExternalFrame(g,current,key);
   if (!pending) throw Error(mismatch);
   const intent: Intent = JSON.parse(pending);
   const { raw, undo, next, combo, task } = intent;
+  if (!combo && !verified && !intent.verified) return false;
   if (renderLayers(next) !== current) return false;
   const saved = localStorage.getItem(key);
   const target = next.opti || next.eclipse ? JSON.stringify(next) : null;
@@ -171,15 +189,71 @@ export function reconcile(g: Game, current: string, inside = false) {
   const updated = prior?.after === current && prior.before === before;
   if (!same && !updated && !(prior === null && before === current)) return false;
   if (combo && before !== current && !updated) return false;
+  // A single optimistic Steam echo must not finalize a pending application
+  // or discard the original backup during a restore. A completed commit
+  // has already confirmed or removed its backup before persisting layers.
+  if (combo && !verified && prior && (prior.pending || (same && before === current))) return false;
   if (prior && (same || prior.pending))
     replaceComboBackup(g, prior, before, current, next.combo !== undefined);
   saveChecked(key, target);
   completeIntent(key, task);
   return true;
 }
-function snapshot(g: Game, current: string, inside = false, reapplyCombo = false) {
+
+// Explicit rereads can settle a delayed write without dispatching it again.
+// Revalidate the entire journal across asynchronous live Steam samples.
+export async function confirmCombo(g: Game, current: string, owner: number) {
+  return confirmJournal(g,current,owner,false);
+}
+async function confirmJournal(g: Game, current: string, owner: number, inside: boolean) {
+  if (!owner || owner !== account()) return false;
+  const key = storage(g), prior = checkedBackup(g);
+  const raw = localStorage.getItem(key);
+  const pending = localStorage.getItem(key + ":saving");
+  const valid = () => owner === account() && localStorage.getItem(key) === raw &&
+    localStorage.getItem(key + ":saving") === pending &&
+    JSON.stringify(checkedBackup(g)) === JSON.stringify(prior);
+  if (pending === null) {
+    if (!prior?.pending || prior.after !== current) return true;
+    return exclusive(g.id, () => confirmPending(g, current, owner, valid));
+  }
+  const intent: Intent = JSON.parse(pending);
+  if (renderLayers(intent.next) !== current || intent.verified) return true;
+  const verify = async () => {
+    const before = prior
+      ? (prior.after === current ? prior.previousAfter ?? prior.before : prior.after)
+      : raw ? renderLayers(JSON.parse(raw)) : intent.next.base;
+    const check = await verifyLaunchWrite(g, before, current, valid);
+    return check.confirmed && valid() && reconcileSaved(g, current, true);
+  };
+  return inside ? verify() : exclusive(g.id,verify);
+}
+
+// Mod screens can recover their own delayed result. Never use this path
+// to acknowledge another tab's save or a different Eclipse task.
+export async function recoverMod(g: Game, current: string, owner: number, task?: string) {
+  if (!owner || owner !== account()) throw Error(mismatch);
+  const pending = localStorage.getItem(storage(g) + ":saving");
+  if (pending === null) return;
+  const intent: Intent = JSON.parse(pending);
+  if (intent.combo || intent.task !== task || renderLayers(intent.next) !== current) return;
+  if (intent.verified) {
+    if (!reconcile(g,current,task !== undefined)) throw Error(mismatch);
+  } else if (!await confirmJournal(g,current,owner,task !== undefined)) throw Error(mismatch);
+}
+export async function readLayerOptions(appid: string | null) {
+  const owner = account();
+  const value = await currentLaunchOptions(appid);
+  if (!owner || owner !== account()) return null;
+  if (appid && value !== null) await recoverMod(gameFor(appid),value,owner);
+  return owner === account() ? value : null;
+}
+function snapshot(g: Game, current: string, inside = false,
+  action: "mod" | "preview" | "apply" | "restore" = "mod") {
+  const preview = action === "preview", reapplyCombo = action === "apply";
+  const editingCombo = reapplyCombo || action === "restore";
   if (!inside && locks.has(g.id)) throw Error("이 게임의 시작 옵션을 다른 탭에서 변경 중입니다.");
-  reconcile(g, current, inside);
+  if (!preview) reconcile(g, current, inside);
   if (!account()) throw Error("Steam 계정을 확인한 뒤 다시 시도하세요.");
   const key = storage(g),
     raw = localStorage.getItem(key),
@@ -192,6 +266,23 @@ function snapshot(g: Game, current: string, inside = false, reapplyCombo = false
       : { base: current };
   const pending = localStorage.getItem(key + ":saving");
   let retryOnly = false;
+  // A standalone combo save can have only an undo record. Its late Steam
+  // reply must not be mistaken for a baseline that another tab can adopt.
+  if (!editingCombo && undo?.pending) throw Error(mismatch);
+  // A render must never write to the recovery journal or update a backup.
+  if (preview && pending === null) {
+    const projected = projectExternalFrame(raw,undo,current);
+    if (projected) return { key, raw, undo, state: projected.next, g, pending, retryOnly };
+  }
+  if (pending) {
+    const intent: Intent = JSON.parse(pending);
+    if (!!intent.combo !== editingCombo || renderLayers(intent.next) === current) throw Error(mismatch);
+    if (!intent.combo) {
+      if (intent.raw !== raw ||
+          JSON.stringify(intent.undo) !== JSON.stringify(undo)) throw Error(mismatch);
+      retryOnly = true;
+    }
+  }
   const recorded = renderLayers(state);
   if (undo && !matchesApplied(undo, current) && undo.before !== current) throw Error(mismatch);
   if (recorded !== current) {
@@ -231,6 +322,15 @@ function persist(s: Snapshot, next: Layers, combo = false, task?: string) {
       localStorage.getItem(s.key + ":saving") !== s.pending) throw Error(mismatch);
   const before = renderLayers(next, false),
     after = renderLayers(next);
+  // Persist the proof before updating either local record. A quota failure
+  // after this point can safely resume without dispatching another write.
+  if (!combo && s.pending) {
+    const intent: Intent = JSON.parse(s.pending);
+    if (!intent.verified) {
+      s.pending = JSON.stringify({...intent,verified:true});
+      saveChecked(s.key + ":saving",s.pending);
+    }
+  }
   if (!combo) replaceComboBackup(s.g, s.undo, before, after, next.combo !== undefined);
   saveChecked(s.key, next.opti || next.eclipse ? JSON.stringify(next) : null);
   completeIntent(s.key, task);
@@ -284,9 +384,12 @@ export function frameStatus(g: Game, current: string, status: Status): Status {
 
 export function comboPlan(g: Game, current: string, base: string, choice: Settings, status: Status) {
   const key = storage(g);
-  if (localStorage.getItem(key) === null)
-    return { ...combine(base, choice, protectFrame(base, status)), previewRaw: null, previewPending: localStorage.getItem(key + ":saving") };
-  const s = snapshot(g, current, false, true);
+  if (localStorage.getItem(key) === null) {
+    const pending = localStorage.getItem(key + ":saving");
+    if (pending !== null && !JSON.parse(pending).combo) throw Error(mismatch);
+    return { ...combine(base, choice, protectFrame(base, status)), previewRaw: null, previewPending: pending };
+  }
+  const s = snapshot(g, current, false, "apply");
   const protectedStatus = protectFrame(s.state.base, status);
   const plan = combine(s.state.base, choice, protectedStatus);
   const next = { ...s.state, combo: plan.text, skipFrame: false };
@@ -309,6 +412,7 @@ export function commitCombo(
   owner: number,
   record: ReturnType<typeof checkedBackup>,
   plan?: ComboPreview,
+  dispatch?: LaunchDispatch,
 ) {
   return exclusive(g.id, async () => {
     // The last remaining combo has no layer file. Its restore still needs
@@ -319,16 +423,26 @@ export function commitCombo(
     if (!undo) checkComboPreview(g,plan);
     if (pending === "" || (!undo && plan?.text !== value))
       throw Error(mismatch);
+    // A new standalone combo may supersede an unanswered restore, but
+    // must never consume another mod's recovery record or a changed backup.
+    if (raw === null && pending !== null) {
+      const old: Intent = JSON.parse(pending);
+      if (!record || !old.combo || old.raw !== null || old.task || old.next.opti || old.next.eclipse ||
+          old.next.base !== record.before || renderLayers(old.next) === current ||
+          (JSON.stringify(old.undo) !== JSON.stringify(record) &&
+            !(record.pending && record.after === renderLayers(old.next)))) throw Error(mismatch);
+    }
     const s: Snapshot | null = raw !== null
-      ? snapshot(g, current, true, !undo)
-      : undo && record
+      ? snapshot(g, current, true, undo ? "restore" : "apply")
+      : (undo || pending !== null) && record
         ? { key, pending, retryOnly: false, raw: null, undo: record, state: {base:record.before, combo:current}, g }
         : null;
     // Steam drops the combo backup when a normal apply returns to the
     // original command. Stage the same removal for the mod layers so a
     // subsequent external wrapper edit can still be reconciled.
     const clearCombo = s && (undo || value === renderLayers(s.state, false));
-    const next = s ? (clearCombo ? { ...s.state, combo: undefined, skipFrame: false } : plan?.layers) : null;
+    const next = s ? (clearCombo ? { ...s.state, combo: undefined, skipFrame: false }
+      : raw === null ? {base:s.state.base, combo:value} : plan?.layers) : null;
     if (
       s &&
       (!next || renderLayers(next) !== value || renderLayers(next, false) !== renderLayers(s.state, false))
@@ -340,7 +454,7 @@ export function commitCombo(
       if (storage(g) !== key || localStorage.getItem(key) !== raw ||
           localStorage.getItem(key + ":saving") !== pending) throw Error(mismatch);
       return s && next ? stage(s, next, true) : () => {};
-    });
+    }, dispatch);
     if (s && next) persist(s, next, true);
   });
 }
@@ -362,7 +476,7 @@ export function eclipseChange(
   if (!restore && current !== allowed[0] && !s.state.eclipse) throw Error(mismatch);
   const next = { ...s.state, eclipse: restore ? undefined : recipe };
   const value = renderLayers(next);
-  return { value, stage: () => stage(s, next, false, task), finish: () => persist(s, next, false, task) };
+  return { value, stage: () => stage(s, next, false, task, current), finish: () => persist(s, next, false, task) };
 }
 export function acknowledgeEclipse(appid: string, task: string) {
   const key = storage(gameFor(appid)) + ":done";
@@ -429,6 +543,26 @@ export function withoutOpti(appid: string | null, current: string | null) {
   const s = snapshot(g, current);
   return s.state.opti ? renderLayers({ ...s.state, opti: undefined }) : undefined;
 }
+// Work out whether the user's frame selection changes the live command.
+// Then replace only Opti's layer and render Eclipse on top of the new one.
+function optiLayers(state: Layers, current: string, opti?: Opti): Layers {
+  if (!opti) return { ...state, opti: undefined, skipFrame: false };
+  if (opti.frame) {
+    const {choice} = opti.frame;
+    const status = protectFrame(state.base, opti.frame.status);
+    const frame = framePlan(current, opti.wanted, choice, status);
+    if (frame.text !== mergeLaunchOptions(current, opti.wanted))
+      return { ...state, opti: { wanted: opti.wanted, frame: {choice,status} }, skipFrame: false };
+  }
+  // A plain DLL/launcher change neither removes Opti's frame choice nor
+  // adopts a matching wrapper owned by Combo or an external plugin.
+  return { ...state, opti: { ...state.opti, wanted: opti.wanted }, skipFrame: !!state.skipFrame };
+}
+export function previewOpti(appid: string, current: string, opti: Opti, owner = account()) {
+  checkOptiAccount(appid,owner);
+  const s = snapshot(gameFor(appid), current, false, "preview");
+  return renderLayers(optiLayers(s.state, current, opti));
+}
 export async function saveOpti(
   appid: string,
   current: string | null,
@@ -436,6 +570,7 @@ export async function saveOpti(
   active: () => boolean,
   opti?: Opti,
   owner=account(),
+  matchPreview=false,
 ) {
   const g = gameFor(appid);
   return exclusive(g.id, async () => {
@@ -443,31 +578,20 @@ export async function saveOpti(
     if (current === null) throw Error(mismatch);
     const s = snapshot(g, current, true);
     if (!opti && !s.state.opti) {
+      if (s.retryOnly) throw Error(mismatch);
       if (s.state.eclipse || s.undo)
         throw Error("다른 탭의 시작 옵션을 보호하기 위해 전체 복원을 중단했습니다.");
       checkLegacyFrames(current,requested);
       return writeLaunchOptions(appid, current, requested, ()=>active()&&owner===account());
     }
-    if (opti?.frame) {
-      const status = protectFrame(s.state.base, opti.frame.status);
-      if (status.externalFrame && requested !== mergeLaunchOptions(current, opti.wanted))
-        throw Error("기존 프레임 생성 명령어를 유지하려면 시작 옵션을 다시 읽어 주세요.");
-      opti = {...opti, frame:{...opti.frame,status}};
-    }
-    const next = { ...s.state, opti, skipFrame: false };
-    if (opti?.frame && mergeLaunchOptions(current, opti.wanted) === requested)
-      next.opti = { wanted: opti.wanted };
-    // A launcher-only edit must keep the Opti frame wrapper and combo precedence.
-    const prior = s.state.opti;
-    if (opti && !opti.frame && prior && zenlessMode(prior.wanted) !== undefined && zenlessMode(opti.wanted) !== undefined &&
-        unwrapZenless(prior.wanted) === unwrapZenless(opti.wanted)) {
-      next.opti = { ...prior, wanted: opti.wanted };
-      next.skipFrame = !!s.state.skipFrame;
-    }
+    const next = optiLayers(s.state, current, opti);
     const value = renderLayers(next);
-    if (!opti && value !== requested) throw Error(mismatch);
+    if ((!opti || matchPreview) && value !== requested) throw Error(mismatch);
+    if (!matchPreview && opti?.frame && protectFrame(s.state.base,opti.frame.status).externalFrame &&
+        requested !== mergeLaunchOptions(current, opti.wanted))
+      throw Error("기존 프레임 생성 명령어를 유지하려면 시작 옵션을 다시 읽어 주세요.");
     const valid = () => active() && s.key === storage(g) && localStorage.getItem(s.key) === s.raw;
-    const result = await writeLaunchOptions(appid, current, value, valid, () => stage(s, next));
+    const result = await writeLaunchOptions(appid, current, value, valid, () => stage(s, next, false, undefined, current));
     if (result.state === "confirmed") persist(s, next);
     return result;
   });

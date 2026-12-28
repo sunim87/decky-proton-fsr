@@ -1,6 +1,6 @@
 import { readWithin } from "../readDeadline";
 import { checkLegacyFrames } from "../commands";
-import { acknowledgeEclipse, eclipseChange, exclusive, type Recipe } from "../layers";
+import { acknowledgeEclipse, eclipseChange, exclusive, recoverMod, type Recipe } from "../layers";
 import { account, response as waitForReply, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet } from "../steam";
 import { callable } from "@decky/api";
 
@@ -44,6 +44,10 @@ async function writeAndVerify(pending: Task) {
   try {
     let current = await currentLaunchOptions(appid);
     if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
+    if (pending.spec) {
+      await recoverMod(optionGame(appid), current, owner, phase + "/" + task_id);
+      if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
+    }
     const change = pending.spec
       ? eclipseChange(
           appid,

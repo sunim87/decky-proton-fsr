@@ -4,7 +4,10 @@ import { Router } from "@decky/ui";
 import { settings, type Status, type Settings } from "./commands";
 
 const requestStatus = callable<[number], Status>("get_status");
+// Track overlapping status requests only for the duration of a save.
+const checkingProfile = new Map<number, number>();
 export async function statusFor(id:number){
+  if (checkingProfile.has(id)) checkingProfile.set(id, checkingProfile.get(id)! + 1);
   const result=await response(requestStatus(id),12000);
   if(!result)throw Error("상태 조회가 지연되고 있습니다. 잠시 후 새로고침하세요.");
   return result;
@@ -242,10 +245,10 @@ export async function read(g: Game): Promise<Snapshot | null> {
   const snapshot = await readOptions(g, owner);
   return owner === account() ? snapshot : null;
 }
-async function readOptions(g: Game, owner: number, verifying = false): Promise<Snapshot | null> {
+async function readOptions(g: Game, owner: number, verifying?: { conflict: boolean }): Promise<Snapshot | null> {
   // Reconnect once before falling back to a read-only snapshot. After a
   // conflict, require both readers to agree, even if one disappears.
-  let conflict = false;
+  let conflict = verifying?.conflict ?? false;
   for (let attempt = 0; attempt < (verifying ? 1 : 2); attempt++) {
     if (attempt) await delay(150);
     if (owner !== account()) return null;
@@ -263,6 +266,7 @@ async function readOptions(g: Game, owner: number, verifying = false): Promise<S
     if (snap && typeof direct === "string") {
       if (snap.value === direct) return snap;
       conflict = true;
+      if (verifying) verifying.conflict = true;
     } else if (!conflict) {
       if (snap) return snap;
       if (typeof direct === "string") return { value: direct };
@@ -334,12 +338,13 @@ export async function verifyLaunchWrite(
   let seen = false;
   const failed = () => ({confirmed:false, current, reverted:seen && current === before && before !== wanted});
   let lastRead = -Infinity;
+  const readers = { conflict: false };
   for (const offset of [0, 1000, 3000, 4000, 5000]) {
     // A slow RPC can consume the next slot. Avoid two back-to-back
     // samples of the same cached event when the client reconnects.
     await verificationClock.wait(start, Math.max(offset, lastRead + 500 - start));
     if (!valid()) return {confirmed:false,current:null,reverted:false};
-    const snap = await readOptions(g, account(), true);
+    const snap = await readOptions(g, account(), readers);
     lastRead = performance.now();
     if (!valid()) return {confirmed:false,current:null,reverted:false};
     current = snap && !snap.disk && !snap.launcher ? snap.value : null;
@@ -504,20 +509,22 @@ export function linked(path: string): string[] {
 const active = new Set<string>();
 // A late write can match the preview after a panel has closed. Explicit
 // refresh can settle that pending backup without sending the command again.
-export async function confirmPending(g: Game, value: string, owner: number) {
+export async function confirmPending(g: Game, value: string, owner: number, unchanged = () => true) {
   if (!owner || owner !== account()) return false;
   const k = key(g) + ":undo", prior = checkedBackup(g);
   if (!prior?.pending || prior.after !== value || active.has(k)) return false;
-  const valid = () => owner === account() && !active.has(k) &&
+  const valid = () => owner === account() && !active.has(k) && unchanged() &&
     JSON.stringify(checkedBackup(g)) === JSON.stringify(prior);
   const check = await verifyLaunchWrite(g, prior.previousAfter ?? prior.before, value, valid);
   if (!check.confirmed || !valid()) return false;
-  replaceComboBackup(g, prior, prior.before, value, true);
+  replaceComboBackup(g, prior, prior.before, value);
   return true;
 }
+export type LaunchDispatch = { submitted: boolean; checkStatus?: (status: Status) => void };
 export async function commit(
   g: Game, expected: string, next: string, restore = false,
   expectedAccount = account(), expectedBackup = backup(g), beforeWrite?:()=> (()=>void),
+  dispatch?: LaunchDispatch,
 ): Promise<void> {
   if (!expectedAccount) throw Error("Steam 계정을 확인한 뒤 다시 시도하세요.");
   if (account() !== expectedAccount) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
@@ -527,7 +534,26 @@ export async function commit(
   active.add(k);
   try {
     // The VDF on disk can lag behind the value currently held by Steam.
-    await verifySource(g, expected, expectedAccount, restore);
+    if (dispatch?.checkStatus) {
+      // A remounted panel can observe a newer automatic profile or DLL
+      // path during either read. Retry the reads only, never the setter.
+      checkingProfile.set(g.id, 0);
+      try {
+        for (let attempt = 0; ; attempt++) {
+          if (attempt >= 3) throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
+          if (account() !== expectedAccount) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
+          const request = statusFor(g.id);
+          const revision = checkingProfile.get(g.id);
+          const fresh = await request;
+          if (revision !== checkingProfile.get(g.id)) continue;
+          dispatch.checkStatus(fresh);
+          await verifySource(g, expected, expectedAccount, restore);
+          if (revision === checkingProfile.get(g.id)) break;
+        }
+      } finally {
+        checkingProfile.delete(g.id);
+      }
+    } else await verifySource(g, expected, expectedAccount, restore);
     if (key(g) + ":undo" !== k) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
     const setter = writer(g);
     if (!setter) throw Error("Steam에서 쓰기를 지원하지 않습니다. 복사를 사용하세요.");
@@ -557,8 +583,10 @@ export async function commit(
         throw err;
       }
     }
+    if (dispatch) dispatch.submitted = true;
     const result = await writeReply(setter(g.id, next));
     if (result === false) {
+      if (dispatch) dispatch.submitted = false;
       rejected?.();
       if (!restore && localStorage.getItem(k) === submitted) {
         if (prior) localStorage.setItem(k, JSON.stringify(prior));

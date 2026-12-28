@@ -152,7 +152,7 @@ const api = {
     return true;
   },
   _version: 2,
-  toaster: { toast: () => {} },
+  toaster: { toast: (msg:any) => w.testToasts?.push(msg.body) },
   callable: (method: string) => async (appid = 0, action?:string) => {
     if (method === "game_builds" && w.failBuilds) throw Error("offline");
     if (method === "game_builds") return {builds:w.testBuilds || {},names:{3489700:"Stellar Blade™",2638890:"Onimusha: Way of the Sword"}};

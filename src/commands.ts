@@ -213,6 +213,20 @@ const lsKeys =
 const envWithOperand = /^(?:-v*[Ca]|--chdir|--argv0)$/;
 const envProgram = /(?:^|\/)env$/;
 const keyOf = (w: Word) => /^([A-Za-z_]\w*)=/.exec(w.value)?.[1] ?? "";
+
+// With no %command%, only move clear game arguments behind a new placeholder.
+// Inspect the decoded first word, but keep the original spelling for Steam.
+export function plainGameArguments(text: string) {
+  if (/%command%/i.test(text)) return false;
+  try { return argumentWords(tokenize(text)); } catch { return false; }
+}
+function argumentWords(words: Word[]) {
+  const first = words[0];
+  if (!first || keyOf(first) || words.some(w => w.expandable)) return false;
+  return /^[+-]/.test(first.value) || /^\d+(?:\.\d+)?$/.test(first.value) ||
+    /\.(?:sav|dem|map|cfg)$/i.test(first.value);
+}
+
 // A copied Steam option can point to a different user's home on the previous device.
 const homePrefix = /^\/(?:var\/)?home\/(?!\.{1,2}\/)[^/]+(?=\/)/;
 function rendererOf(value: string, status: Pick<Status,"makopath">, replace: boolean): "mako" | "lsfg" | "" {
@@ -295,8 +309,9 @@ export function frameEdit(previous: string, current: string) {
   const apply = (text: string) => {
     // Original Steam options can consist solely of game switches. Project
     // those after the placeholder without turning an env assignment into argv.
-    const plain = /^\s*-/.test(text) && !/%command%/i.test(text) ? command + " " + text : text;
-    const v = inspect(plain || command);
+    const needsCommand = !!text && !/%command%/i.test(text);
+    if (needsCommand && !plainGameArguments(text)) return;
+    const v = inspect(needsCommand ? command + " " + text : text || command);
     if (!v || v.raw !== old.raw) return;
     // Preserve all original separators, quoting and trailing whitespace.
     // Removing a wrapper consumes only its own separator before %command%.
@@ -359,11 +374,7 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   const at = words.findIndex((t) => t.raw === command);
   if (count > 1 || (count === 1 && at < 0))
     throw Error("%command%가 여러 개이거나 따옴표 안에 있습니다. 직접 정리한 뒤 다시 시도하세요.");
-  if (
-    at < 0 &&
-    words.length &&
-    (keyOf(words[0]) || envProgram.test(words[0].value) || renderer(words[0].value) || words.some((t) => t.expandable))
-  )
+  if (at < 0 && words.length && (!argumentWords(words) || renderer(words[0].value)))
     throw Error("기존 명령어에서 %command% 위치를 확인할 수 없습니다. Steam에서 먼저 위치를 지정해 주세요.");
   const prefix = normalizedPrefix(words, at);
   const args = at < 0 ? words : words.slice(at + 1);

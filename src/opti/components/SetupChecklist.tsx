@@ -62,7 +62,7 @@ import type {
 import { blockedPlanTitle, notifyPreservedFiles, Mono, Notice, Pill } from "./Common";
 import { watchMonitor } from "../hooks/monitorEvents";
 import {account} from "../../steam";
-import {saveOpti,withoutOpti,keepOptiChecked,optiRemoval,checkOptiAccount} from "../../layers";
+import {previewOpti,readLayerOptions,saveOpti,withoutOpti,keepOptiChecked,optiRemoval,checkOptiAccount} from "../../layers";
 import { RemovePrompt } from "./RemovePrompt";
 
 /**
@@ -473,7 +473,7 @@ export function SetupChecklist({
     // A fresh renderer status can arrive before Steam replies. Never use
     // the previous launch command for the preview or for an install.
     setLaunchLoading(true);
-    const value = await currentLaunchOptions(appid).catch(() => null);
+    const value = await readLayerOptions(appid).catch(() => null);
     if (id !== launchRequest.current) return;
     setLaunchNow(value);
     setLaunchReadable(value !== null);
@@ -543,6 +543,12 @@ export function SetupChecklist({
     (!ref || hasOverride(launchNow, ref.override)) &&
     hasLaunchFlags(launchNow, planned?.launch_flags ?? []);
 
+  let installedPreview: string | undefined;
+  if (installed && appid && launchNow !== null && needsLaunch) {
+    try { installedPreview = previewOpti(appid,launchNow,{wanted:launchWanted},steamOwner); }
+    catch { /* The write path will report the exact reason after a fresh read. */ }
+  }
+
   /**
    * Whether this answer may still improve on its own.
    *
@@ -571,7 +577,10 @@ export function SetupChecklist({
     if (current === null) {
       return "Steam에서 기존 시작 옵션을 읽지 못해 변경하지 않았습니다.";
     }
-    let value = requested ? (!installed ? await frame.verify(current, requested) : mergeLaunchOptions(current, requested)) : stripOverride(current, filename);
+    let value = requested ? (!installed ? await frame.verify(current, requested)
+      : previewOpti(appid,current,{wanted:requested},steamOwner)) : stripOverride(current, filename);
+    if (installed && requested && requested === launchWanted && installedPreview !== undefined && value !== installedPreview)
+      return changed;
     if (id !== confirmation.current) return changed;
     if (!requested) {
       const original = savedLaunch ?? recordedValue(detail.install.launch_record);
@@ -588,7 +597,7 @@ export function SetupChecklist({
         setSavedLaunch(saved);
       }
       const saved = await saveOpti(appid, current, value, () => confirmation.current === id,
-        requested?{wanted:requested,frame:!installed&&frame.status?{choice:frame.choice,status:frame.status}:undefined}:undefined,steamOwner);
+        requested?{wanted:requested,frame:!installed&&frame.status?{choice:frame.choice,status:frame.status}:undefined}:undefined,steamOwner,true);
       if(saved.state==="confirmed")value=saved.current??value;
       if (confirmation.current !== id) return changed;
       if (saved.state === "refused") return "Steam에서 시작 옵션을 저장하지 못했습니다.";
@@ -1552,7 +1561,7 @@ export function SetupChecklist({
             <PanelSectionRow>
               <Field
                 label={<StepLabel done={overrideSet}>{overrideSet ? "시작 옵션 설정 완료" : "시작 옵션 미설정"}</StepLabel>}
-                description={<Mono>{overrideSet ? launchNow : launchWanted}</Mono>}
+                description={<Mono>{overrideSet ? launchNow : installedPreview ?? launchWanted}</Mono>}
                 focusable={!busy && !overrideSet}
                 onClick={!busy && !overrideSet ? () => void applyLaunchOptions(launchWanted) : undefined}
                 onActivate={!busy && !overrideSet ? () => void applyLaunchOptions(launchWanted) : undefined}
@@ -1571,7 +1580,7 @@ export function SetupChecklist({
                 }
                 description={
                   <span style={{ overflowWrap: "anywhere" }}>
-                    {overrideSet ? "현재 옵션" : "필요한 옵션"} · <Mono>{overrideSet ? launchNow : launchWanted}</Mono>
+                    {overrideSet ? "현재 옵션" : "필요한 옵션"} · <Mono>{overrideSet ? launchNow : installedPreview ?? launchWanted}</Mono>
                   </span>
                 }
                 checked={overrideSet}

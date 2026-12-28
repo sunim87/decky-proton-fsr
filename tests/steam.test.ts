@@ -819,6 +819,34 @@ test("preflight reconnect never crosses accounts",async()=>{
   await assert.rejects(commit(game,"","wanted"),/계정/);
   assert.equal(called,0);
 });
+for (const restore of [false,true]) test("ComboFix2 conflicting API cannot disappear to confirm "+(restore?"restore":"apply"),async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const apps=glob.SteamClient.Apps;
+  value="-original";
+  if (restore) await commit(game,value,"applied");
+  const old=value, prior=backup(game);
+  let echo=old, samples=0;
+  apps.RegisterForAppDetails=(_:number,cb:any)=>cb({strLaunchOptions:echo});
+  apps.SetAppLaunchOptions=(_:number,next:string)=>{echo=next;return true};
+  apps.GetAppLaunchOptions=()=>{
+    if (echo!==old && ++samples>1) throw Error("offline");
+    return value;
+  };
+  await assert.rejects(commit(game,value,restore?"-original":"applied",restore),/저장 결과/);
+  assert.equal(value,old);
+  if (restore) assert.deepEqual(backup(game),prior);
+  else assert.equal(backup(game)?.pending,true);
+});
+test("ComboFix2 late return to baseline clears the empty undo record",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  value="-original";
+  await commit(game,value,"applied");
+  glob.SteamClient.Apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(commit(game,value,"-original"),/저장 결과/);
+  value="-original";
+  assert.equal(await confirmPending(game,value,15),true);
+  assert.equal(backup(game),null);
+});
 
 test("manual reread confirms a delayed write without resending or losing undo",async ctx=>{
   ctx.mock.method(verificationClock,"wait",async()=>{});

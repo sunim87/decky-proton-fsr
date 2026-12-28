@@ -1,4 +1,4 @@
-import {checkLegacyFrames, rendererFlag as renderer} from "../commands";
+import {checkLegacyFrames, plainGameArguments, rendererFlag as renderer} from "../commands";
 /**
  * The Steam launch options this plugin writes, and how to take them back out.
  *
@@ -134,15 +134,9 @@ function completeTokens(text: string) {
   return commands.length <= 1;
 }
 
-function plainArguments(text: string) {
-  const first = text.match(launchToken)?.[0];
-  return !!first && /^[-+]/.test(envWord(first));
-}
-
 function environmentPrefix(text: string) {
   const { start } = commandBounds(text);
-  // Steam appends a plain list of switches to the game's executable.
-  if (start < 0) return plainArguments(text) ? "" : text;
+  if (start < 0) return plainGameArguments(text) ? "" : text;
   return text.slice(0, start);
 }
 
@@ -400,8 +394,10 @@ export function mergeLaunchOptions(current: string | null, wanted: string): stri
   }
   if (!command) command = "%command%";
   else if (!command.includes("%command%")) {
-    // Steam also accepts game arguments alone. They must stay after the executable.
-    command = plainArguments(command) ? "%command% " + command : command + " %command%";
+    // Never turn a save file or a positional argument into an executable.
+    // A wrapper or environment assignment needs an explicit placeholder.
+    if (!plainGameArguments(command)) throw manual();
+    command = "%command% " + command;
   }
   const flags = required.replace("%command%", "").trim().split(/\s+/).filter(Boolean);
   // Only replace conflicting renderer switches in the game's own arguments.

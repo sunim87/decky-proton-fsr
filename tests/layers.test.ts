@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  frameStatus, reconcile, discardCombo, keepOptiChecked,
+  frameStatus, reconcile, confirmCombo, readLayerOptions, discardCombo, keepOptiChecked,
   optiRemoval,
   comboPlan,
   commitCombo,
@@ -189,6 +189,56 @@ test("Opti frame choice returns after a temporary combo renderer", async () => {
   await t.change("O", true);
   assert.equal(t.read(), original);
 });
+for (const renderer of ["lsfg","mako"] as const)
+  for (const withFrame of [true,false]) test("ComboFix2 Opti reapply retains "+renderer+" with frame="+withFrame,async ctx=>{
+    ctx.mock.method(verificationClock,"wait",async()=>{});
+    const t=setup(),wanted=launchOptionFor("dxgi.dll");
+    const frame={choice:{...choice,renderer},status:st};
+    const expected=framePlan(t.read(),wanted,frame.choice,st).text;
+    await saveOpti(id,t.read(),expected,()=>true,{wanted,frame});
+    assert.equal(t.read(),expected);
+    for(const proxy of ["dxgi.dll","d3d12.dll"]) {
+      const wanted=launchOptionFor(proxy);
+      const preview=mergeLaunchOptions(t.read(),wanted);
+      await saveOpti(id,t.read(),preview,()=>true,{wanted,frame:withFrame?frame:undefined});
+      assert.equal(t.read().match(/mako-run|~\/.lsfg/g)?.length,1);
+      assert.ok(t.read().includes(renderer==="lsfg"?"~/.lsfg":"mako-run"));
+      assert.equal(withoutOpti(id,t.read()),original);
+    }
+    await t.change("O",true);
+    assert.equal(t.read(),original);
+  });
+test("ComboFix2 reinstall keeps Combo precedence and restores Opti's own wrapper",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),wanted=launchOptionFor("dxgi.dll");
+  const frame={choice:{...choice,renderer:"lsfg" as const},status:st};
+  const initial=framePlan(original,wanted,frame.choice,st).text;
+  await saveOpti(id,t.read(),initial,()=>true,{wanted,frame});
+  await t.change("C");
+  await t.change("E");
+  const combo=t.read();
+  await saveOpti(id,combo,mergeLaunchOptions(combo,wanted),()=>true,{wanted});
+  assert.equal(t.read(),combo);
+  assert.match(t.read(),/mako-run/);
+  assert.doesNotMatch(t.read(),/lsfg/);
+  await t.change("E",true);
+  await t.change("C",true);
+  assert.equal(t.read(),initial);
+  await t.change("O",true);
+  assert.equal(t.read(),original);
+});
+test("ComboFix2 Opti does not adopt Combo's existing wrapper",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),wanted=launchOptionFor("dxgi.dll");
+  await t.change("C");
+  const preview=mergeLaunchOptions(t.read(),wanted);
+  await saveOpti(id,t.read(),preview,()=>true,{wanted,frame:{choice,status:st}});
+  assert.equal(t.read(),preview);
+  await t.change("C",true);
+  assert.doesNotMatch(t.read(),/mako-run/);
+  await t.change("O",true);
+  assert.equal(t.read(),original);
+});
 test("stale file-only options cannot authorize a mod write", async () => {
   const t = setup();
   delete w.SteamClient.Apps.GetAppLaunchOptions;
@@ -198,7 +248,8 @@ test("stale file-only options cannot authorize a mod write", async () => {
   assert.equal(result.state, "unconfirmed");
   assert.equal(t.read(), original);
 });
-test("reconcile Opti after a lost Steam acknowledgement without another write", async () => {
+test("reconcile Opti after a lost Steam acknowledgement without another write", async ctx => {
+  ctx.mock.method(verificationClock,"wait",async()=>{});
   const t = setup();
   await t.change("C");
   const write = w.SteamClient.Apps.SetAppLaunchOptions;
@@ -214,7 +265,8 @@ test("reconcile Opti after a lost Steam acknowledgement without another write", 
   assert.equal(reconcile(g, live), false);
   w.g_AccountID = 15;
   assert.equal(reconcile(g, live + " -manual"), false);
-  assert.equal(reconcile(g, live), true);
+  assert.equal(reconcile(g, live), false);
+  assert.equal(await readLayerOptions(id),live);
   assert.equal(backup(g)?.after, live);
   assert.equal(reconcile(g, live), false);
   assert.equal(calls, 1);
@@ -391,7 +443,8 @@ test("a second tab cannot finalize an in-flight Opti change before the Steam rep
   assert.equal(t.read(),original);
 });
 
-test("a lost final combo restore reply clears its backup only when the original is live",async()=>{
+test("a lost final combo restore reply clears its backup only when the original is live",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
   const t=setup();
   await t.change("C");
   const write=w.SteamClient.Apps.SetAppLaunchOptions;
@@ -404,9 +457,100 @@ test("a lost final combo restore reply clears its backup only when the original 
   assert.equal(reconcile(g,original+" -manual"),false);
   assert.ok(backup(g));
   assert.equal(t.read(),original);
-  assert.equal(reconcile(g,t.read()),true);
+  assert.equal(reconcile(g,t.read()),false);
+  assert.ok(backup(g));
+  assert.equal(await confirmCombo(g,t.read(),15),true);
   assert.equal(backup(g),null);
   assert.equal(localStorage.length,0);
+});
+
+for (const mods of ["", "O","E","OE"]) test("ComboFix2 a single restore echo cannot delete undo "+mods,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup();
+  for (const m of mods+"C") await t.change(m);
+  const prior=backup(g)!, apps=w.SteamClient.Apps;
+  apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change("C",true),/저장 결과/);
+  assert.equal(reconcile(g,prior.before),false);
+  assert.equal(await confirmCombo(g,prior.before,15),false);
+  assert.deepEqual(backup(g),prior);
+  assert.equal(t.read(),prior.after);
+  t.external(prior.before);
+  assert.equal(await confirmCombo(g,prior.before,15),true);
+  assert.equal(backup(g),null);
+  assert.equal(localStorage.getItem("decky-fsr:layers:1:15:123:saving"),null);
+});
+for (const mods of ["O","E","OE"]) test("ComboFix2 single apply echo leaves journal pending "+mods,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup();
+  for (const m of mods) await t.change(m);
+  const before=t.read();
+  w.SteamClient.Apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change("C"),/저장 결과/);
+  const prior=backup(g)!;
+  assert.equal(reconcile(g,prior.after),false);
+  assert.equal(await confirmCombo(g,prior.after,15),false);
+  assert.equal(t.read(),before);
+  assert.equal(backup(g)?.pending,true);
+  t.external(prior.after);
+  assert.equal(await confirmCombo(g,prior.after,15),true);
+  assert.equal(backup(g)?.pending,false);
+  assert.equal(backup(g)?.before,before);
+});
+test("ComboFix2 reapply after unconfirmed final restore replaces only its own intent",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps,write=apps.SetAppLaunchOptions;
+  await t.change("C");
+  apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change("C",true),/저장 결과/);
+  const key="decky-fsr:layers:1:15:123:saving",pending=localStorage.getItem(key);
+  const b=backup(g)!;
+  const p=comboPlan(g,t.read(),b.before,{...choice,renderer:"lsfg"},st);
+  apps.SetAppLaunchOptions=()=>false;
+  await assert.rejects(commitCombo(g,t.read(),p.text,false,15,b,p),/거절/);
+  assert.ok(pending);
+  assert.equal(localStorage.getItem(key),pending);
+  apps.SetAppLaunchOptions=write;
+  await commitCombo(g,t.read(),p.text,false,15,b,p);
+  assert.equal(localStorage.getItem(key),null);
+  assert.ok(discardCombo(g,backup(g),t.read()));
+});
+test("ComboFix2 manual confirmation cannot consume a newer restore journal",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps,key="decky-fsr:layers:1:15:123:saving";
+  await t.change("O");
+  await t.change("C");
+  const prior=backup(g)!;
+  apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change("C",true),/저장 결과/);
+  t.external(prior.before);
+  const pending=localStorage.getItem(key)!;
+  apps.GetAppLaunchOptions=()=>{
+    localStorage.setItem(key,pending+" ");
+    return t.read();
+  };
+  assert.equal(await confirmCombo(g,t.read(),15),false);
+  assert.deepEqual(backup(g),prior);
+  assert.equal(localStorage.getItem(key),pending+" ");
+});
+test("ComboFix2 external wrappers preserve argument-only options through all three tabs",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  for(const args of ["+fps_max 60", "+r_motionblur 0 -windowed", '"-windowed"', '"My save.sav" -windowed', "42 -fullscreen"]) {
+    for (const wrapper of ["~/.lsfg",st.makopath]) {
+      const t=setup(args);
+      const plan=comboPlan(g,args,args,defaults,st);
+      await commitCombo(g,args,plan.text,false,15,null,plan);
+      t.external(t.read().replace("%command%",wrapper+" %command%"));
+      assert.ok(reconcile(g,t.read()));
+      await t.change("O");
+      await t.change("C",true);
+      await t.change("E");
+      assert.ok(t.read().endsWith(wrapper+" %command% "+args));
+      await t.change("E",true);
+      await t.change("O",true);
+      assert.equal(t.read(),wrapper+" %command% "+args);
+    }
+  }
 });
 
 test("Eclipse install preflight cannot race a write from another tab",async()=>{
@@ -477,17 +621,93 @@ test("unavailable Opti setter cannot create a replayable intent",async()=>{
   await t.change("O");await t.change("O",true);
   assert.equal(t.read(),original);
 });
-test("rejected replacement retains an earlier unconfirmed Opti write",async()=>{
+test("rejected replacement retains an earlier unconfirmed Opti write",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
   const t=setup();
   let late="";
   w.SteamClient.Apps.SetAppLaunchOptions=(_:number,v:string)=>{late=v;throw Error("connection lost")};
   await assert.rejects(t.change("O"),/connection lost/);
   w.SteamClient.Apps.SetAppLaunchOptions=()=>false;
   const wanted=launchOptionFor("d3d12.dll");
-  const r=await saveOpti(id,original,mergeLaunchOptions(original,wanted),()=>true,{wanted});
-  assert.equal(r.state,"refused");
-  assert.equal(reconcile(g,late),true);
+  await assert.rejects(saveOpti(id,original,mergeLaunchOptions(original,wanted),()=>true,{wanted}),/적용 기록/);
+  assert.equal(reconcile(g,late),false);
+  t.external(late);
+  assert.equal(await confirmCombo(g,late,15),true);
   assert.equal(withoutOpti(id,late),original);
+});
+
+for (const tab of ["O","E"]) test("ComboFix3 a single "+tab+" echo must not rewrite the combo backup",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps;
+  await t.change("C");
+  const prior=backup(g)!,key="decky-fsr:layers:1:15:123:saving";
+  let echo="",calls=0;
+  apps.SetAppLaunchOptions=(_:number,v:string)=>{calls++;echo=v;return true;};
+  await assert.rejects(t.change(tab));
+  assert.ok(echo);
+  const journal=localStorage.getItem(key);
+  assert.ok(journal);
+  assert.equal(reconcile(g,echo),false);
+  assert.equal(await confirmCombo(g,echo,15),false);
+  assert.deepEqual(backup(g),prior);
+  assert.equal(localStorage.getItem(key),journal);
+  assert.equal(t.read(),prior.after);
+  t.external(echo);
+  if(tab==="O") assert.equal(await readLayerOptions(id),echo);
+  else await syncLaunch(id);
+  assert.equal(backup(g)?.after,echo);
+  assert.equal(localStorage.getItem(key),null);
+  assert.equal(calls,1);
+});
+for (const order of ["EO","OE"]) test("ComboFix3 protect an unanswered mod request on "+order,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps,send=apps.SetAppLaunchOptions;
+  await t.change(order[0]);
+  const prior=t.read(),key="decky-fsr:layers:1:15:123:saving";
+  apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change(order[1]));
+  const pending=localStorage.getItem(key);
+  assert.ok(pending);
+  apps.SetAppLaunchOptions=send;
+  await assert.rejects(t.change("C"),/적용 기록/);
+  assert.equal(t.read(),prior);
+  assert.equal(localStorage.getItem(key),pending);
+  await t.change(order[1]);
+  assert.match(t.read(),/dxgi=n,b/);
+  assert.match(t.read(),/version=n,b/);
+  await t.change(order[1],true);
+  await t.change(order[0],true);
+  assert.equal(t.read(),original);
+});
+for (const previous of ["","O","E"]) test("ComboFix3 mod cannot replace unconfirmed combo after "+previous,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps,set=apps.SetAppLaunchOptions;
+  if (previous) await t.change(previous);
+  const current=t.read(),key="decky-fsr:layers:1:15:123:saving";
+  apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change("C"),/저장 결과/);
+  const b=backup(g)!,pending=localStorage.getItem(key);
+  assert.ok(b.pending);
+  apps.SetAppLaunchOptions=set;
+  await assert.rejects(t.change(previous==="O"?"E":"O"),/적용 기록/);
+  assert.equal(t.read(),current);
+  assert.equal(localStorage.getItem(key),pending);
+  assert.deepEqual(backup(g),b);
+  await t.change("C");
+  assert.equal(backup(g)?.pending,false);
+  await t.change("C",true);
+  assert.equal(t.read(),current);
+});
+for (const suffix of ["",":saving"]) test("ComboFix3 plain reread checks newly created layer "+suffix,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(),apps=w.SteamClient.Apps;
+  apps.SetAppLaunchOptions=()=>true;
+  await assert.rejects(t.change("C"));
+  const prior=backup(g)!;
+  t.external(prior.after);
+  apps.GetAppLaunchOptions=()=>{localStorage.setItem("decky-fsr:layers:1:15:123"+suffix,"newer");return t.read()};
+  assert.equal(await confirmCombo(g,t.read(),15),false);
+  assert.deepEqual(backup(g),prior);
 });
 
 for (const mode of ["account", "options", "owner"]) {
