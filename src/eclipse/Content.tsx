@@ -3,7 +3,7 @@ import { gameSearchText } from "../opti/gameSearch";
 import { Icon, css } from './EclipseTheme';
 import { callable } from '@decky/api';
 import { DialogButton, Focusable, ConfirmModal, showModal, TextField } from '@decky/ui';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {account} from "../steam";
 import {eclipseChange,type Recipe} from "../layers";
 import { currentLaunchOptions, launchTask, syncLaunch } from './launch';
@@ -43,7 +43,7 @@ const filters = [
   { label: '지원', match: (g: Game) => listed(g) && !g.build_mismatch },
   { label: '적용됨', match: (g: Game) => g.installed },
 ];
-function Info({ label, value }: { label: string; value: string }) {
+function Info({ label, value }: { label: string; value: ReactNode }) {
   return <div style={{display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 4}}>
     <span style={{color: '#afc4d6', flexShrink: 0}}>{label}</span>
     <strong style={{textAlign: 'right', minWidth: 0}}>{value}</strong>
@@ -57,7 +57,7 @@ function sizeLabel(bytes: number) {
 export function SupportBadge({ supported, buildMismatch, pending, blocked }: { supported: boolean; buildMismatch: boolean; pending?: boolean; blocked?: string | null }) {
   const mismatch = supported && buildMismatch;
   const tone = blocked ? RED : pending || mismatch ? ORANGE : supported ? GREEN : RED;
-  return <span className="badge" style={{color: tone, fontSize: 12, whiteSpace: 'nowrap', fontWeight: 600}}>
+  return <span className="badge" style={{color: tone, fontSize: 12, whiteSpace: 'normal', fontWeight: 600}}>
     {blocked ? '● 설치 보류' : pending ? '● 검증 대기' : mismatch ? '● 빌드 다름' : supported ? '● 지원' : '● 지원안함'}
   </span>;
 }
@@ -92,6 +92,8 @@ export function WorkProgress({ progress }: { progress: Progress }) {
   const speed=rate>=1048576 ? (rate/1048576).toFixed(2)+" MiB/s" : (rate/1024).toFixed(1)+" KiB/s";
   const eta=seconds==null ? "계산 중" : seconds>=3600 ? Math.floor(seconds/3600)+"시간 "+Math.floor(seconds%3600/60)+"분" :
     seconds>=60 ? Math.floor(seconds/60)+"분 "+seconds%60+"초" : seconds+"초";
+  const transferStatus = progress.cancelling ? "취소 처리 중" : progress.paused ? "일시정지됨" :
+    rate ? speed+" · 남은 시간 "+eta : "속도 측정 중";
   const percent = Math.max(0, Math.min(100, Math.floor(progress.percent)));
   return <div className="card" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
@@ -106,8 +108,8 @@ export function WorkProgress({ progress }: { progress: Progress }) {
     <div role="status" aria-live="polite" style={{ overflowWrap: 'anywhere', color: progress.phase === 'error' ? RED : undefined }}>
       {progress.message}
     </div>
-    {progress.phase==="download" && progress.token && <div className="stack" style={{marginTop:6}}>
-      <div>{progress.cancelling ? "취소 처리 중" : progress.paused ? "일시정지됨" : (rate ? speed+" · 남은 시간 "+eta : "속도 측정 중")} </div>
+    {progress.phase==="download" && progress.token && <div className="stack transferDetails" style={{marginTop:6}}>
+      {progress.message !== transferStatus && <div>{transferStatus}</div>}
       <div className="detail">{progress.workers ? "최대 " + progress.workers + "개 연결 · " : ""}재시도 {progress.retries ?? 0}회</div>
       <Focusable flow-children="horizontal" className="h">
         <DialogButton className="b grow" disabled={sending || progress.cancelling} onClick={()=>void control(progress.paused?"resume":"pause")}>
@@ -321,7 +323,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
     const job = transfers.find(t=>t.appid===id);
     if (!job) return null;
     if (job.cancelling) return "취소 중";
-    if (job.paused) return "일시정지";
+    if (job.paused) return "일시정지됨";
     if (job.phase==="verify") return "검증 중";
     return "다운로드 중";
   }
@@ -347,6 +349,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
   };
   const showProgress = progress && progress.phase !== 'idle' &&
     (!selected || progress.appid === selected.appid);
+  const progressTitle = !selected && showProgress ? local.find(g => g.appid === progress.appid)?.name : undefined;
   const requestInstall = (game: Game) => {
     if (busy || game.blocked_reason || !game.can_install || game.installed || !game.mod_slug) return;
     const install = (confirmed: boolean) => run(game, async () => {
@@ -362,7 +365,10 @@ function EclipseGames({preferred}: {preferred?:string}) {
       strTitle="빌드 다름"
       strDescription={<div>
         <div>설치된 게임 버전과 모드 지원 버전이 다릅니다. 설치하시겠습니까?</div>
-        <div style={{ marginTop: 12, fontSize: 14 }}>설치된 Steam 빌드: {game.build}<br />모드 지원 버전: {game.mod_version}</div>
+        <div style={{ marginTop: 12, fontSize: 14, overflowWrap: "anywhere" }}>
+          설치된 Steam 빌드: <span translate="no">{game.build}</span><br />
+          모드 지원 버전: <span translate="no">{game.mod_version}</span>
+        </div>
       </div>}
       strOKButtonText="예" strCancelButtonText="아니오"
       onOK={() => { if (decided) return; decided = true; modal.Close(); void install(true); }}
@@ -372,17 +378,17 @@ function EclipseGames({preferred}: {preferred?:string}) {
   const work = <>
     {!selected && transfers.length > 0 && <div className="h heading">
       <span className="grow">다운로드 작업 {transfers.length}/3</span>
-      {paused > 0 && <span className="tag">일시정지 {paused}개</span>}
+      {paused > 0 && <span className="tag">{`일시정지 ${paused}개`}</span>}
     </div>}
     {jobs.filter(j=>selected ? j.appid===selected.appid && j.phase!=="done" && (active(j) || j.slug===selected.mod_slug) : active(j)).map(j=>
       <div key={j.appid} className="stack">
-        {!selected && <strong>{local.find(g=>g.appid===j.appid)?.name ?? j.appid}</strong>}
+        {!selected && <strong className="transferTitle" translate="no">{local.find(g=>g.appid===j.appid)?.name ?? j.appid}</strong>}
         <WorkProgress key={j.token ?? j.phase} progress={j}/>
       </div>)}
     {showProgress && (
     <div style={{width: '100%', minWidth: 0}}>
       {!selected && <div style={{fontSize: 13, marginBottom: 5, overflowWrap: 'anywhere'}}>
-        {local.find(g => g.appid === progress.appid)?.name || '게임 작업'}
+        {progressTitle ? <span translate="no">{progressTitle}</span> : '게임 작업'}
       </div>}
       <WorkProgress key={progress.token ?? progress.phase} progress={progress} />
     </div>
@@ -402,7 +408,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
         <span className="muted">게임 설정</span>
       </div>
       <div className="card main" style={{fontSize:13, overflowWrap:"anywhere"}}>
-        <div style={{fontSize: 16, fontWeight: 700, lineHeight: 1.35}}>{selected.name}</div>
+        <div translate="no" style={{fontSize: 16, fontWeight: 700, lineHeight: 1.35}}>{selected.name}</div>
         <div style={{display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0', paddingBottom: 9, borderBottom: '1px solid #ffffff21'}}>
           <SupportBadge supported={selected.mod_available} buildMismatch={selected.build_mismatch} pending={selected.verification_pending} blocked={selected.blocked_reason} />
           <span style={{color: selected.launch_pending ? ORANGE : selected.installed ? GREEN : '#afc4d6'}}>
@@ -411,7 +417,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
         </div>
         <Info label={selected.source === 'shortcut' ? '등록 방식' : 'Steam 빌드'}
           value={selected.source === 'shortcut' ? '비 Steam 바로가기' : selected.build || '확인 불가'} />
-        {selected.mod_version && <Info label="모드 지원 버전" value={selected.mod_version} />}
+        {selected.mod_version && <Info label="모드 지원 버전" value={<span translate="no">{selected.mod_version}</span>} />}
         {!!selected.download_size && <Info label="다운로드" value={sizeLabel(selected.download_size)} />}
         {(!selected.can_install || selected.build_mismatch || selected.blocked_reason) &&
           <div style={{color: selected.blocked_reason ? RED : ORANGE, marginTop: 8}}>
@@ -425,7 +431,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
         <div style={{fontSize: 13}}>설치할 배포본 선택</div>
         {game.variants.map(v => <DialogButton key={v.mod_slug} className={selected.mod_slug === v.mod_slug ? 'b active' : 'b'}
           disabled={downloading || starting === selected.appid || selected.mod_slug === v.mod_slug} onClick={() => setVariant(v.mod_slug)}>
-          {selected.mod_slug === v.mod_slug ? '✓ ' : ''}{v.mod_version || v.mod_title}
+          <span className="variantName" translate="no">{selected.mod_slug === v.mod_slug ? '✓ ' : ''}{v.mod_version || v.mod_title}</span>
         </DialogButton>)}
       </>}
       <div style={{fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere'}}>
@@ -436,7 +442,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
         <DialogButton className="b primary" disabled={!!starting || downloading || full} onClick={()=>void startDownload(selected)}>
           <Icon name="get" />{downloading ? "다운로드 진행 중" : starting===selected.appid ? "준비 중…" : "모드 다운로드"}
         </DialogButton>
-        <div className="hint">{full ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "최대 3개 게임을 동시에 받을 수 있습니다. 다운로드만 하면 게임 파일은 바뀌지 않습니다."}</div>
+        <div className="hint">{full ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "최대 3개 게임의 모드를 동시에 받을 수 있습니다. 다운로드만 하면 게임 파일은 바뀌지 않습니다."}</div>
       </>}
       {cached && !selected.installed && !downloading && <div className="hint">다운로드 완료 · 설치 전 파일을 다시 검증합니다.</div>}
       <DialogButton className={cached ? "b primary" : "b"} disabled={busy || downloading || (!cached && full) || !!starting || !!selected.blocked_reason || !selected.can_install || selected.installed}
@@ -467,11 +473,11 @@ function EclipseGames({preferred}: {preferred?:string}) {
         </DialogButton>)}
       </Focusable>
       <div className="card main spread">
-        <div className="h heading"><Icon name="mark" />{query ? "검색 결과 " : ""}{displayed.length}개 게임</div>
+        <div className="h heading"><Icon name="mark" />{query ? "검색 결과 " : ""}{`${displayed.length}개 게임`}</div>
         <span className="tag" style={{color: mismatches ? ORANGE : undefined}}>빌드 다름 {mismatches}개</span>
       </div>
       {unavailable && <div style={{fontSize: 13, color: ORANGE}}>
-        Steam 앱 {unavailable}의 시작 옵션이 미완료입니다. 게임 저장 장치를 다시 연결하고 목록을 새로고침하세요.
+        {`Steam 앱 ${unavailable}의 시작 옵션이 미완료입니다. 게임 저장 장치를 다시 연결하고 목록을 새로고침하세요.`}
       </div>}
       <DialogButton className="b primary" disabled={busy} onClick={refresh}>
         <Icon name="refresh" /> 게임 및 배포 목록 새로고침
@@ -482,7 +488,7 @@ function EclipseGames({preferred}: {preferred?:string}) {
         onClick={() => open(game.appid)}>
         <span className="pos"><Icon name={game.installed ? 'check' : 'pad'} size={19} /></span>
         <div className="grow">
-          <div className="name">{game.name}</div>
+          <div translate="no" className="name">{game.name}</div>
           <div className="meta">
             <SupportBadge supported={game.mod_available} buildMismatch={game.build_mismatch} pending={game.verification_pending} blocked={game.blocked_reason} />
             {transferLabel(game.appid) ? <span className="tag">{transferLabel(game.appid)}</span>

@@ -111,9 +111,9 @@ export function TabStrip({
               // No dimming: an unselected tab is told apart by weight and fill,
               // never by being harder to read.
               opacity: 1,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
+              whiteSpace: "normal",
+              overflowWrap: "anywhere",
+              height: "auto",
             }}
           >
             {tab.title}

@@ -57,10 +57,10 @@ export function DetailHeader({
       <span className="tile"><Icon name="pad" size={21}/></span>
       <div style={{ display: "flex", alignItems: "center", flex: "1 1 auto", minWidth: 0, gap: "3px 10px", flexWrap: "wrap" }}>
         <span
-          title={title}
+          translate="no" title={title}
           style={{
             fontSize: "16px", fontWeight: 650, lineHeight: 1.3, minWidth: 0,
-            textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap",
+            whiteSpace: "normal", overflowWrap: "anywhere", maxWidth: "100%",
           }}
         >
           {title}

@@ -1,4 +1,5 @@
 import Color from "color";
+import { LocalizationManager, localizeStrEnum } from "../i18n";
 import { PanelSectionRow } from "@decky/ui";
 import { useRef, useState, useEffect, type CSSProperties } from "react";
 import { SlowSliderField } from "./SlowSliderField";
@@ -11,9 +12,9 @@ interface ColorPickSliderProps {
 }
 
 const channels = [
-  { key: "hue", label: "색상", max: 359, suffix: "°" },
-  { key: "saturation", label: "채도", max: 100, suffix: "%" },
-  { key: "lightness", label: "명도", max: 100, suffix: "%" },
+  { key: "hue", label: localizeStrEnum.COLOR_HUE, max: 359, suffix: "°" },
+  { key: "saturation", label: localizeStrEnum.COLOR_SATURATION, max: 100, suffix: "%" },
+  { key: "lightness", label: localizeStrEnum.COLOR_LIGHTNESS, max: 100, suffix: "%" },
 ];
 
 const fromHex = (value: string) => Color("#" + value).hsl().array();
@@ -58,14 +59,14 @@ export function ColorPickSlider({ id, value, resetValue, OnConfirm }: ColorPickS
       <div className="hudColorPreview">
         <span className="hudSwatch" aria-hidden="true" style={{ backgroundColor: hex }} />
         <span className="hudHex">{hex}</span>
-        {hint && <span className="hudColorHint">{hint}</span>}
+        {hint && <span className="hudColorHint" style={{minWidth:0,overflowWrap:"anywhere"}}>{hint}</span>}
       </div>
       {channels.map(({ key, label, max, suffix }, index) => (
         <div key={key} data-hud-channel={key}>
           <PanelSectionRow>
             <SlowSliderField
               min={0} max={max} step={1} showValue={false}
-              label={<span className="hudColorLabel">{label}
+              label={<span className="hudColorLabel">{LocalizationManager.getString(label)}
                 <span>{Math.min(max, Math.round(hsl[index]))}{suffix}</span>
               </span>}
               layout="below" bottomSeparator="none"

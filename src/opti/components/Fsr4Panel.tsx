@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { ButtonItem, PanelSection, PanelSectionRow, showModal, ConfirmModal } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { useInstallCheck, type InstallCheckProps } from "../hooks/useInstallCheck";
 import { restoreFsr4Build, importFsr4Files, verifyInstall } from "../api";
 import type { Fsr4Source, GpuInfo } from "../types";
@@ -178,7 +178,7 @@ export function Fsr4Panel(props: Props) {
                   }
                 }}
               >
-                {shorten(source.path)}
+                <span translate="no">{shorten(source.path)}</span>
               </ButtonItem>
             </PanelSectionRow>
           ))}

@@ -1,5 +1,6 @@
 import { Focusable, Navigation, ButtonItem, PanelSection, PanelSectionRow, Tabs } from "@decky/ui";
 import {css} from "../../theme";
+import { useLanguage } from "../../locale/LanguagePicker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getStatus, preparePayload } from "../api";
 import { resolveGame } from "../shortcuts";
@@ -28,6 +29,7 @@ interface Selection {
 
 /** Full-screen page: library browser, or one game's detail view. */
 export function ManagerPage() {
+  const lang = useLanguage();
   const [status, setStatus] = useState<PayloadStatus | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const libraryView = useRef<LibraryView | null>(null);
@@ -178,6 +180,7 @@ export function ManagerPage() {
       ref={page}
       onCancel={event => { if (!selection) leaveManager(event); }}
       className="dfsr optiPage"
+      lang={lang}
       style={{
         marginTop: "40px",
         height: "calc(100% - 40px)",

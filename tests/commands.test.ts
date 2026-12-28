@@ -808,3 +808,12 @@ test("Full audit missing nested env arguments match merge checks",()=>{
   }
   assert.deepEqual(optionWarnings("env -C /tmp -- ./game -C %command%",deck),[]);
 });
+
+test("FullSweep 5 diagnostics report LSFG opt-outs with an active wrapper or profile",()=>{
+  for(const key of ["DISABLE_LSFGVK=1","DISABLE_LSFG=1","ENABLE_LSFG=0"]){
+    assert.match(optionWarnings(key+" ~/.lsfg %command%",deck).join(),/비활성/);
+    assert.match(optionWarnings(key+" %command%",{...deck,lsfgProfile:true}).join(),/비활성/);
+    assert.deepEqual(optionWarnings(key+" mako-run %command%",deck),[]);
+    assert.deepEqual(optionWarnings("~/.lsfg %command% "+key,deck),[]);
+  }
+});

@@ -25,6 +25,7 @@ class Downloads:
         self.lock = threading.RLock()
         self.jobs = {}
         self.foreground = None
+        self.install_budget = 0
         self._verified = {}
         self._cache_lock = threading.Lock()
         self._verify_locks = {}
@@ -74,6 +75,21 @@ class Downloads:
     def _conflict(self, appid, hashes):
         return any(j["appid"] == appid or j["hashes"] & hashes for j in self._busy())
 
+    def _fits(self, amount):
+        # Called with the control lock held. Both entry points must see the
+        # same outstanding space commitments on the runtime filesystem.
+        needed = amount + sum(j["budget"] for j in self._busy()) + 64*1024**2
+        return shutil.disk_usage(self.manager.runtime).free >= needed
+
+    def reserve_space(self, amount):
+        with self.lock:
+            if not self._fits(amount):
+                return False
+            # Replace the download/extraction estimate once those files
+            # already occupy disk and we only need space for backup and copy.
+            self.install_budget = amount
+            return True
+
     def reserve(self, appid, slug):
         recipe = self.manager.recipes.get(slug)
         hashes = keys(recipe) if recipe else set()
@@ -98,6 +114,7 @@ class Downloads:
     def release(self):
         with self.lock:
             self.foreground = None
+            self.install_budget = 0
 
     def start(self, slug, appid, expected=None):
         m = self.manager
@@ -121,7 +138,7 @@ class Downloads:
                 return {"ok": False, "error": "이미 진행 중인 게임 또는 파일입니다."}
             if len(self._busy()) + int(bool(self.foreground and self.foreground[2])) >= MAX_JOBS:
                 return {"ok": False, "error": "동시에 최대 3개 게임을 다운로드할 수 있습니다."}
-            if shutil.disk_usage(m.runtime).free < budget + sum(j["budget"] for j in self._busy()) + 64*1024**2:
+            if not self._fits(budget + self.install_budget):
                 return {"ok": False, "error": "동시 다운로드를 위한 저장 공간이 부족합니다."}
             worker = copy(m)
             worker.lock = threading.Lock()

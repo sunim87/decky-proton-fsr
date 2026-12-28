@@ -59,7 +59,8 @@ def snapshot(appid, uid, proc=Path("/proc")):
                        for k, _, v in [pair.partition(b"=")]
                        if k in (b"SteamAppId", b"SteamGameId", b"PROTON_FSR4_MODEL",
                                 b"FSR4_MODEL", b"PROTON_FSR4_UPGRADE", b"FSR4_UPGRADE",
-                                b"LSFGVK_ENV", b"ENABLE_LSFG", b"MLFG_UPGRADE", b"PROTON_MLFG_UPGRADE",
+                                b"LSFGVK_ENV", b"ENABLE_LSFG", b"DISABLE_LSFG", b"DISABLE_LSFGVK",
+                                b"MLFG_UPGRADE", b"PROTON_MLFG_UPGRADE",
                                 b"PROTON_FSR4_INDICATOR", b"FSR4_INDICATOR")}
             steam_id = env.get(b"SteamAppId")
             if steam_id in (None, b"", b"0"):
@@ -78,7 +79,9 @@ def snapshot(appid, uid, proc=Path("/proc")):
             if any(env.get(key) == b"1" for key in (b"PROTON_MLFG_UPGRADE", b"MLFG_UPGRADE")):
                 configured.add("MLFG")
             if any(env.get(key) == b"1" for key in (b"LSFGVK_ENV", b"ENABLE_LSFG")):
-                configured.add("LSFG-VK")
+                disabled = (env.get(b"ENABLE_LSFG") == b"0" or
+                            any(env.get(k) == b"1" for k in (b"DISABLE_LSFG", b"DISABLE_LSFGVK")))
+                configured.add("LSFG-VK 설정 충돌" if disabled else "LSFG-VK")
             try:
                 if (pid / "comm").read_text(errors="replace").strip() in ("mako", "mako-run"):
                     loaded.add("MAKO 프로세스")

@@ -1,3 +1,4 @@
+import { wikiErrorText } from "../wikiDisplay";
 import { ButtonItem, PanelSectionRow, TextField } from "@decky/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { searchWiki } from "../api";
@@ -103,7 +104,7 @@ function WikiPicker({ initialQuery, current, onPick }: Props) {
 
       {error ? (
         <PanelSectionRow>
-          <Notice tone="error">{error}</Notice>
+          <Notice tone="error">{wikiErrorText(error)}</Notice>
         </PanelSectionRow>
       ) : null}
 
@@ -131,7 +132,7 @@ function WikiPicker({ initialQuery, current, onPick }: Props) {
         results.map((result) => (
           <RowButton
             key={result.name}
-            label={result.name}
+            label={<span translate="no">{result.name}</span>}
             description={result.inputs || undefined}
             right={<Pill>{result.compatibility}</Pill>}
             disabled={saving}

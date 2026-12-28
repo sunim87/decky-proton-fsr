@@ -1,5 +1,5 @@
 import { ButtonItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { getOptipatcherStatus, installOptipatcher } from "../api";
 import { useInstallCheck, type InstallCheckProps } from "../hooks/useInstallCheck";
 import { Notice, notifyPreservedFiles } from "./Common";

@@ -39,7 +39,8 @@ function Tile({
     <div
       style={{
         flex: `${grow} 1 ${min}px`,
-        minWidth: `${min}px`,
+        minWidth: 0,
+        boxSizing: "border-box",
         background: "rgba(255,255,255,0.05)",
         borderRadius: "4px",
         padding: "8px 9px",
@@ -50,9 +51,10 @@ function Tile({
           fontSize: "10px",
           letterSpacing: "0.7px",
           textTransform: "uppercase",
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          opacity: 0.42,
+          whiteSpace: "normal",
+          overflowWrap: "anywhere",
+          lineHeight: 1.3,
+          opacity: 0.75,
           marginBottom: "3px",
         }}
       >
@@ -63,13 +65,13 @@ function Tile({
           fontSize: "16px",
           fontWeight: 700,
           color,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
+          whiteSpace: "normal",
+          overflowWrap: "anywhere",
+          lineHeight: 1.3,
         }}
       >
         {value}
-        {sub ? <span style={{ fontSize: "11px", fontWeight: 400, opacity: 0.55 }}> {sub}</span> : null}
+        {sub ? <span style={{ display: "inline-block", maxWidth: "100%", marginLeft: 4, fontSize: "11px", fontWeight: 400, opacity: 0.8 }}>{sub}</span> : null}
       </div>
     </div>
   );
@@ -104,17 +106,17 @@ export function LiveTiles({ live, fgSub }: { live: LiveStatus | null; fgSub?: st
     <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", padding: "2px 0 4px" }}>
       {rates ? (
         <>
-          <Tile label="기본 FPS" value={rate(rates.base)} grow={0.7} min={76} />
+          <Tile label="기본 FPS" value={rate(rates.base)} grow={0.7} min={114} />
           <Tile
             label="프레임 생성 포함"
             value={rate(rates.total)}
             color={rates.generating ? "#7fd08a" : undefined}
             grow={0.7}
-            min={76}
+            min={114}
           />
         </>
       ) : (
-        <Tile label="fps" value={rate(live.fps)} grow={0.7} min={76} />
+        <Tile label="fps" value={rate(live.fps)} grow={0.7} min={114} />
       )}
       <Tile
         label="프레임 생성"
@@ -132,9 +134,9 @@ export function LiveTiles({ live, fgSub }: { live: LiveStatus | null; fgSub?: st
         }
         color={rates?.generating ? "#7fd08a" : undefined}
         grow={0.9}
-        min={80}
+        min={126}
       />
-      <Tile label="업스케일러" value={upscaler ?? "—"} grow={1.4} min={100} />
+      <Tile label="업스케일러" value={upscaler ?? "—"} grow={1.4} min={114} />
     </div>
   );
 }

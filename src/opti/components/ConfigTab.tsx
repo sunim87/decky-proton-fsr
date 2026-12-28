@@ -7,6 +7,8 @@ import { Notice } from "./Common";
 import { FaCheck, FaSearch } from "react-icons/fa";
 import { OptionControl, autoLabel } from "./OptionControl";
 import { TabStrip } from "./TabStrip";
+import { t } from "../../locale";
+import { language } from "../../locale/language";
 
 interface Props {
   tabId: string;
@@ -24,7 +26,7 @@ const TAB_TITLES = new Map(TABS.flatMap(tab => tab.sections.map(section => [sect
 const ALL_OPTIONS = Array.from(TAB_TITLES.keys()).flatMap(optionsInSection);
 
 function optionPath(option: OptionMeta) {
-  const title = TAB_TITLES.get(option.section);
+  const title = t(TAB_TITLES.get(option.section) ?? "");
   const heading = sectionTitle(option.section);
   return title && title !== heading ? `${title} › ${heading}` : heading;
 }
@@ -36,16 +38,27 @@ function searchText(option: OptionMeta) {
     .map(item => item.toLowerCase().replace(/\s+/g, "")).join(" ");
 }
 
-const INDEX = new Map(ALL_OPTIONS.map(option => [option, searchText(option)]));
+// The module outlives Quick Access. Build search strings only as needed,
+// and discard them when the user or Steam changes language.
+let indexedLanguage = language();
+let index = new WeakMap<OptionMeta, string>();
 
 /** Accept both Section.Key and [Section] Key, with flexible Korean spacing. */
 export function filterOptions(
   options: OptionMeta[], values: ConfigValues, query: string, changed: boolean
 ) {
   const tokens = query.replace(/\[([^\]]+)\]/g, "$1 ").trim().toLowerCase().split(/\s+/);
+  if (indexedLanguage !== language()) {
+    indexedLanguage = language();
+    index = new WeakMap();
+  }
   return options.filter((option) => {
     if (changed && !isOverridden(values, option)) return false;
-    const search = INDEX.get(option) ?? searchText(option);
+    let search = index.get(option);
+    if (search === undefined) {
+      search = searchText(option);
+      index.set(option, search);
+    }
     return tokens.every((word) => search.includes(word));
   });
 }

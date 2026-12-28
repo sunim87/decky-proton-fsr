@@ -80,7 +80,7 @@ export function QuickPanel({
 function QuickLinks({ onManage }: { onManage: () => void }) {
   return (
     <div className="card main">
-      <div className="h heading"><Icon name="mark" /><span className="grow">OptiScaler</span><span className="tag">v0.0.27</span></div>
+      <div className="h heading"><Icon name="mark" /><span className="grow">OptiScaler</span></div>
       <Row cls="optiLinks">
       <DialogButton className="b primary" data-quick-link="manage"
         onClick={onManage} onOKActionDescription="전체 관리 화면 열기">
@@ -142,7 +142,7 @@ function NowPlayingTab({
 
   return (
     <>
-      <PanelSection title={runningGame.name}>
+      <PanelSection {...{translate:"no"}} title={runningGame.name}>
         {installed && live?.attached ? (
           <PanelSectionRow>
             <LiveTiles live={live} fgSub={fgSub} />

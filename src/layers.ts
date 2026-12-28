@@ -9,7 +9,7 @@ import {
   forget,
   type Game,
 } from "./steam";
-import { combine, type Settings, type Status } from "./commands";
+import { checkLegacyFrames, combine, protectFrame, frameEdit, type Settings, type Status } from "./commands";
 import { mergeRecipeArgs,mergeLaunchOptions, writeLaunchOptions } from "./opti/launchOptions";
 import { framePlan } from "./opti/framePlan";
 
@@ -116,12 +116,48 @@ function completeIntent(key: string, task?: string) {
   if (task) saveChecked(key + ":done", task);
   saveChecked(key + ":saving", null);
 }
+// An external tool can toggle its wrapper after our first write. Only
+// migrate confirmed records when replaying every layer yields the live text.
+function syncExternalFrame(g: Game, current: string, key: string) {
+  const raw = localStorage.getItem(key);
+  const undo = checkedBackup(g);
+  if (undo?.pending || (!raw && !undo)) return false;
+  let next: Layers;
+  let before: string;
+  try {
+    const state: Layers = raw ? JSON.parse(raw) : {base:undo!.before, combo:undo!.after};
+    const old = renderLayers(state);
+    if (old === current || (undo && (undo.after !== old || undo.before !== renderLayers(state,false)))) return false;
+    if (!!undo !== (state.combo !== undefined)) return false;
+    const change = frameEdit(old, current);
+    if (!change) return false;
+    const base = change(state.base);
+    const combo = state.combo === undefined ? undefined : change(state.combo);
+    if (base === undefined || (state.combo !== undefined && combo === undefined)) return false;
+    next = {...state,base,combo};
+    before = renderLayers(next,false);
+    if (renderLayers(next) !== current || (undo && change(undo.before) !== before)) return false;
+  } catch { return false; }
+  if (raw && undo) {
+    // Reuse the recovery journal for the two records. A reload after either
+    // write can complete the migration without invoking the Steam setter.
+    const s: Snapshot = {key,raw,undo,state:JSON.parse(raw),g,pending:null,retryOnly:false};
+    stage(s,next);
+    persist(s,next);
+  } else if (raw) {
+    saveChecked(key,JSON.stringify(next));
+  } else {
+    replaceComboBackup(g,undo,before,current,true);
+  }
+  return true;
+}
+
 export function reconcile(g: Game, current: string, inside = false) {
   if (!inside && locks.has(g.id)) return false;
   if (!account()) return false;
   const key = storage(g),
     pending = localStorage.getItem(key + ":saving");
-  if (pending === null) return false;
+  if (pending === null) return syncExternalFrame(g,current,key);
   if (!pending) throw Error(mismatch);
   const intent: Intent = JSON.parse(pending);
   const { raw, undo, next, combo, task } = intent;
@@ -224,14 +260,37 @@ export function discardCombo(g: Game, record: ReturnType<typeof checkedBackup>, 
     return false;
   } catch { return false; }
 }
+// The pre-plugin baseline excludes wrappers added by either Combo or Opti.
+// A game with no history owns all of its existing launch options.
+export function frameStatus(g: Game, current: string, status: Status): Status {
+  try {
+    const raw = localStorage.getItem(storage(g));
+    const undo = checkedBackup(g);
+    const state: Layers | null = raw === null ? null : JSON.parse(raw);
+    const base = state?.base ?? undo?.before ?? current;
+    const previous = state ? renderLayers(state) : undo?.after;
+    if (previous !== undefined && previous !== current && current !== undo?.before &&
+        !(undo && matchesApplied(undo,current))) {
+      // A simultaneous manual edit cannot be rebased. Show the live wrapper
+      // anyway so the standalone copy action cannot drop it.
+      return protectFrame(frameEdit(previous,current)?.(base) ?? current, status);
+    }
+    return protectFrame(base,status);
+  } catch {
+    // A corrupt backup must not hide an otherwise readable live wrapper.
+    try { return protectFrame(current,status); } catch { return status; }
+  }
+}
+
 export function comboPlan(g: Game, current: string, base: string, choice: Settings, status: Status) {
   const key = storage(g);
   if (localStorage.getItem(key) === null)
-    return { ...combine(base, choice, status), previewRaw: null, previewPending: localStorage.getItem(key + ":saving") };
+    return { ...combine(base, choice, protectFrame(base, status)), previewRaw: null, previewPending: localStorage.getItem(key + ":saving") };
   const s = snapshot(g, current, false, true);
-  const plan = combine(s.state.base, choice, status);
+  const protectedStatus = protectFrame(s.state.base, status);
+  const plan = combine(s.state.base, choice, protectedStatus);
   const next = { ...s.state, combo: plan.text, skipFrame: false };
-  if (next.opti?.frame && (choice.renderer !== "keep" || status.lsfgProfile || (choice.fsr && choice.mlfg)))
+  if (next.opti?.frame && (protectedStatus.externalFrame || choice.renderer !== "keep" || status.lsfgProfile || (choice.fsr && choice.mlfg)))
     next.skipFrame = true;
   return { ...plan, text: renderLayers(next), layers: next, previewRaw: s.raw, previewPending: s.pending };
 }
@@ -265,7 +324,11 @@ export function commitCombo(
       : undo && record
         ? { key, pending, retryOnly: false, raw: null, undo: record, state: {base:record.before, combo:current}, g }
         : null;
-    const next = s ? (undo ? { ...s.state, combo: undefined, skipFrame: false } : plan?.layers) : null;
+    // Steam drops the combo backup when a normal apply returns to the
+    // original command. Stage the same removal for the mod layers so a
+    // subsequent external wrapper edit can still be reconciled.
+    const clearCombo = s && (undo || value === renderLayers(s.state, false));
+    const next = s ? (clearCombo ? { ...s.state, combo: undefined, skipFrame: false } : plan?.layers) : null;
     if (
       s &&
       (!next || renderLayers(next) !== value || renderLayers(next, false) !== renderLayers(s.state, false))
@@ -382,7 +445,14 @@ export async function saveOpti(
     if (!opti && !s.state.opti) {
       if (s.state.eclipse || s.undo)
         throw Error("다른 탭의 시작 옵션을 보호하기 위해 전체 복원을 중단했습니다.");
+      checkLegacyFrames(current,requested);
       return writeLaunchOptions(appid, current, requested, ()=>active()&&owner===account());
+    }
+    if (opti?.frame) {
+      const status = protectFrame(s.state.base, opti.frame.status);
+      if (status.externalFrame && requested !== mergeLaunchOptions(current, opti.wanted))
+        throw Error("기존 프레임 생성 명령어를 유지하려면 시작 옵션을 다시 읽어 주세요.");
+      opti = {...opti, frame:{...opti.frame,status}};
     }
     const next = { ...s.state, opti, skipFrame: false };
     if (opti?.frame && mergeLaunchOptions(current, opti.wanted) === requested)

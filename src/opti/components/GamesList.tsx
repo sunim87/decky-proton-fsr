@@ -1,3 +1,4 @@
+import { language } from "../../locale/language";
 import { usePins } from "./GamePins";
 import { LIBRARIES_CHANGED } from "./LibraryBrowser";
 import { ColumnLabels, LibraryRow } from "./LibraryRows";
@@ -259,6 +260,7 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
     }
     return duplicates;
   }, [games]);
+  const locale = language();
   const filtered = useMemo(() => {
     const term = fold(query);
     const rows = (games ?? []).filter(game => {
@@ -270,7 +272,7 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
       if (filter === "recent" && played.get(game.path) == null) return false;
       return matchesQuery(game, term);
     });
-    const byName = new Intl.Collator("ko", { numeric: true, sensitivity: "base" });
+    const byName = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
     return rows.sort((a, b) => {
       const pinned = Number(pins.has(b.path)) - Number(pins.has(a.path));
       if (pinned) return pinned;
@@ -280,7 +282,7 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
         return (played.get(b.path) ?? 0) - (played.get(a.path) ?? 0);
       return 0; // The backend already puts managed games first.
     });
-  }, [games, played, pins, filter, query, order, storage]);
+  }, [games, played, pins, filter, query, order, storage, locale]);
 
   useLayoutEffect(() => {
     const pane = root.current;
@@ -525,7 +527,7 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
             setShown(PAGE_SIZE);
           }} />
           <div aria-live="polite" style={{ marginTop: 5, fontSize: 12, color: "#c5d8e8" }}>
-            {activeTitle} · 검색 결과 {filtered.length}개
+            {activeTitle} · {`검색 결과 ${filtered.length}개`}
           </div>
         </div>
       ) : null}
@@ -567,7 +569,7 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
                 setPosition(shown);
                 setShown(value => value + PAGE_SIZE);
               }}>
-                {remaining}개 중 다음 {Math.min(PAGE_SIZE, remaining)}개 표시
+                {`${remaining}개 중 다음 ${Math.min(PAGE_SIZE, remaining)}개 표시`}
               </ButtonItem>
             </div>
           </PanelSectionRow>

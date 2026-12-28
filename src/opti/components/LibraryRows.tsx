@@ -47,8 +47,8 @@ export function LibraryRow({ game, when, running, pinned, wide, card, showPath, 
   const title = (
     <span style={{ fontWeight: 600, fontSize: wide ? 16 : 15, lineHeight: 1.32, overflowWrap: "anywhere" }}>
       {pinned && <FaStar title="목록 고정됨" size={13} style={{ color: focused ? "#805000" : "#ffd26d", marginRight: 6 }} />}
-      {game.name}
-      {showPath && <span style={{ display: "block", marginTop: 3, fontSize: 12,
+      <span translate="no">{game.name}</span>
+      {showPath && <span translate="no" style={{ display: "block", marginTop: 3, fontSize: 12,
         fontWeight: 400, opacity: .85, whiteSpace: "normal", overflowWrap: "anywhere" }}>{game.path}</span>}
     </span>
   );
@@ -96,7 +96,7 @@ export function LibraryRow({ game, when, running, pinned, wide, card, showPath, 
             <div style={{ minWidth: 0 }}>
               {title}
               {(game.appid || !showPath) && (
-                <div style={sub}>{game.appid ? "Steam · " + game.appid : game.path.split("/").filter(Boolean).pop()}</div>
+                <div translate="no" style={sub}>{game.appid ? "Steam · " + game.appid : game.path.split("/").filter(Boolean).pop()}</div>
               )}
             </div>
             <div>
@@ -112,10 +112,10 @@ export function LibraryRow({ game, when, running, pinned, wide, card, showPath, 
       ) : (
         <Btn cls="optiGame" onClick={onClick}>
           <span className="grow">
-            <span className="gname">{pinned && <FaStar size={11} />} {game.name}</span>
+            <span className="gname" translate="no">{pinned && <FaStar size={11} />} {game.name}</span>
             <span className="detail">{[game.appid ? "Steam · " + game.appid : library, play && "실행 중",
               game.installed ? files : date].filter(Boolean).join(" · ")}</span>
-            {showPath && <span className="detail">{game.path}</span>}
+            {showPath && <span className="detail" translate="no">{game.path}</span>}
             {warning && <span className="detail">{warning}</span>}
           </span>
           {!warning && <span className={game.installed ? "tag" : "muted"}>{game.installed ? "설치됨" : "미설치"}</span>}

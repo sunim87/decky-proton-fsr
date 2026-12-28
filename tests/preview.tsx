@@ -1,3 +1,5 @@
+/** @jsxImportSource react */
+// Steam's controls must not import a second copy of the plugin translator.
 /* Runs the production ESM artifact with simulated Decky and Steam stores.
    No real Steam, Decky or clipboard is touched. */
 import * as React from "react";
@@ -54,7 +56,7 @@ const ui = {
     <button role="tab" aria-selected="true" aria-controls="test-content">{activeTab}</button>
     <div id="test-content">{tabs.find((t:any)=>t.id===activeTab)?.content}</div>
   </>,
-  Focusable: React.forwardRef<HTMLDivElement,any>(({ children, className, onButtonDown, onCancel, style },ref) => <div ref={ref} className={className} style={style}
+  Focusable: React.forwardRef<HTMLDivElement,any>(({ children, className, onButtonDown, onCancel, style, lang },ref) => <div ref={ref} className={className} style={style} lang={lang}
     onKeyDown={e=>e.key==="Escape"?onCancel?.(e):onButtonDown?.({detail:{button:e.key==="q"?5:e.key==="e"?6:0},preventDefault:()=>e.preventDefault(),stopPropagation:()=>e.stopPropagation()})}>{children}</div>),
   TextField: ({ value, placeholder, onChange }: any) => (
     <input value={value} onChange={onChange} placeholder={placeholder} />
@@ -172,7 +174,7 @@ const api = {
     }
     if (method === "eclipse_games") return [
       {appid:"3489700",name:"Stellar Blade™",build:"123",installed:false,mod_available:true,mod_slug:"stellar",mod_version:"1.0",can_install:true},
-      {appid:"1091500",name:"Cyberpunk 2077",build:"27201887",installed:true,mod_available:true,mod_slug:"cyberpunk-2077-2",can_install:true},
+      {appid:"1091500",name:w.testEclipseTitle || "Cyberpunk 2077",build:"27201887",installed:true,mod_available:true,mod_slug:"cyberpunk-2077-2",can_install:true},
     ];
     if (method === "list_all_games") return [
       ...(w.mockPending?[{name:"Backup Game",appid:"4567",path:"/games/Backup",pending_launch_dir:"/games/Backup/bin",installed:false}]:[]),
@@ -205,6 +207,7 @@ w.g_AccountID = 42;
 w.options = { 3489700: 'WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12', 2358720: "", 2638890: "-windowed" };
 w.collectionStore = { localGamesCollection: { allApps: catalog } };
 w.SteamClient = {
+  Settings: { GetCurrentLanguage: async () => w.mockLanguage },
   Apps: {
     RegisterForAppDetails(id: number, cb: any) {
       cb({ strLaunchOptions: w.options[id] || "", strShortcutLaunchOptions: w.options[id] || "" });

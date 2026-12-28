@@ -11,6 +11,7 @@ export type Status = {
   lsfgLayer: boolean;
   lsfgDll?: boolean | null;
   lsfgProfile: boolean | null;
+  externalFrame?: "mako" | "lsfg" | "multiple";
   lsfgAbsent?: boolean;
   protons: string[];
   protonVersions?: Record<string, string | null>;
@@ -60,7 +61,7 @@ export const renderers: Record<Renderer, string> = {
 // LSFG-VK matches active_in before a launch wrapper is needed. Keep the
 // user's preferences intact so removing the profile restores their choices.
 export function forProfile(input: Settings, status?: Status): Settings {
-  if (status?.lsfgProfile !== true) return input;
+  if (!status?.externalFrame && status?.lsfgProfile !== true) return input;
   return { ...input, renderer: "keep", mlfg: false };
 }
 
@@ -211,12 +212,15 @@ const envProgram = /(?:^|\/)env$/;
 const keyOf = (w: Word) => /^([A-Za-z_]\w*)=/.exec(w.value)?.[1] ?? "";
 // A copied Steam option can point to a different user's home on the previous device.
 const homePrefix = /^\/(?:var\/)?home\/(?!\.{1,2}\/)[^/]+(?=\/)/;
-function rendererOf(value: string, status: Status, replace: boolean) {
+function rendererOf(value: string, status: Pick<Status,"makopath">, replace: boolean): "mako" | "lsfg" | "" {
   // A redundant slash or /./ does not change a Linux path. Do not resolve
   // /../ through a directory that could be a symlink on the user's device.
   value = value.replace(/\/(?:\.?\/)+/g, "/");
   const home = status.makopath.replace(/\/\.local\/bin\/mako-run$/, "");
-  const dirs = [home, "~", "$HOME"];
+  const dirs = [home, "~", "$HOME"].filter(Boolean);
+  // SteamOS may expose the same user home through /home and /var/home.
+  if (/^\/(?:var\/)?home\/[^/]+$/.test(home))
+    dirs.push(home.startsWith("/var/") ? home.slice(4) : "/var" + home);
   const copied = replace && homePrefix.exec(value)?.[0];
   if (copied && copied !== home) dirs.push(copied);
   for (const dir of dirs) {
@@ -228,7 +232,7 @@ function rendererOf(value: string, status: Status, replace: boolean) {
       return "lsfg";
     if (["/.local/bin/mako-run", "/.local/bin/mako-launch"].some((s) => value === dir + s)) return "mako";
   }
-  if (["mako-run", "mako-launch", status.makopath].includes(value)) return "mako";
+  if (value && ["mako-run", "mako-launch", status.makopath].includes(value)) return "mako";
   if (value === "lsfg" || value === "lsfg-vk-experimental") return "lsfg";
   return "";
 }
@@ -255,6 +259,69 @@ export interface Plan {
 }
 import { wrapZenless, zenlessMode, unwrapZenless } from "./zenless";
 
+// Only inspect executables before the Steam placeholder, never game arguments
+// or operands of env. Retain the exact path and quoting supplied by the user.
+function frameTokens(text: string, status?: Pick<Status,"makopath">) {
+  const words = tokenize(unwrapZenless(text));
+  // Opti and Eclipse also accept a separately quoted placeholder. Protect
+  // the preceding renderer even when Combo cannot safely rewrite that syntax.
+  const at = words.findIndex(w => w.raw === command || w.raw === '"%command%"' || w.raw === "'%command%'");
+  if (at < 0) return [];
+  const prefix = normalizedPrefix(words, at);
+  const { operands } = inspectEnv(prefix);
+  return prefix.flatMap(w => {
+    const kind = !operands.has(w) && !keyOf(w) && rendererOf(w.value, status ?? {makopath:""}, !status);
+    return kind ? [{ kind, raw: w.raw }] : [];
+  });
+}
+
+// Only accept an exact, isolated change immediately before %command%.
+// Never interpret changed flags, game arguments or a wrapper's options as an edit.
+export function frameEdit(previous: string, current: string) {
+  const inspect = (text: string) => {
+    const plain = unwrapZenless(text);
+    const words = tokenize(plain);
+    const at = words.findIndex(w => w.raw === command);
+    if (at < 0 || plain.split(/%command%/i).length !== 2) return;
+    const frames = frameTokens(text);
+    if (frames.length > 1 || (frames.length && words[at-1]?.raw !== frames[0].raw)) return;
+    return { plain, raw: frames[0]?.raw };
+  };
+  const old = inspect(previous), live = inspect(current);
+  if (!old || !live || old.raw === live.raw) return;
+  const apply = (text: string) => {
+    // Original Steam options can consist solely of game switches. Project
+    // those after the placeholder without turning an env assignment into argv.
+    const plain = /^\s*-/.test(text) && !/%command%/i.test(text) ? command + " " + text : text;
+    const v = inspect(plain || command);
+    if (!v || v.raw !== old.raw) return;
+    // Preserve all original separators, quoting and trailing whitespace.
+    // Removing a wrapper consumes only its own separator before %command%.
+    const pivot = v.plain.indexOf(command);
+    const prefix = v.plain.slice(0,pivot);
+    const start = v.raw ? prefix.replace(/[ \t]+$/, "").length - v.raw.length : pivot;
+    if (v.raw && v.plain.slice(start,start + v.raw.length) !== v.raw) return;
+    const mode = zenlessMode(text);
+    const result = prefix.slice(0,start) + (live.raw ? live.raw + " " : "") + v.plain.slice(pivot);
+    return mode === undefined ? result : wrapZenless(result,mode);
+  };
+  if (apply(previous) === current) return apply;
+}
+
+// Without a per-tab record, a full historical command cannot prove
+// ownership of any current or previously removed frame wrapper.
+export function checkLegacyFrames(current: string, requested: string) {
+  if (current === requested) return;
+  if (JSON.stringify(frameTokens(current)) !== JSON.stringify(frameTokens(requested)))
+    throw Error("복구 기록과 현재 프레임 생성 명령어가 다릅니다. 기존 시작 옵션을 유지합니다.");
+}
+
+export function protectFrame(base: string, status: Status): Status {
+  const found = frameTokens(base, status);
+  const externalFrame = found.length > 1 ? "multiple" : found[0]?.kind;
+  return { ...status, externalFrame };
+}
+
 export function combine(base: string, input: Settings, status: Status, cleanAuto = false): Plan {
   const skipLauncher = zenlessMode(base);
   if (skipLauncher !== undefined) {
@@ -266,7 +333,7 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   if (!s.fsr && s.renderer === "keep" && !(cleanAuto && status.lsfgProfile)) return { text: base, changes: [] };
   const words = tokenize(base);
   const managed = status.lsfgProfile === true;
-  const replaceRenderer = managed || s.renderer !== "keep";
+  const replaceRenderer = !status.externalFrame && (managed || s.renderer !== "keep");
   const checkRenderer = replaceRenderer || (s.fsr && s.mlfg);
   const renderer = (value: string) => rendererOf(value, status, checkRenderer);
   const conflictsWithFsr = (key: string) =>
@@ -280,7 +347,7 @@ export function combine(base: string, input: Settings, status: Status, cleanAuto
   const replacesKey = (key: string, value?: string) =>
     (s.fsr && (fsrKeys.test(key) || fgKeys.test(key))) ||
     // Preserve explicit opt-outs such as DISABLE_LSFGVK=1.
-    (managed && ((key.startsWith("LSFGVK_") && lsKeys.test(key)) ||
+    (managed && !status.externalFrame && ((key.startsWith("LSFGVK_") && lsKeys.test(key)) ||
       (key === "ENABLE_LSFG" && value === "1") || (cleanAuto && fgKeys.test(key)))) ||
     (s.renderer !== "keep" && (fgKeys.test(key) || lsKeys.test(key)) &&
       !(s.renderer === "mako" && lsfgOptOut(key, value))) ||
@@ -504,7 +571,10 @@ export function optionWarnings(source: string, status: Status): string[] {
   if (mako > 1 || lsfg > 1) issues.add("프레임 생성 실행 명령 중복");
   const auto = !!status.lsfgProfile;
   const direct = lsfg || seen.get("LSFGVK_ENV") === "1" || seen.get("ENABLE_LSFG") === "1";
-  if (auto && direct) issues.add("LSFG-VK 자동 적용과 직접 설정 중복");
+  if (auto && (seen.get("LSFGVK_ENV") === "1" || seen.get("ENABLE_LSFG") === "1")) issues.add("LSFG-VK 자동 적용과 직접 설정 중복");
+  if ((auto || direct) && (seen.get("DISABLE_LSFGVK") === "1" || seen.get("DISABLE_LSFG") === "1" ||
+      seen.get("ENABLE_LSFG") === "0"))
+    issues.add("LSFG-VK 적용과 비활성 설정이 함께 있습니다.");
   if (mako && (auto || direct)) issues.add("MAKO와 LSFG-VK 동시 지정");
   if ((mako || direct || auto) && mlfg)
     issues.add("MLFG와 다른 프레임 생성 동시 지정");

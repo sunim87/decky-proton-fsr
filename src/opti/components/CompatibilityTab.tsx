@@ -1,3 +1,4 @@
+import { language } from "../../locale/language";
 import { ButtonItem, DialogButton, Focusable, PanelSection, PanelSectionRow, TextField } from "@decky/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { compatibilityCatalog, compatibilityDetail } from "../api";
@@ -40,7 +41,7 @@ function Overview({ result, row }: {
     .filter((text): text is string => !!text && !text.startsWith("Click the compatibility entry link"))
     .map(text => text.replace(/<br\s*\/?>/gi, "\n").replace(/\*\*|`/g, ""));
   return (
-    <PanelSection title={row.name}>
+    <PanelSection {...{translate:"no"}} title={row.name}>
       <PanelSectionRow>
         <Pill color={status[row.status].color}>{status[row.status].title}</Pill>
         {rec.detail["Last Tested Version"] && <Pill>위키 테스트 {rec.detail["Last Tested Version"]}</Pill>}
@@ -82,7 +83,7 @@ function Overview({ result, row }: {
           <ButtonItem layout="below" onClick={() => setMore(!more)}>
             {more ? "위키 원문 접기" : "위키 주의사항 원문 보기"}
           </ButtonItem>
-          {more && <Notice><div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n\n")}</div></Notice>}
+          {more && <Notice><div translate="no" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notes.join("\n\n")}</div></Notice>}
         </PanelSectionRow>
       )}
     </PanelSection>
@@ -220,7 +221,7 @@ export function CompatibilityTab() {
         </PanelSectionRow>
         <PanelSectionRow>
           <div style={{ color: "#becbd7", fontSize: 13, lineHeight: 1.5, margin: "8px 0" }}>
-            {catalog.source === "cache" ? "저장한 위키" : "기본 제공 위키"} · 전체 {catalog.entries.length}개
+            {catalog.source === "cache" ? "저장한 위키" : "기본 제공 위키"} · {`전체 ${catalog.entries.length}개`}
             {" · "}위키에서 작동해도 SteamOS와 기기에 따라 결과가 다를 수 있습니다.
           </div>
         </PanelSectionRow>
@@ -230,7 +231,7 @@ export function CompatibilityTab() {
       <PanelSection>
         <PanelSectionRow>
           <Focusable flow-children="horizontal" style={{ display: "flex", gap: 8, alignItems: "center", margin: "4px 0 6px" }}>
-            <span style={{ flex: 1, fontSize: 14 }}>검색 결과 {rows.length}개{pageCount > 1 && " · " + (page + 1) + " / " + pageCount + "쪽"}</span>
+            <span style={{ flex: 1, fontSize: 14 }}>{`검색 결과 ${rows.length}개`}{pageCount > 1 && ` · ${page + 1} / ${pageCount}쪽`}</span>
             {pageCount > 1 && <>
               <DialogButton style={{ width: "auto" }} disabled={page === 0} onClick={() => turn(page - 1)}>이전</DialogButton>
               <DialogButton style={{ width: "auto" }} disabled={page + 1 >= pageCount} onClick={() => turn(page + 1)}>다음</DialogButton>
@@ -241,8 +242,8 @@ export function CompatibilityTab() {
         {!rows.length && <PanelSectionRow><Notice>검색어나 필터와 일치하는 게임이 없습니다.</Notice></PanelSectionRow>}
         {rows.slice(page * PAGE, (page + 1) * PAGE).map(row => (
           <div key={row.name} data-compat-row={row.name}>
-            <RowButton label={row.name}
-              description={[row.aliases.find(alias => /[가-힣]/.test(alias)), row.inputs].filter(Boolean).join(" · ")}
+            <RowButton label={<span translate="no">{row.name}</span>}
+              description={[language() === "ko" && row.aliases.find(alias => /[가-힣]/.test(alias)), row.inputs].filter(Boolean).join(" · ")}
               right={<span style={{ display: "flex", alignItems: "center", color: "#fff", whiteSpace: "nowrap" }}>
                 {row.directory && <Pill color="#285777">특수 경로</Pill>}
                 <Pill color={status[row.status].color}>{status[row.status].title}</Pill>

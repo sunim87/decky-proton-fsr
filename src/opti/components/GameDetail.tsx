@@ -7,7 +7,7 @@ import {
   PanelSectionRow,
   Tabs,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyAutoSettings, getGame } from "../api";
 import { TABS } from "../config/tabs";
@@ -521,6 +521,7 @@ function GameDetailView({
       }}
     >
       <DetailHeader
+        {...{translate:"no"}}
         gamePath={gamePath}
         title={detail.name}
         onBack={onBack}
@@ -578,7 +579,8 @@ function GameDetailView({
         </div>
       ) : null}
 
-      <div style={{ flexGrow: 1, minHeight: 0, minWidth: 0 }}>
+      <div className={installed && advanced ? "optiAdvancedTabs" : undefined}
+        style={{ flexGrow: 1, minHeight: 0, minWidth: 0 }}>
         <Tabs
           activeTab={tabs.some((tab) => tab.id === activeTab) ? activeTab : "install"}
           onShowTab={(id: string) => {

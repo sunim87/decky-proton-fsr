@@ -1,3 +1,4 @@
+import { t } from "../../locale";
 import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
 import { useRef, useState } from "react";
 import type { MonitorReport } from "../types";
@@ -26,21 +27,21 @@ export function makeSummary(report: MonitorReport, plugin?: string | null, insta
   const count = (n: number) => Number.isSafeInteger(n) && n >= 0 ? n : 0;
   const lines = [
     "Decky OptiScaler " + version(plugin),
-    "OptiScaler 설치 기록 · " + version(installed),
+    t("OptiScaler 설치 기록 · ") + version(installed),
   ];
   if (report.config_error) lines.push("INI 설정 확인 불가");
   else lines.push(
     "INI 설정 · 다음 실행 기준",
     "DX11 " + backend(config.dx11_upscaler) + " / DX12 " + backend(config.dx12_upscaler),
     "Vulkan " + backend(config.vulkan_upscaler),
-    "FSR 4 강제 모델 · " + int8Label(config.fsr4_int8),
-    "프레임 생성 · " + label(config.fg_enabled, { true: "켬", false: "끔", auto: "자동" }),
+    t("FSR 4 강제 모델 · ") + int8Label(config.fsr4_int8),
+    t("프레임 생성 · ") + label(config.fg_enabled, { true: "켬", false: "끔", auto: "자동" }),
   );
   if (report.log_mode) {
     lines.push("별도 로그 설정 · 기본 파일 진단 제외");
   } else if (report.log_present && report.log_size > 0) {
     lines.push(
-      "마지막 로그" + (report.older_than_ini ? " · 설정 저장 전" : "") + (report.log_partial ? " · 일부만 확인" : ""),
+      "마지막 로그" + (report.older_than_ini ? t(" · 설정 저장 전") : "") + (report.log_partial ? t(" · 일부만 확인") : ""),
       "OptiScaler " + version(log.optiscaler_version) + " · " +
         label(log.startup, { loaded: "로드 기록", initialized: "초기화 완료", ended: "종료 기록" }),
       "업스케일러 " + backend(log.upscaler) + " · " +
@@ -49,7 +50,7 @@ export function makeSummary(report: MonitorReport, plugin?: string | null, insta
         " · 경고 " + count(report.counts?.warning),
     );
   } else lines.push("로그 기록 없음");
-  return lines.join("\n");
+  return lines.map(t).join("\n");
 }
 
 export function DiagnosticSummary({ text }: { text: string }) {

@@ -22,7 +22,7 @@ BLOCKED_SLUGS = {
 }
 BLOCKED_HASH = 'bdae1221761ee7162c1f025579b4cc8032685359b86e2c1a8efed01b00ea1be2'
 BLOCKED_APPID = '1222680'
-REFRESH_VERSION = 'proton-fsr-0.1.4'
+REFRESH_VERSION = 'proton-fsr-0.1.5'
 CA_BUNDLES = (
     '/etc/ssl/certs/ca-certificates.crt',  # SteamOS / Arch
     '/etc/ca-certificates/extracted/tls-ca-bundle.pem',
@@ -201,20 +201,25 @@ def validate_recipes(recipes):
     for slug, rule in recipes.items():
         require(re.fullmatch(r'[a-z0-9-]+', slug) and isinstance(rule, dict))
         appid = rule['appid']
-        require(appid is None or isinstance(appid, str) and re.fullmatch(r'[0-9]+', appid))
+        require(appid is None or (isinstance(appid, str) and
+                                  re.fullmatch(r'[1-9][0-9]{0,9}', appid) and int(appid) <= 0xffffffff))
         require(rule.get('approved_type', 'ready') in ('ready', 'other'))
         require(isinstance(rule['version'], str))
         require(isinstance(rule['builds'], list) and
-                all(isinstance(b, str) and re.fullmatch(r'[0-9]+', b) for b in rule['builds']))
+                all(isinstance(b, str) and re.fullmatch(r'[1-9][0-9]{0,19}', b) for b in rule['builds']))
         require(isinstance(rule.get('notes', []), list) and
                 all(isinstance(note, str) for note in rule.get('notes', [])))
         if 'supersedes' in rule:
             replaced = rule['supersedes']
             require(replaced != slug and replaced in recipes and recipes[replaced]['appid'] == appid)
+        # Each download is consumed by moving its hash-named ready file.
+        hashes = set()
         for asset in [rule] + rule.get('extras', []):
             validate_url(asset['url'], FILE_HOST)
             require(asset.get('scope', 'game') == 'game')
             require(re.fullmatch(r'[0-9a-f]{64}', asset['sha256']))
+            require(asset['sha256'] not in hashes)
+            hashes.add(asset['sha256'])
             require(type(asset['size']) is int and 0 < asset['size'] <= LIMIT)
             require(type(asset['unpacked_size']) is int and 0 < asset['unpacked_size'] <= 4 * LIMIT)
             path(asset['payload'])
@@ -233,7 +238,10 @@ def validate_recipes(recipes):
         launch = rule.get('launch', {})
         require(set(launch) <= {'env', 'args'} and re.fullmatch(r'[A-Za-z0-9 +_.=\-]*', launch.get('args', '')))
         for name, value in launch.get('env', {}).items():
-            require(name in ('SteamDeck', 'WINEDLLOVERRIDES') and re.fullmatch(r'[A-Za-z0-9_.,=;\-]+', value))
+            # Match the launch options supported by renderLayers in the UI.
+            require((name == 'SteamDeck' and value == '0') or
+                    (name == 'WINEDLLOVERRIDES' and isinstance(value, str) and
+                     re.fullmatch(r'[a-z0-9_.,-]+=[nb,]+(?:;[a-z0-9_.,-]+=[nb,]+)*', value, re.I | re.ASCII)))
     return recipes
 
 
@@ -511,7 +519,10 @@ class EclipseManager:
                 for item in items:
                     if (item not in matches and not item['supported'] and item.get('modFileUrl')
                             and not item.get('appid') and game_key(item['title']) == game_key(variants[0]['mod_title'])):
-                        variants[0]['notes'].append(f"새 배포본 {item.get('gameVersionEn') or ''} · 검증 대기")
+                        version = (item.get("gameVersionEn") or "").strip()
+                        variants[0]['notes'].append(
+                            f"새 배포본 {version} · 검증 대기" if version else "새 배포본 · 검증 대기"
+                        )
             result.append(dict(variants[0], variants=variants if len(variants) > 1 else []))
         return sorted(result, key=lambda g: (not g['mod_available'], g['name'].lower()))
 

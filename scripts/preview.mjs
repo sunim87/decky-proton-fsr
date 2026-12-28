@@ -15,6 +15,7 @@ const exe = [
 const bundle = (
   await build({
     entryPoints: ["tests/preview.tsx"],
+    jsxImportSource: "react",
     bundle: true,
     write: false,
     format: "iife",
@@ -53,11 +54,15 @@ try {
       u.pathname === "/mock.js"
         ? { body: bundle, contentType: "application/javascript" }
         : u.pathname === "/plugin.js"
-          ? { body: readFileSync("dist/index.js"), contentType: "application/javascript" }
+          ? { body: readFileSync(process.env.DFSR_PREVIEW_BUILD || "dist/index.js"), contentType: "application/javascript" }
           : { body: html, contentType: "text/html" },
     );
   });
   page.setDefaultTimeout(4500);
+  if (process.argv.includes("--languages")) {
+    const { verifyLanguages } = await import("./languages.mjs");
+    await verifyLanguages(page, errors);
+  } else {
   await page.goto("http://localhost/");
   const btn = (name) => page.getByRole("button", { name, exact: typeof name === "string" });
   const click = async (name) => {
@@ -897,6 +902,19 @@ try {
   assert.equal(await page.evaluate(()=>window.options[3489700]),baseline);
   await page.evaluate(()=>localStorage.removeItem("decky-fsr:layers:1:42:3489700"));
 
+  // A wrapper present before our first write belongs to the user.
+  for (const [wrapper, label] of [["~/.lsfg","LSFG-VK"],["/home/deck/.local/bin/mako-run","MAKO"]]) {
+    await setProfiles(label === "MAKO" ? [] : [3489700]);
+    await page.evaluate(w => { window.options[3489700] = w+" %command% -dx12"; },wrapper);
+    await refreshTools();
+    await page.getByText(label+" 적용 중",{exact:true}).waitFor();
+    for (const k of ["LSFG-VK","MAKO"]) assert.ok(await btn(k).isDisabled());
+    assert.ok((await page.locator(".code").textContent()).includes(wrapper+" %command% -dx12"));
+    await click("복사");
+    await btn("복사됨").waitFor();
+    assert.ok((await page.evaluate(()=>window.copied)).includes(wrapper+" %command% -dx12"));
+  }
+  await page.evaluate(()=>{window.options[3489700]='WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12'});
   // Registration while the confirmation dialog is open must cancel the old MAKO write.
   await setProfiles([]);
   await refreshTools();
@@ -1129,6 +1147,7 @@ try {
   await page.locator("article").screenshot({ path: `dist/${stem}-v${version}-preview.png` });
   assert.deepEqual(errors, []);
   console.log("Production ESM smoke test passed with mocked Decky and Steam.");
+  }
 } finally {
   await browser.close();
 }

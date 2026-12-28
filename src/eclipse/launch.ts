@@ -1,3 +1,4 @@
+import { checkLegacyFrames } from "../commands";
 import { acknowledgeEclipse, eclipseChange, exclusive, type Recipe } from "../layers";
 import { account, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet } from "../steam";
 import { callable } from "@decky/api";
@@ -54,6 +55,7 @@ async function writeAndVerify(pending: Task) {
     const options = change?.value ?? pending.options;
     const allowed = change ? [current, options] : pending.allowed;
     if (!allowed.includes(current)) throw new Error(conflict);
+    if (!change) checkLegacyFrames(current,options);
     if (!unchanged(pending, await launchTask(appid))) throw new Error("시작 옵션 작업이 변경되었습니다.");
     if (owner !== account() || (await currentLaunchOptions(appid)) !== current || owner !== account())
       throw Error(conflict);

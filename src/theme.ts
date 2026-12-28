@@ -6,7 +6,7 @@ const colorTrack = ':is(.SliderTrack,[class*="gamepadslider_SliderTrack_"]' +
   (track ? ',[class~="' + CSS.escape(track) + '"]' : '') + ')';
 
 export const css = `
-.dfsr{color:#f1f6fc;font:normal 14px/1.4 "Motiva Sans","Malgun Gothic",sans-serif;letter-spacing:-.12px;text-align:left;padding:0 10px 22px;--mint:#61e4d5;--dim:#a4b9c9;--border:#ffffff15;--base:#101d29;--blue:#7fd9f7}
+.dfsr{color:#f1f6fc;font:normal 14px/1.4 "Motiva Sans","Noto Sans CJK KR","Malgun Gothic",sans-serif;letter-spacing:-.12px;text-align:left;padding:0 10px 22px;--mint:#61e4d5;--dim:#a4b9c9;--border:#ffffff15;--base:#101d29;--blue:#7fd9f7}
 .dfsr *{box-sizing:border-box}
 .dfsr .h,.dfsr .b{display:flex;align-items:center;gap:7px}
 .dfsr .h>*{min-width:0}
@@ -48,7 +48,7 @@ export const css = `
 .dfsr .optiTools button:not(.b),.dfsr.optiPage [data-back],.dfsr .optiQuick button:not(.b){background:#273b4b!important;color:#edf6ff!important}
 .dfsr.optiPage button:not(.b,:disabled):is(:focus,.gpfocus,:hover),.dfsr .optiQuick button:not(.b,:disabled):is(:focus,.gpfocus,:hover){background:#d0fafb!important;color:#062532!important;outline:2px solid #5ddbe766}
 .dfsr .b.game{background:#1b2c3c!important;padding:8px 10px!important;min-height:48px;gap:10px;border-color:#ffffff0d!important}
-.dfsr .gname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;display:block;font-weight:600}
+.dfsr .gname{white-space:normal;overflow-wrap:anywhere;min-width:0;font-size:14px;display:block;font-weight:600}
 .dfsr .grow{flex:1;min-width:0;text-align:left}
 .dfsr .detail,.dfsr .muted,.dfsr .hint{font-size:12px;color:var(--dim);line-height:1.48;font-weight:400}
 .dfsr .detail{display:block;font-size:11.5px}
@@ -122,4 +122,27 @@ export const css = `
   background:var(--hud-ramp)!important;--left-track-color:transparent!important;--colored-toggles-main-color:transparent!important;
   box-shadow:0 0 0 1px #b6cee485; border-radius:5px
 }
+.dfsr[lang=ja]{font-family:"Motiva Sans","Noto Sans CJK JP","Yu Gothic UI","Meiryo",sans-serif}
+.dfsr[lang=zh-cn]{font-family:"Motiva Sans","Noto Sans CJK SC","Microsoft YaHei UI",sans-serif}
+.dfsr[lang=zh-tw]{font-family:"Motiva Sans","Noto Sans CJK TC","Microsoft JhengHei UI",sans-serif}
+.dfsr .langPicker{padding:4px 8px}
+.dfsr .langPicker .key{white-space:normal;text-align:right;max-width:66%}
+.dfsr[lang]:not([lang=ko]) :is(.b,.detail,.muted,.heading,.hint,.warn,.grow){overflow-wrap:anywhere;min-width:0}
+.dfsr[lang]:not([lang=ko]) :is(.optiLinks,.optiStrip) .b{white-space:normal!important}
+.dfsr[lang]:not([lang=ko]) .tag{white-space:normal;text-align:center;max-width:53%;line-height:1.35;padding-block:3px}
+.dfsr[lang]:not([lang=ko]) .key{white-space:normal;text-align:right;max-width:57%}
+.dfsr[lang]:not([lang=ko]) .tabs .tab{font-size:12px!important;flex:1 1 auto;white-space:normal!important;height:auto;min-height:39px}
+/* Let longer tab names use the space left by Opti and Eclipse. */
+.dfsr:is([lang=ja],[lang=zh-tw]) > .tabs > .b.tab{width:auto;white-space:nowrap!important}
+/* Keep all seven settings tabs between Steam's L1 and R1 legends. */
+@media (max-width:960px){
+  .dfsr.optiPage[lang=en] .optiAdvancedTabs [role=tab]{
+    min-width:0!important;padding-inline:8px!important;text-transform:none!important
+  }
+  .dfsr.optiPage[lang=en] .optiAdvancedTabs [role=tab] > span{
+    padding-inline:0!important;letter-spacing:normal;text-transform:none!important
+  }
+}
+.dfsr[lang]:not([lang=ko]) .b{height:auto;line-height:1.32!important}
+.dfsr[lang]:not([lang=ko]) .hudLevels + .line .detail{white-space:normal}
 `;

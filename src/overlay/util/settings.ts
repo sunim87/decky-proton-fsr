@@ -80,10 +80,10 @@ export class RunningApps {
     try {
       const app=Router?.MainRunningApp;
       if (app == null) return DEFAULT_APP;
-      const id=app.appid;
+      const id: unknown = app.appid;
       const normalized=this.normalizeId(id);
       // A partial overview may be published before Steam resolves the ID.
-      return normalized !== DEFAULT_APP || id === 0 || String(id) === "0" ? normalized : undefined;
+      return normalized !== DEFAULT_APP || id === 0 || id === "0" ? normalized : undefined;
     } catch {
       return undefined;
     }
@@ -350,6 +350,9 @@ export class Settings {
   }
 
   private static hasGlobalLevel=false;
+  // Older configs can contain both forms of a shortcut ID. Preserve the
+  // original unsigned entry while editing the same signed entry as before.
+  private static shortcutConflicts = new Map<string,perAppSetting>();
   private static rememberGlobal(current:number) {
     if (this.hasGlobalLevel || current === -1) return;
     this._instance.perAppSetting[DEFAULT_APP].index = current;
@@ -372,6 +375,7 @@ export class Settings {
     // Unless storage supplies a global profile, use the live level *after*
     // the async read. The user may change it while the editor is loading.
     this.hasGlobalLevel=false;
+    this.shortcutConflicts.clear();
     // A failed first probe should not prevent the polling listener from
     // reconnecting once Steam and MangoApp finish starting.
     const initial=current===-1 ? await Backend.getSteamIndex().catch(()=>-1) : current;
@@ -845,6 +849,13 @@ export class Settings {
         const app=RunningApps.normalizeId(id);
         if(app===DEFAULT_APP && id!==DEFAULT_APP) continue;
         if(app===DEFAULT_APP) this.hasGlobalLevel=true;
+        // Object.entries visits the unsigned array-index key before its
+        // negative alias, except 0xffffffff, which is not an array index.
+        if(id.startsWith("-")){
+          const original=loadSetting.perAppSetting?.[app];
+          if(original && Number.isInteger(original.index) && original.index>=0 && original.index<=4)
+            this.shortcutConflicts.set(app,new perAppSetting(original.overwrite===true,original.index));
+        } else if(this.shortcutConflicts.has(app)) continue;
         this._instance.perAppSetting[app]=new perAppSetting(app!==DEFAULT_APP && item.overwrite===true,item.index);
       }
 
@@ -892,6 +903,7 @@ export class Settings {
     const running=RunningApps.currentId();
     if(running===undefined || id==="0" || RunningApps.normalizeId(id)!==id || running===id) return false;
     if(!this.editing) return null;
+    if(this.shortcutConflicts.has(id)) return false;
     const profiles=this._instance.perAppSetting, entry=profiles[id];
     if(!entry?.overwrite || entry.index!==index) return false;
     delete profiles[id];
@@ -914,6 +926,10 @@ export class Settings {
     try {
       const settingsJson = JSON.parse(JSON.stringify(this._instance, (key,value) => key === "bVisible" ? undefined : value));
       if (!this.hasGlobalLevel) delete settingsJson.perAppSetting[DEFAULT_APP];
+      for (const [id,original] of this.shortcutConflicts) {
+        settingsJson.perAppSetting[String(Number(id) | 0)] = settingsJson.perAppSetting[id];
+        settingsJson.perAppSetting[id] = original;
+      }
       return await Backend.setSettings(settingsJson);
     } catch (error) {
       console.error("오버레이 설정 저장 실패", error);

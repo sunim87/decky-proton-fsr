@@ -1,3 +1,6 @@
+import pkg from "../../../package.json";
+import { wikiErrorText } from "../wikiDisplay";
+import { language } from "../../locale/language";
 import {
   ButtonItem,
   Field,
@@ -5,7 +8,7 @@ import {
   PanelSectionRow,
   ToggleField,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getPref, getWikiStatus, refreshWiki } from "../api";
 import {
@@ -179,14 +182,14 @@ export function SettingsTab({ status }: Readonly<{ status: PayloadStatus | null 
       }
       if (result.meta?.error) {
         toaster.toast({ title: "위키 새로고침 실패", body: result.count > 0
-          ? `저장된 게임 목록 ${result.count}개를 계속 사용합니다.` : result.meta.error });
+          ? `저장된 게임 목록 ${result.count}개를 계속 사용합니다.` : wikiErrorText(result.meta.error) });
         return;
       }
       toaster.toast({
         title: result.count > 0 ? "호환성 목록 다운로드 완료" : "아직 다운로드하지 못했습니다",
         body: result.count > 0
           ? `${result.count}개 항목.`
-          : String(result.meta?.error ?? "위키에 연결하지 못했습니다."),
+          : wikiErrorText(result.meta?.error ?? "위키에 연결하지 못했습니다."),
       });
     } catch (exc) {
       toaster.toast({ title: "아직 다운로드하지 못했습니다", body: String(exc) });
@@ -276,7 +279,7 @@ export function SettingsTab({ status }: Readonly<{ status: PayloadStatus | null 
               {wiki.error ? (
                 <>
                   {" "}
-                  최근 새로고침에 실패하여 기존 목록을 사용하고 있습니다. <Mono>{wiki.error}</Mono>
+                  최근 새로고침에 실패하여 기존 목록을 사용하고 있습니다. <Mono>{wikiErrorText(wiki.error)}</Mono>
                 </>
               ) : wiki.revalidating && polls >= MAX_STATUS_POLLS ? (
                 " 목록 갱신이 지연됩니다. 잠시 후 다시 확인하세요."
@@ -291,7 +294,7 @@ export function SettingsTab({ status }: Readonly<{ status: PayloadStatus | null 
             // list will not download, every game reads as "not in the list",
             // and without the actual error there is nothing to act on.
             <Notice tone="error" title="호환성 목록을 다운로드하지 못했습니다">
-              자동 설정에는 이 목록이 필요합니다. 목록이 없으면 모든 게임이 위키에 없는 것처럼 표시됩니다. {wiki.error ? <Mono>{wiki.error}</Mono> : null}
+              자동 설정에는 이 목록이 필요합니다. 목록이 없으면 모든 게임이 위키에 없는 것처럼 표시됩니다. {wiki.error ? <Mono>{wikiErrorText(wiki.error)}</Mono> : null}
             </Notice>
           )}
         </PanelSectionRow>
@@ -314,7 +317,7 @@ export function SettingsTab({ status }: Readonly<{ status: PayloadStatus | null 
                   label="마지막 시도"
                   value={
                     wiki.last_attempt
-                      ? new Date(wiki.last_attempt * 1000).toLocaleString()
+                      ? new Date(wiki.last_attempt * 1000).toLocaleString(language())
                       : "아직 시도하지 않음"
                   }
                 />
@@ -328,7 +331,8 @@ export function SettingsTab({ status }: Readonly<{ status: PayloadStatus | null 
         <PanelSectionRow>
           <Field bottomSeparator="none" focusable>
             <div style={{ width: "100%" }}>
-              <KeyValue label="플러그인 버전" value={status?.plugin_version ?? "—"} />
+              <KeyValue label="Decky Proton FSR" value={pkg.version} />
+              <KeyValue label="Decky OptiScaler 모듈" value={status?.plugin_version ?? "—"} />
               <KeyValue label="기본 제공 OptiScaler" value={status?.optiscaler_version ?? "—"} />
               <KeyValue
                 label="배포 파일"

@@ -1,4 +1,6 @@
 /** Translate display text only; never use the result as an INI value or identifier. */
+import { t } from "../../locale";
+
 const LABELS: Record<string, string> = {
   "game's default": "게임 기본값", "disabled": "꺼짐", "Disabled": "꺼짐",
   "true": "켜짐", "false": "꺼짐", "auto": "자동",
@@ -13,18 +15,23 @@ const LABELS: Record<string, string> = {
   "DLSS when capable gpu, FSR4 when capable gpu, XeSS otherwise": "지원 GPU에서는 DLSS 또는 FSR 4, 그 외에는 XeSS",
 };
 export function valueLabel(text: string): string {
-  return LABELS[text] ?? text
-    .replace("native DX11, Arc only", "네이티브 DX11, Arc 전용")
-    .replace("native DX11", "네이티브 DX11")
-    .replace("native VK", "네이티브 Vulkan")
-    .replace("native FSR", "네이티브 FSR")
-    .replace("dx11on12", "DX12 기반 DX11")
-    .replace("VKon12", "DX12 기반 Vulkan");
+  if (Object.prototype.hasOwnProperty.call(LABELS, text)) return t(LABELS[text]);
+  return text.replace(/native DX11, Arc only|native DX11|native VK|native FSR|dx11on12|VKon12/g,
+    part => t(BACKENDS[part]));
 }
 
+const BACKENDS: Record<string, string> = {
+  "native DX11, Arc only": "네이티브 DX11, Arc 전용",
+  "native DX11": "네이티브 DX11",
+  "native VK": "네이티브 Vulkan",
+  "native FSR": "네이티브 FSR",
+  "dx11on12": "DX12 기반 DX11",
+  "VKon12": "DX12 기반 Vulkan",
+};
+
 export function libraryLabel(name: string): string {
-  return name.replace(/^Internal Storage$/, "내부 저장소")
-    .replace(/^SD Card(?= \(|$)/, "SD 카드")
-    .replace(/^External Drive(?= \(|$)/, "외장 드라이브")
-    .replace(/^Non-Steam Games$/, "비 Steam 게임");
+  return name.replace(/^Internal Storage$/, t("내부 저장소"))
+    .replace(/^SD Card(?= \(|$)/, t("SD 카드"))
+    .replace(/^External Drive(?= \(|$)/, t("외장 드라이브"))
+    .replace(/^Non-Steam Games$/, t("비 Steam 게임"));
 }

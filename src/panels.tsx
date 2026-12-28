@@ -28,7 +28,7 @@ export function Options({
   setup: () => void;
 }) {
   const [more, setMore] = useState(false);
-  const managed = status.lsfgProfile === true;
+  const managed = !!status.externalFrame || status.lsfgProfile === true;
   const needs = s.fsr && !s.builtin && status.state !== "installed";
   return (
     <>
@@ -112,14 +112,16 @@ export function Options({
 export function FrameControls({s, status, update, opti = false}: {
   s: Settings; status: Status; update: (v: Partial<Settings>) => void; opti?: boolean;
 }) {
-  const managed = status.lsfgProfile === true;
+  const managed = !!status.externalFrame || status.lsfgProfile === true;
   const issue = lsfgIssue(s.renderer, status);
   return (
       <div className="card">
         <div className="h heading">
           <Icon name="spark" />
           <span className="grow">프레임 생성</span>
-          {managed && <span className="tag">LSFG-VK 자동 적용</span>}
+          {managed && <span className="tag">{status.externalFrame === "multiple" ? "명령어 중복" :
+            status.externalFrame === "mako" ? "MAKO 적용 중" :
+            status.externalFrame === "lsfg" ? "LSFG-VK 적용 중" : "LSFG-VK 자동 적용"}</span>}
         </div>
         <Row cls="seg">
           {(["keep", "mako", "lsfg"] as Renderer[]).map((k, i) => (
@@ -134,7 +136,14 @@ export function FrameControls({s, status, update, opti = false}: {
             </Btn>
           ))}
         </Row>
-        {managed && (
+        {status.externalFrame && (
+          <div className="hint" role="status">
+            {status.externalFrame === "multiple" || (status.externalFrame === "mako" && status.lsfgProfile)
+              ? "프레임 생성 설정이 겹칩니다. 기존 명령어를 유지하므로 해당 플러그인에서 하나만 남겨 주세요."
+              : "기존 시작 옵션의 프레임 생성 명령어를 유지합니다. 변경하려면 해당 플러그인에서 해제한 뒤 시작 옵션을 다시 읽으세요."}
+          </div>
+        )}
+        {managed && !status.externalFrame && (
           <div className="hint" role="status">
             Decky LSFG-VK 플러그인에서 이 게임에 자동 적용을 설정했습니다.
             {!status.lsfgLayer || status.lsfgDll === false

@@ -1,5 +1,5 @@
 import { DialogButton } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { useEffect, useState } from "react";
 import { FaStar, FaRegStar } from "react-icons/fa";
 

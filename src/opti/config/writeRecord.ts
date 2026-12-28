@@ -1,4 +1,4 @@
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { writeConfig } from "../api";
 import type { ConfigPreview, ConfigValues, OptionChange, WriteConfigResult } from "../types";
 

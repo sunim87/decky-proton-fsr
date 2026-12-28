@@ -100,5 +100,6 @@ export const VALUE_LABELS: Record<string, Record<string, string>> = {
 };
 
 export function curatedLabel(optionId: string, value: string): string | undefined {
-  return VALUE_LABELS[optionId]?.[value];
+  const labels = VALUE_LABELS[optionId];
+  return labels && Object.prototype.hasOwnProperty.call(labels, value) ? labels[value] : undefined;
 }

@@ -2,6 +2,7 @@ import type { ConfigValues, OptionMeta } from "../types";
 import { valueLabel } from "./koValues";
 import { curatedLabel } from "./labels";
 import { optionById } from "./tabs";
+import { t } from "../../locale";
 
 export const AUTO = "auto";
 
@@ -62,8 +63,11 @@ export function optionId(option: OptionMeta): string {
 }
 
 export function labelFor(option: OptionMeta, value: string): string {
-  if (isAuto(value)) return "자동";
-  return valueLabel(curatedLabel(optionId(option), value) ?? option.optionLabels?.[value] ?? value);
+  if (isAuto(value)) return t("자동");
+  const curated = curatedLabel(optionId(option), value);
+  if (curated !== undefined) return t(curated);
+  const labels = option.optionLabels;
+  return valueLabel(labels && Object.prototype.hasOwnProperty.call(labels, value) ? labels[value] : value);
 }
 
 /** Count of explicitly-set options within a set of sections. */

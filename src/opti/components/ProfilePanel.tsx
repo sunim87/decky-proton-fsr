@@ -5,7 +5,7 @@ import { configProfiles, type QualityDifference, type QualitySlot } from "../api
 import { optionById } from "../config/tabs";
 import { labelFor } from "../config/values";
 import type { ConfigValues } from "../types";
-import { Notice } from "./Common";
+import { NamedPrompt, Notice } from "./Common";
 import { Pager } from "./ConfigTab";
 
 interface Props {
@@ -61,8 +61,8 @@ function DifferenceList({ rows, slots }: { rows: QualityDifference[]; slots: Qua
   return (
     <div data-profile-comparison="" style={{ marginTop: 8, padding: "3px 9px", background: "rgba(0,0,0,.2)", borderRadius: 5 }}>
       <div style={{ ...grid, fontWeight: 600, color: "#bde7ff" }}>
-        <span style={{ textAlign: "left" }}>차이 {rows.length}개</span>
-        <span>{slotName(slots[0])}</span><span>현재</span><span>{slotName(slots[1])}</span>
+        <span style={{ textAlign: "left" }}>{`차이 ${rows.length}개`}</span>
+        <span translate="no">{slotName(slots[0])}</span><span>현재</span><span translate="no">{slotName(slots[1])}</span>
       </div>
       {rows.slice(page * 5, page * 5 + 5).map(({ id, a, current, b }) => {
         const option = optionById(id);
@@ -226,7 +226,7 @@ export function ProfilePanel({
                     return (
                       <div key={slot.slot} style={{ padding: "9px 0", borderBottom: "1px solid #ffffff24" }}>
                         <div style={{ ...row, gap: 10 }}>
-                          <strong style={{ flex: "1 1 160px", fontSize: 15, overflowWrap: "anywhere" }}>{slotName(slot)}</strong>
+                          <strong translate="no" style={{ flex: "1 1 160px", fontSize: 15, overflowWrap: "anywhere" }}>{slotName(slot)}</strong>
                           <Focusable flow-children="horizontal" style={{ ...row, flex: "2 1 270px", minWidth: 0 }}>
                             <DialogButton style={button} disabled={!count}
                               onClick={() => choose(slot, "restore")}>
@@ -262,7 +262,7 @@ export function ProfilePanel({
                         )}
                         {active && pending.action === "delete" && (
                           <div style={{ paddingTop: 8 }}>
-                            <Notice tone="warn">‘{slotName(slot)}’ 프로필을 삭제할까요? 현재 게임 설정은 유지됩니다.</Notice>
+                            <Notice tone="warn"><NamedPrompt message="‘{0}’ 프로필을 삭제할까요? 현재 게임 설정은 유지됩니다." values={[slotName(slot)]} /></Notice>
                             <Focusable flow-children="horizontal" style={{ ...row, marginTop: 6 }}>
                               <DialogButton style={button} onClick={cancel}>취소</DialogButton>
                               <DialogButton style={button} onClick={() => void perform(pending)}>{slot.slot} 삭제 확인</DialogButton>
@@ -271,9 +271,9 @@ export function ProfilePanel({
                         )}
                         {active && (pending.action === "restore" || pending.action === "save") && (
                           <div style={{ paddingTop: 8 }}>
-                            {pending.action === "save"
-                              ? `기존 ${slotName(slot)} 프로필을 현재 설정으로 바꿀까요?`
-                              : `현재 설정을 ${slotName(slot)} 프로필로 바꿀까요? 현재값을 보관하려면 다른 칸에 먼저 저장하세요.`}
+                            <NamedPrompt values={[slotName(slot)]} message={pending.action === "save"
+                              ? "기존 {0} 프로필을 현재 설정으로 바꿀까요?"
+                              : "현재 설정을 {0} 프로필로 바꿀까요? 현재값을 보관하려면 다른 칸에 먼저 저장하세요."} />
                             {slot.partial && <div>{pending.action === "save"
                               ? "이전에 저장하지 않은 항목도 현재값으로 함께 저장합니다."
                               : "이전에 저장하지 않은 항목은 현재값을 유지합니다."}</div>}

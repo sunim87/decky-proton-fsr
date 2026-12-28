@@ -298,8 +298,8 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         # A verified .ready file is renamed into work on the same filesystem.
         # Only uncached archives need space for parts and a second assembly copy.
         missing = [a.get("size", 0) for a in assets if not manager.downloads._ready(a)]
-        required = sum(missing) + max(missing, default=0) + unpacked + 64*1024**2
-        if shutil.disk_usage(manager.runtime).free < required:
+        required = sum(missing) + max(missing, default=0) + unpacked
+        if not manager.downloads.reserve_space(required):
             raise ValueError('모드 다운로드와 압축 해제를 위한 공간이 부족합니다.')
         downloaded = 0
         for n,asset in enumerate(assets):
@@ -350,7 +350,9 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             device=directory.stat().st_dev
             previous=reservations.get(device,(directory,0))
             reservations[device]=(directory,previous[1]+amount)
-        if any(shutil.disk_usage(directory).free<amount+64*1024**2 for directory,amount in reservations.values()):
+        shared_bytes = reservations.get(manager.runtime.stat().st_dev, (None, 0))[1]
+        if not manager.downloads.reserve_space(shared_bytes) or any(
+                shutil.disk_usage(directory).free < amount + 64*1024**2 for directory,amount in reservations.values()):
             raise ValueError('같은 저장 장치에 모드와 원본 백업을 함께 저장할 공간이 부족합니다.')
         state=dict(format=2,slug=slug,appid=str(appid),root=str(root),roots={k:str(v) for k,v in roots.items()},
                    build=game['build'],phase='applying',entries=entries,transaction_id=uuid.uuid4().hex,

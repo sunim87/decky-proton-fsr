@@ -1,7 +1,13 @@
+import { t } from "../../locale";
 import { Field, Focusable, PanelSectionRow } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import type { ReactNode } from "react";
 import type { AutoPlan, InstallInfo } from "../types";
+
+/** Translate the prompt first, then insert names exactly as entered. */
+export function NamedPrompt({ message, values }: {message: string; values: Array<string | number>}) {
+  return <span translate="no">{t(message).replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)]))}</span>;
+}
 
 export function installWarning(install: InstallInfo) {
   return [
@@ -12,7 +18,7 @@ export function installWarning(install: InstallInfo) {
 
 export function notifyPreservedFiles(game: string, folder: unknown) {
   if (typeof folder === "string" && folder) {
-    toaster.toast({ title: "외부에서 변경된 파일 보관", body: game + " · 설치 폴더 안의 " + folder });
+    toaster.toast({ title: "외부에서 변경된 파일 보관", body: game + t(" · 설치 폴더 안의 ") + folder });
   }
 }
 
@@ -117,6 +123,9 @@ export function Mono({ children }: { children: ReactNode }) {
     </code>
   );
 }
+
+// Monospace previews contain literal commands, filenames and configuration values.
+Mono.literalText = true;
 
 /** A tappable row used for lists of libraries, games and folders. */
 export function RowButton({

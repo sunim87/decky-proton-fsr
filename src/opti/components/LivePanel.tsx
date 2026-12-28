@@ -135,8 +135,9 @@ export function LivePanel({ targetDir, status, onChanged }: Props) {
     chain
   ) : status.attached ? (
     <Notice tone="success" title="실행 중인 게임에 연결됨">
-      프레임 생성
-      {status.can_switch_upscaler ? "과 업스케일러가" : "이"} 즉시 적용됩니다.
+      {status.can_switch_upscaler
+        ? "프레임 생성과 업스케일러 변경 사항이 즉시 적용됩니다."
+        : "프레임 생성 변경 사항이 즉시 적용됩니다."}
       {status.can_switch_upscaler ? "" : ` ${upscalerBlockedReason(status)}`}
     </Notice>
   ) : status.state === "failed" ? (

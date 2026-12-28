@@ -75,6 +75,20 @@ class DiscoveryTests(unittest.TestCase):
         self.assertTrue(game['verification_pending'])
         self.assertFalse(game['can_install'])
 
+    def test_pending_release_without_a_version_has_a_localizable_notice(self):
+        self.steam("1285190", "Borderlands 4", "26007962")
+        items = self.manager.catalog()["items"]
+        release = next(x for x in items if x["slug"] == "borderlands-4")
+        for version in (None, "  ", " 1.12 "):
+            with self.subTest(version=version):
+                pending = dict(release, slug="unreviewed-variant", appid=None, supported=False,
+                               gameVersionEn=version)
+                with patch.object(self.manager, "catalog", return_value={"items": [release, pending]}):
+                    game = self.manager.game("1285190")
+                expected = "새 배포본 1.12 · 검증 대기" if version and version.strip() else "새 배포본 · 검증 대기"
+                self.assertIn(expected, game["notes"])
+                self.assertEqual(game["mod_slug"], "borderlands-4")
+
     def test_malformed_library_item_journal_and_cache_are_isolated(self):
         self.steam('2358720', 'Game A', '21393610')
         self.steam('123', 'Game B')

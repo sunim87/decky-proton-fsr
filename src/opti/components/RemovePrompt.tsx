@@ -1,8 +1,9 @@
+import { t as displayText } from "../../locale";
 import { ConfirmModal, DropdownItem, ToggleField } from "@decky/ui";
 import { useState } from "react";
 import { launchChoices, resolveChoice } from "../launchOptions";
 import type { LaunchAction, LaunchState } from "../launchOptions";
-import { Mono, Notice } from "./Common";
+import { Mono, NamedPrompt, Notice } from "./Common";
 
 /**
  * The question removing OptiScaler has always had and never asked.
@@ -63,16 +64,18 @@ export function RemovePrompt({
       onCancel={onCancel}
       onOK={() => onConfirm(action, remember && !chosen?.manualOnly)}
     >
-      <div style={{ fontSize: "14px", lineHeight: 1.5 }}>
-        {external
-          ? `${gameName}에서 확인된 OptiScaler 프록시와 OptiScaler.ini를 제거합니다. 해당 프록시의 기존 백업이 있으면 복원합니다. 외부 DLL, 로그와 모드 폴더는 유지합니다.`
+      <div style={{ fontSize: "14px", lineHeight: 1.5, overflowWrap: "anywhere" }}>
+        <NamedPrompt values={[gameName, backedUp]} message={external
+          ? "{0}에서 확인된 OptiScaler 프록시와 OptiScaler.ini를 제거합니다. 해당 프록시의 기존 백업이 있으면 복원합니다. 외부 DLL, 로그와 모드 폴더는 유지합니다."
+          : backedUp === 1
+          ? "{0}의 설정을 제거하고 백업한 파일 한 개를 복원합니다."
           : backedUp > 0
-          ? `${gameName}의 설정을 제거하고 백업한 ${backedUp}개 파일을 복원합니다.`
-          : `${gameName}에서 OptiScaler 파일과 설정을 제거합니다.`}
+          ? "{0}의 설정을 제거하고 백업한 {1}개 파일을 복원합니다."
+          : "{0}에서 OptiScaler 파일과 설정을 제거합니다."} />
         {filename && !external ? (
           <>
             {" "}
-            <span style={{ whiteSpace: "nowrap" }}><Mono>{filename}</Mono></span> 파일도 함께 제거됩니다.
+            <Mono>{filename}</Mono> 파일도 함께 제거됩니다.
           </>
         ) : null}
       </div>
@@ -88,8 +91,8 @@ export function RemovePrompt({
       {launch?.current === null && (
         <Notice tone="warn" title="현재 Steam 시작 옵션을 읽지 못했습니다">
           {launch.recorded !== null
-            ? "‘현재 옵션 유지’로 제거하면 백업을 유지합니다. 이후 설치 안내에서 복원할 수 있습니다."
-            : "설치 전 백업이 없습니다. ‘현재 옵션 유지’를 선택하면 Steam 설정은 그대로 남습니다."}
+            ? "Steam 설정과 백업을 유지합니다. 이후 설치 안내에서 복원할 수 있습니다."
+            : "설치 전 백업이 없습니다. Steam 설정은 그대로 유지합니다."}
         </Notice>
       )}
       {asked && usingSaved ? (
@@ -102,14 +105,14 @@ export function RemovePrompt({
         <>
           {restore?.manualOnly && launch?.recorded != null && (
             <Notice tone="warn" title="설치 전 시작 옵션">
-              <Mono>{launch.recorded || "없음"}</Mono>
+              <Mono>{launch.recorded || displayText("없음")}</Mono>
               <div>복원을 선택하면 설치 후 추가한 옵션도 사라질 수 있습니다.</div>
             </Notice>
           )}
           <DropdownItem
             key={action}
             label="Steam 시작 옵션"
-            description={chosen?.description}
+            description={chosen?.value && chosen.description === chosen.value ? <span translate="no">{chosen.description}</span> : chosen?.description}
             rgOptions={choices.map((choice) => ({ data: choice.action, label: choice.label }))}
             selectedOption={action}
             bottomSeparator="none"

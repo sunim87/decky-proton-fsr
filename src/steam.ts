@@ -1,3 +1,4 @@
+import { language } from "./locale/language";
 import { callable } from "@decky/api";
 import { Router } from "@decky/ui";
 import { settings, type Status, type Settings } from "./commands";
@@ -122,6 +123,9 @@ export function appPage(): number {
     return 0;
   }
 }
+function isShortcut(row: Overview) {
+  return row.app_type === 1073741824 || !!row.BIsShortcut?.();
+}
 export async function library(retry = true): Promise<Game[]> {
   const owner = account();
   const list = new Map<number, Game>();
@@ -129,7 +133,7 @@ export async function library(retry = true): Promise<Game[]> {
     if (!row) return;
     const id = appId(row.appid);
     if (!id) return;
-    const shortcut = row.app_type === 1073741824 || id >= 0x80000000 || !!row.BIsShortcut?.();
+    const shortcut = id >= 0x80000000 || isShortcut(row);
     if (!force && !shortcut && row.app_type && ![1, 8, 65536].includes(row.app_type)) return;
     const previous = list.get(id);
     const name = row.display_name?.trim();
@@ -154,7 +158,7 @@ export async function library(retry = true): Promise<Game[]> {
     for (const a of steam.appStore?.allApps || [])
       try {
         const known = list.get(appId(a.appid));
-        if (known && known.name !== "App " + known.id && known.last) continue;
+        if (known && known.name !== "App " + known.id && known.last && (known.shortcut || !isShortcut(a))) continue;
         if (a.local_per_client_data?.installed || a.BIsInstalled?.()) collect(a);
       } catch {}
   } catch {}
@@ -180,7 +184,7 @@ export async function library(retry = true): Promise<Game[]> {
       Number(b.running) - Number(a.running) ||
       Number(b.id === page) - Number(a.id === page) ||
       b.last - a.last ||
-      a.name.localeCompare(b.name, "ko"),
+      a.name.localeCompare(b.name, language()),
   );
 }
 
@@ -282,11 +286,31 @@ export function optionGame(appid: string): Game {
   const id = appId(appid);
   if (!id || !/^-?[1-9]\d*$/.test(appid)) throw Error("Steam 게임 ID를 확인하세요.");
   let shortcut = id >= 0x80000000;
-  try {
-    const overview = steam.appStore?.GetAppOverviewByAppID?.(id);
-    if (overview && appId(overview.appid) === id)
-      shortcut ||= overview.app_type === 1073741824 || !!overview.BIsShortcut?.();
-  } catch { /* The overview store may be reconnecting. */ }
+  if (!shortcut) {
+    // Steam can publish the library before the overview lookup is ready.
+    // Do not cache this across users or use a row from a different game.
+    let resolved = false;
+    try {
+      const row = steam.appStore?.GetAppOverviewByAppID?.(id);
+      if (row && appId(row.appid) === id) {
+        shortcut = isShortcut(row);
+        resolved = shortcut || typeof row.BIsShortcut === "function" || !!row.app_type;
+      }
+    } catch { /* Try the local collections below. */ }
+    if (!resolved) {
+      for (const source of ["localGamesCollection", "deckDesktopApps"] as const) {
+        try {
+          shortcut = !!steam.collectionStore?.[source]?.allApps?.some(row =>
+            appId(row?.appid) === id && isShortcut(row));
+          if (shortcut) break;
+        } catch { /* Collections reconnect independently. */ }
+      }
+      if (!shortcut) try {
+        shortcut = !!steam.appStore?.allApps?.some(row =>
+          appId(row?.appid) === id && isShortcut(row));
+      } catch { /* No overview available. */ }
+    }
+  }
   return {id, shortcut, name:appid, last:0};
 }
 export async function liveOptions(appid:string){
@@ -388,7 +412,7 @@ export function usesDll(b: Backup | null, path: string): boolean {
   const escaped = path.replace(/'/g, "'\\''");
   const contains = (value?: string) =>
     typeof value === "string" && (value.includes(path) || value.includes(escaped));
-  return contains(b.after) || (b.pending === true && contains(b.previousAfter));
+  return contains(b.after) || (b.pending === true && contains(b.previousAfter ?? b.before));
 }
 const unknown = "session-" + Date.now().toString(36);
 const ns = () => "decky-fsr:v1:" + (account() || unknown) + ":";
@@ -427,7 +451,9 @@ export function savePrefs(s: Settings, g?: Game) {
 }
 export function backup(g: Game): Backup | null {
   const b = load<Backup>(key(g) + ":undo");
-  return b && typeof b.before === "string" && typeof b.after === "string" ? b : null;
+  return b && typeof b.before === "string" && typeof b.after === "string" &&
+    (b.pending === undefined || typeof b.pending === "boolean") &&
+    (b.previousAfter === undefined || typeof b.previousAfter === "string") ? b : null;
 }
 // Display reads tolerate malformed storage. A write must never treat an
 // unreadable recovery record as a blank slot.

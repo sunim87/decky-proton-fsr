@@ -61,7 +61,7 @@ export function TextInputModal({
     <ConfirmModal
       strTitle={LocalizationManager.getString(strTitle as localizeStrEnum)}
       strDescription={
-        <div style={{ whiteSpace: "pre-wrap" }}>
+        <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
           {strDescription.map((str) => (
             <div key={str}>{LocalizationManager.getString(str as localizeStrEnum)}</div>
           ))}

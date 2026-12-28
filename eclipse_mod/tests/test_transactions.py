@@ -247,3 +247,40 @@ class TransactionTests(unittest.TestCase):
         current = 'WINEDLLOVERRIDES="a=n" WINEDLLOVERRIDES="dxgi=n,b;version=b" %command%'
         spec = {'env': {'WINEDLLOVERRIDES': 'version=n,b'}}
         self.assertEqual(operations.merge_launch(current, spec), 'WINEDLLOVERRIDES="dxgi=n,b;version=n,b" %command%')
+
+    def test_install_accounts_for_concurrent_download_before_extract_and_backup(self):
+        from types import SimpleNamespace
+        m = self.manager
+        m.downloads.jobs["99"] = dict(appid="99", hashes={"other"}, finished=False, budget=1024)
+        # At each step the foreground operation by itself fits, but including
+        # the download would consume the safety margin on the same filesystem.
+        for unpacked, available in [(100, 1100), (1, 1030)]:
+            self.recipe.update(size=1, unpacked_size=unpacked)
+            with self.subTest(unpacked=unpacked), patch("shutil.disk_usage", return_value=SimpleNamespace(free=64*1024**2+available)):
+                result = m.apply("test", "123")
+                self.assertFalse(result["ok"], result)
+                self.assertIn("공간", result["error"])
+                self.assertFalse(self.journal.exists())
+                self.assertEqual(self.exe.read_bytes(), b"ORIGINAL")
+                self.assertIsNone(m.downloads.foreground)
+
+    def test_background_download_respects_install_space_until_release(self):
+        from types import SimpleNamespace
+        m = self.manager
+        self.recipe.update(size=50, unpacked_size=500)
+        m.recipes["extra"] = dict(size=400, sha256="a"*64, appid="99")
+        attempts = []
+        def start_background():
+            with patch.object(m, "game", return_value={"mod_slug": "extra", "can_install": True}):
+                attempts.append(m.downloads.start("extra","99"))
+        def during_download(recipe, target):
+            start_background()
+            target.write_bytes(b"archive")
+        m.download = during_download
+        with patch("threading.Thread.start"), patch("shutil.disk_usage", return_value=SimpleNamespace(free=64*1024**2+1000)):
+            installed = m.apply("test","123")
+            self.assertTrue(installed["ok"], installed)
+            self.assertFalse(attempts[0]["ok"])
+            self.assertIn("공간", attempts[0]["error"])
+            start_background()
+            self.assertTrue(attempts[1]["ok"])

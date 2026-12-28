@@ -1,3 +1,6 @@
+import { wikiErrorText } from "../wikiDisplay";
+import { t } from "../../locale";
+import { checkLegacyFrames } from "../../commands";
 import { zenlessMode } from "../../zenless";
 import {
   ConfirmModal,
@@ -9,7 +12,7 @@ import {
   ToggleField,
   showModal,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FaCheck } from "react-icons/fa";
 import { LaunchFrame, useLaunchFrame } from "./LaunchFrame";
@@ -199,7 +202,7 @@ function WikiTrouble({
   return (
     <>
       <Notice tone="error" title="호환성 목록을 다운로드하지 못했습니다">
-        게임이 목록에 없는 것이 아니라, 목록을 확인하지 못한 상태입니다. {recommendation?.list_meta?.error ? <Mono>{recommendation.list_meta.error}</Mono>
+        게임이 목록에 없는 것이 아니라, 목록을 확인하지 못한 상태입니다. {recommendation?.list_meta?.error ? <Mono>{wikiErrorText(recommendation.list_meta.error)}</Mono>
           : "위키에 연결하지 못했습니다."}{" "}
         Steam Deck의 네트워크 연결을 확인한 뒤 다시 시도하세요. 수동 설치도 가능합니다.
       </Notice>
@@ -222,9 +225,9 @@ function settingsSummary(plan: AutoPlan) {
   const pairs = plan.settings.map((item) => `${item.key}=${item.value}`);
   const fg =
     plan.framegen && plan.framegen.input !== "nofg"
-      ? `프레임 생성 방식: ${plan.framegen.input_label} → ${plan.framegen.output_label}`
+      ? t(`프레임 생성 방식: ${plan.framegen.input_label} → ${plan.framegen.output_label}`)
       : null;
-  return [pairs.join(", "), fg].filter(Boolean).join(", 추가: ");
+  return [pairs.join(", "), fg].filter(Boolean).join(t(", 추가: "));
 }
 
 /**
@@ -251,7 +254,7 @@ function reframeworkSummary(ref: PlannedReframework) {
     "no build is known for this game": "이 게임에 맞는 빌드를 찾지 못했습니다",
   };
   const why = (ref.reason && reasons[ref.reason]) ?? ref.reason ?? "여기서 다운로드할 수 없습니다";
-  return `${why.charAt(0).toUpperCase()}${why.slice(1)} — 다운로드 대상: ${build} · 출처: ${ref.page} · 파일: ${ref.dll} · 실행 파일과 같은 폴더에 직접 넣으세요.`;
+  return `${why.charAt(0).toUpperCase()+why.slice(1)} — 다운로드 대상: ${build} · 출처: ${ref.page} · 파일: ${ref.dll} · 실행 파일과 같은 폴더에 직접 넣으세요.`;
 }
 
 /**
@@ -344,18 +347,18 @@ function wikiWarning(text: string): string {
     return "위키에 알려진 문제가 있습니다. 수동 설치 화면에서 게임별 주의사항을 확인하세요.";
   }
   if (text.startsWith("The wiki requires external file/launcher setup")) {
-    return text.replace(/^.*?perform: /, "직접 설치하거나 설정할 파일 및 런처 · ")
+    return text.replace(/^.*?perform: /, t("직접 설치하거나 설정할 파일 및 런처 · "))
       .replace(". Read the wiki instructions before playing.", "");
   }
   if (text.startsWith("Frame-generation choices depend on")) {
     return "프레임 생성 방식은 게임에서 선택한 입력에 따라 달라집니다. 위키에서 해당 조합을 확인하세요.";
   }
   return text
-    .replace(/\(the entry states this conditionally — (.+) — so it is yours to decide\)/, "(조건부 권장 · $1)")
-    .replace("(not an OptiScaler setting)", "(OptiScaler 외부 설정)")
-    .replace("(GPU-specific instructions)", "(특정 GPU에서만 사용)")
-    .replace("(requires external game configuration first)", "(게임 설정을 먼저 변경해야 합니다)")
-    .replace("Manual file setup required: ", "직접 추가할 파일 · ")
+    .replace(/\(the entry states this conditionally — (.+) — so it is yours to decide\)/, t("(조건부 권장 · $1)"))
+    .replace("(not an OptiScaler setting)", t("(OptiScaler 외부 설정)"))
+    .replace("(GPU-specific instructions)", t("(특정 GPU에서만 사용)"))
+    .replace("(requires external game configuration first)", t("(게임 설정을 먼저 변경해야 합니다)"))
+    .replace("Manual file setup required: ", t("직접 추가할 파일 · "))
     .replace("Required external mod: P3R Enhanced. Install it into P3R/Binaries/Win64 before using OptiScaler.",
              "P3R Enhanced 모드를 P3R/Binaries/Win64에 먼저 설치하세요.");
 }
@@ -510,8 +513,8 @@ export function SetupChecklist({
    */
   const ref = planned?.reframework ?? null;
   const refNeeded = ref
-    ? "이 파일 없이는 OptiScaler가 게임에 연결할 수 없습니다. " +
-      (ref.source ? "위키 근거 · " + ref.source + ". " : "") + reframeworkSummary(ref)
+    ? t("이 파일 없이는 OptiScaler가 게임에 연결할 수 없습니다. ") +
+      (ref.source ? t("위키 근거 · ") + ref.source + ". " : "") + t(reframeworkSummary(ref))
     : "";
   const refPresent = detail.reframework?.installed ?? detail.install.reframework?.installed
     ?? false;
@@ -783,7 +786,7 @@ export function SetupChecklist({
 
   const lookupFailure = wikiError && (
     <>
-      <Notice tone="error" title="권장 설정을 읽지 못했습니다">{wikiError}</Notice>
+      <Notice tone="error" title="권장 설정을 읽지 못했습니다">{wikiErrorText(wikiError)}</Notice>
       <DialogButton disabled={busy} style={{ width: "100%", marginTop: 6 }}
         onClick={() => void checkLocal()}>
         {working === "local" ? "확인 중…" : "권장 설정 다시 읽기"}
@@ -800,7 +803,7 @@ export function SetupChecklist({
       if (result.meta?.error) {
         toaster.toast({
           title: "호환성 목록을 새로 받지 못했습니다",
-          body: result.count > 0 ? `저장된 목록 ${result.count}개를 사용합니다.` : result.meta.error,
+          body: result.count > 0 ? `저장된 목록 ${result.count}개를 사용합니다.` : wikiErrorText(result.meta.error),
         });
         return;
       }
@@ -808,7 +811,7 @@ export function SetupChecklist({
         title: result.count > 0 ? "호환성 목록 다운로드 완료" : "아직 다운로드하지 못했습니다",
         body: result.count > 0
           ? `${result.count}개 항목.`
-          : String(result.meta?.error ?? "위키에 연결하지 못했습니다."),
+          : wikiErrorText(result.meta?.error ?? "위키에 연결하지 못했습니다."),
       });
     } catch (exc) {
       toaster.toast({ title: "아직 다운로드하지 못했습니다", body: String(exc) });
@@ -852,7 +855,7 @@ export function SetupChecklist({
       } catch {
         issues.push("설치 파일 검사를 완료하지 못했습니다.");
       }
-      const warning = issues.length ? issues.join(" ") + " 수동 설치에서 확인하세요." : null;
+      const warning = issues.length ? issues.map(t).join(" ") + t(" 수동 설치에서 확인하세요.") : null;
       setFileNotice(warning);
       toaster.toast({
         title: warning ? "위키 설정 저장 · 파일 확인 필요" : "위키 권장 설정을 저장했습니다",
@@ -975,8 +978,13 @@ export function SetupChecklist({
     if (!stillCurrent(id)) return;
     let desired=recovery.value;
     let layered:string|undefined;
-    try{if(restore){layered=withoutOpti(appid,before);desired=layered??desired}}
-    catch(error){setActionError(String(error));return}
+    try {
+      if (restore && before !== null) {
+        layered = withoutOpti(appid,before);
+        desired = layered ?? desired;
+        if (layered === undefined) checkLegacyFrames(before,desired);
+      }
+    } catch (error) { setActionError(String(error)); return; }
     if (restore && before === null) {
       setActionError("현재 Steam 시작 옵션을 읽지 못해 백업을 유지했습니다.");
       return;
@@ -1027,9 +1035,9 @@ export function SetupChecklist({
       >
         {restore ? <>
           <div>현재 옵션을 아래 백업으로 교체한 뒤 백업 파일을 삭제합니다.</div>
-          <div>현재 옵션 · <Mono>{before || "없음"}</Mono></div>
+          <div>현재 옵션 · <Mono>{before || t("없음")}</Mono></div>
         </> : <div>Steam 설정은 그대로 두고 아래 백업 파일만 삭제합니다. 삭제 후에는 복원할 수 없습니다.</div>}
-        <div>복구할 옵션 · <Mono>{desired || "없음"}</Mono></div>
+        <div>복구할 옵션 · <Mono>{desired || t("없음")}</Mono></div>
       </ConfirmModal>
     );
   };
@@ -1055,6 +1063,10 @@ export function SetupChecklist({
         filename,
       };
       const choices = appid ? launchChoices(state) : [];
+      // When every change was filtered for safety, no explicit decision to
+      // discard the old backup was possible. Defer its cleanup as well.
+      if (appid && current !== null && state.recorded !== null && current !== state.recorded &&
+          choices.every(choice => choice.action === "keep")) state.preserveOnly = true;
       // A saved “remove our override” choice must never empty an unreadable field.
       const applicable = current !== null && resolveChoice(choices, rememberedAction)?.action === rememberedAction
         ? rememberedAction : null;
@@ -1135,7 +1147,7 @@ export function SetupChecklist({
           return doReset(preview);
         }}
       >
-        {detail.name}의 OptiScaler.ini를 기본값으로 교체합니다. 직접 변경한 설정은 사라집니다.
+        <span translate="no">{detail.name}</span>의 OptiScaler.ini를 기본값으로 교체합니다. 직접 변경한 설정은 사라집니다.
         {auto ? " 위키 자동 설정도 꺼집니다." : ""}
         {" "}Steam 시작 옵션과 설치한 DLL은 유지됩니다.
       </ConfirmModal>
@@ -1166,8 +1178,8 @@ export function SetupChecklist({
       : "아직 로그가 없습니다. 여기서 로그 기록을 켜고 게임을 한 번 실행하세요.";
     logPill = <Pill>로그 없음</Pill>;
   } else if (problems > 0) {
-    logSummary = (report.older_than_ini ? "현재 설정을 저장하기 전의 로그입니다. " : "") +
-      `최근 로그에서 경고 ${warnings.toLocaleString()}건, 오류 ${errors.toLocaleString()}건을 찾았습니다. 상세 목록은 최근 25건까지 표시합니다.`;
+    logSummary = (report.older_than_ini ? t("현재 설정을 저장하기 전의 로그입니다. ") : "") +
+      t(`최근 로그에서 경고 ${warnings.toLocaleString()}건, 오류 ${errors.toLocaleString()}건을 찾았습니다. 상세 목록은 최근 25건까지 표시합니다.`);
     logPill = <Pill color="#5a4a20">{errors > 0 ? `오류 ${errors.toLocaleString()}` : `경고 ${warnings.toLocaleString()}`}</Pill>;
   } else if (report.older_than_ini) {
     logSummary = "현재 설정을 저장하기 전의 로그입니다. 다음 실행 후 확인하세요.";
@@ -1295,7 +1307,7 @@ export function SetupChecklist({
                 title="위키에서 설치 정보를 찾았습니다"
               >
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 8px", overflowWrap: "anywhere" }}>
-                  <span>{planned.game}</span>
+                  <span translate="no">{planned.game}</span>
                   {recommendation?.compatibility ? <span>호환성 {recommendation.compatibility}</span> : null}
                   {recommendation?.inputs ? <span>입력 · {recommendation.inputs}</span> : null}
                   {planned.optipatcher ? <Pill color="#455886">OptiPatcher 포함</Pill> : null}
@@ -1344,7 +1356,7 @@ export function SetupChecklist({
                       ? refExternal ? refCheck : refPresent ? "기존 REFramework 파일이 있습니다. 게임에 맞는 빌드인지 확인하세요." : refNeeded
                       : refPresent
                       ? `${detail.reframework?.dll ?? ref.dll} 파일이 이미 실행 파일 옆에 있습니다. 기존 파일을 백업하고 위키에서 요구하는 빌드로 교체합니다. 설치 시 Insert는 OptiScaler, Home은 REFramework에 배정하고 REFramework는 닫힌 시작 상태로 설정합니다.`
-                      : refNeeded + " REFramework 메뉴는 Home 키로 열며 게임 시작 시에는 닫혀 있습니다."
+                      : refNeeded + t(" REFramework 메뉴는 Home 키로 열며 게임 시작 시에는 닫혀 있습니다.")
                   }
                   bottomSeparator="standard"
                   childrenLayout="inline"
@@ -1365,7 +1377,7 @@ export function SetupChecklist({
             <PanelSectionRow>
               <Field
                 label={<StepLabel n={next()}>OptiScaler 설치 파일명: <Mono>{planned.filename}</Mono></StepLabel>}
-                description={<span style={{ overflowWrap: "anywhere" }}>{shorten(detail.target)}</span>}
+                description={<span translate="no" style={{ overflowWrap: "anywhere" }}>{shorten(detail.target)}</span>}
                 bottomSeparator="standard"
                 childrenLayout="inline"
                 childrenContainerWidth="min"
@@ -1610,7 +1622,7 @@ export function SetupChecklist({
                     </StepLabel>
                   }
                   description={
-                    refExternal ? refCheck + " 외부 파일은 자동으로 제거하지 않습니다." : refPresent
+                    refExternal ? t(refCheck) + t(" 외부 파일은 자동으로 제거하지 않습니다.") : refPresent
                       ? [
                           detail.reframework?.revision
                             ? `빌드 ${detail.reframework.revision.slice(0, 12)}`

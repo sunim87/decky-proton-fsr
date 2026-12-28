@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  reconcile, discardCombo, keepOptiChecked,
+  frameStatus, reconcile, discardCombo, keepOptiChecked,
   optiRemoval,
   comboPlan,
   commitCombo,
@@ -10,6 +10,7 @@ import {
   renderLayers,
   exclusive,
 } from "../src/layers";
+import { framePlan } from "../src/opti/framePlan";
 import { syncLaunch } from "../src/eclipse/launch";
 import { launchOptionFor, mergeLaunchOptions } from "../src/opti/launchOptions";
 import { backup, verificationClock } from "../src/steam";
@@ -35,7 +36,7 @@ const choice = { ...defaults, renderer: "mako" as const };
 const spec = { env: { WINEDLLOVERRIDES: "version=n,b" } };
 const original = 'CUSTOM=1 WINEDLLOVERRIDES="winmm=b" %command% -windowed';
 const orders = ["COE", "CEO", "OCE", "OEC", "ECO", "EOC"];
-function setup() {
+function setup(initial = original, status = st) {
   const db = new Map<string, string>();
   Object.defineProperty(w, "localStorage", {
     configurable: true,
@@ -48,7 +49,7 @@ function setup() {
     },
   });
   w.g_AccountID = 15;
-  let value = original,
+  let value = initial,
     prior = "",
     after = "",
     task: any;
@@ -72,7 +73,7 @@ function setup() {
   async function change(key: string, restore = false) {
     const b = backup(g);
     if (key === "C") {
-      const plan = comboPlan(g, value, b?.before ?? value, choice, st);
+      const plan = comboPlan(g, value, b?.before ?? value, choice, status);
       await commitCombo(g, value, restore ? b!.before : plan.text, restore, 15, b, plan);
     } else if (key === "E") {
       if (!restore) {
@@ -100,6 +101,7 @@ function setup() {
   return {
     change,
     read: () => value,
+    external: (next:string) => { value = next; },
     edit: () => {
       value += " -manual";
     },
@@ -775,4 +777,199 @@ for(const order of ["OE","EO"]) test("retry same tab after ignored post-rollback
   assert.doesNotMatch(t.read(),/mako-run/);
   await t.change(order[1],true);await t.change(order[0],true);
   assert.equal(t.read(),original);
+});
+
+for (const wrapper of ["~/.lsfg", "/home/deck/.local/bin/mako-run", '"$HOME/.local/bin/mako-launch"']) {
+  test("external wrapper survives every tab and restore order: " + wrapper, async ctx => {
+    ctx.mock.method(verificationClock,"wait",async()=>{});
+    const start = original.replace("%command%",wrapper+" %command%");
+    const status = {...st,lsfgProfile:wrapper==="~/.lsfg"};
+    for (const add of orders) for (const remove of orders) {
+      const t = setup(start,status);
+      for (const [index,k] of [...(add + remove)].entries()) {
+        await t.change(k,index >= add.length);
+        assert.equal(t.read().split(wrapper).length,2);
+        assert.equal(t.read().match(/%command%/g)?.length,1);
+        assert.equal(frameStatus(g,t.read(),status).externalFrame,wrapper==="~/.lsfg"?"lsfg":"mako");
+      }
+      assert.equal(t.read(),start);
+    }
+  });
+}
+test("external toggle rebases only the wrapper, never a custom edit or an owned renderer",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup("~/.lsfg %command%", {...st,lsfgProfile:true});
+  await t.change("C"); await t.change("E"); await t.change("O");
+  t.external(t.read().replace("~/.lsfg ",""));
+  assert.equal(reconcile(g,t.read()),true);
+  assert.equal(frameStatus(g,t.read(),st).externalFrame,undefined);
+  t.external(t.read().replace("%command%","mako-run %command%"));
+  assert.equal(reconcile(g,t.read()),true);
+  assert.equal(frameStatus(g,t.read(),st).externalFrame,"mako");
+  for(const k of "OCE") await t.change(k,true);
+  assert.equal(t.read(),"mako-run %command%");
+  const owned=setup();
+  await owned.change("C");
+  assert.equal(frameStatus(g,owned.read(),st).externalFrame,undefined);
+  owned.edit();
+  assert.equal(reconcile(g,owned.read()),false);
+});
+test("Opti frame preview keeps an existing wrapper despite saved preferences, auto profiles and MLFG",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  for(const wrapper of ["~/.lsfg", "/home/deck/.local/bin/mako-run"]){
+    const start="MANGOHUD=1 "+wrapper+" %command% -dx12";
+    const t=setup(start), wanted=launchOptionFor("dxgi.dll");
+    const status=frameStatus(g,start,{...st,lsfgProfile:wrapper==="~/.lsfg"});
+    const saved={...defaults,renderer:wrapper==="~/.lsfg"?"mako" as const:"lsfg" as const};
+    const expected=mergeLaunchOptions(start,wanted);
+    assert.equal(framePlan(start,wanted,saved,status).text,expected);
+    const result=await saveOpti(id,start,expected,()=>true,{wanted,frame:{status,choice:saved}});
+    assert.equal(result.state,"confirmed");
+    assert.equal(t.read(),expected);
+    await t.change("O",true);
+    assert.equal(t.read(),start);
+    assert.doesNotMatch(comboPlan(g,start,start,{...defaults,mlfg:true},status).text,/MLFG/);
+  }
+});
+test("frame detection ignores env operands and game arguments",()=>{
+  setup();
+  for(const text of ["env --chdir ~/.lsfg %command% mako-run","bwrap --setenv GAME mako-run %command% ~/.lsfg"])
+    assert.equal(frameStatus(g,text,st).externalFrame,undefined);
+});
+
+test("FrameAudit 1 same-user /var/home wrappers survive FSR and profile detection",()=>{
+  setup();
+  for(const [path,kind] of [["/var/home/deck/.lsfg","lsfg"],["/var/home/deck/.local/bin/mako-run","mako"]]){
+    const text=path+" %command%";
+    const status={...st,lsfgProfile:kind==="lsfg"};
+    assert.equal(frameStatus(g,text,status).externalFrame,kind);
+    assert.ok(comboPlan(g,text,text,choice,status).text.endsWith(text));
+    assert.equal(frameStatus(g,text.replace("/deck/","/old/"),status).externalFrame,undefined);
+  }
+});
+
+import {frameEdit} from "../src/commands";
+test("FrameAudit 2 sync external changes through both Zenless launch modes and argument-only backups",()=>{
+  for (const skip of [true,false]){
+    const start=wrapZenless("FOO=1 ~/.lsfg %command% -dx12",skip);
+    const end=wrapZenless("FOO=1 %command% -dx12",skip);
+    const edit=frameEdit(start,end);
+    assert.equal(edit?.(start),end);
+    assert.equal(edit?.("~/.lsfg %command%"),"%command%");
+    assert.equal(frameEdit(start,wrapZenless("FOO=1 %command% -dx12",!skip)),undefined);
+  }
+  const add=frameEdit("A=1 %command% -windowed","A=1 ~/.lsfg %command% -windowed");
+  assert.equal(add?.("-windowed"),"~/.lsfg %command% -windowed");
+  assert.equal(add?.("env A=1"),undefined);
+});
+
+test("FrameAudit 3 a new wrapper with unrelated Steam edits is visible but never adopted",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const start="%command% -dx12", t=setup(start);
+  const plan=comboPlan(g,start,start,defaults,st);
+  await commitCombo(g,start,plan.text,false,15,null,plan);
+  const saved=backup(g);
+  t.external(t.read().replace("%command%","~/.lsfg %command%")+" -custom");
+  assert.equal(reconcile(g,t.read()),false);
+  assert.deepEqual(backup(g),saved);
+  assert.equal(frameStatus(g,t.read(),st).externalFrame,"lsfg");
+  await assert.rejects(t.change("E"));
+  assert.deepEqual(backup(g),saved);
+});
+
+for (const tab of ["Opti","Eclipse"]) test("FrameAudit 4 "+tab+" legacy restore cannot erase external wrappers",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const before='WINEDLLOVERRIDES="dxgi=n,b" ~/.lsfg %command%';
+  const t=setup(before);
+  const stale="mako-run %command%";
+  w.backend=(name:string)=>name==="eclipse_launch_task"
+    ? {appid:id,task_id:"legacy",phase:"restore_launch_pending",options:stale,allowed:[before,stale]}
+    : {ok:true};
+  const action=()=>tab==="Opti"?saveOpti(id,before,stale,()=>true):syncLaunch(id,true);
+  await assert.rejects(action,/프레임 생성/);
+  assert.equal(t.read(),before);
+  await saveOpti(id,before,"~/.lsfg %command%",()=>true);
+  assert.equal(t.read(),"~/.lsfg %command%");
+});
+
+test("FrameAudit 5 interruption between layer and backup saves can recover without a Steam write",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup("~/.lsfg %command%",{...st,lsfgProfile:true});
+  await t.change("C");await t.change("O");
+  t.external(t.read().replace("~/.lsfg ",""));
+  const store=w.localStorage, set=store.setItem;
+  let writes=0;
+  w.SteamClient.Apps.SetAppLaunchOptions=()=>{writes++;return false;};
+  store.setItem=(k:string,v:string)=>{
+    if(k.endsWith(":undo"))throw Error("quota");
+    set(k,v);
+  };
+  assert.throws(()=>reconcile(g,t.read()),/quota/);
+  store.setItem=set;
+  assert.ok(store.getItem("decky-fsr:layers:1:15:123:saving"));
+  assert.ok(reconcile(g,t.read()));
+  assert.equal(store.getItem("decky-fsr:layers:1:15:123:saving"),null);
+  assert.equal(backup(g)?.after,t.read());
+  assert.doesNotMatch(backup(g)!.before,/lsfg/);
+  assert.equal(writes,0);
+});
+
+test("FrameAudit 6 preserve non-wrapper spacing when another plugin changes a renderer",()=>{
+  const body="FOO='a  b'\t\tgamemoderun   %command%   -title 'one   two'  ";
+  const withMako=body.replace("%command%","mako-run %command%");
+  const withLsfg=body.replace("%command%","~/.lsfg %command%");
+  assert.equal(frameEdit("mako-run %command%", "~/.lsfg %command%")?.(withMako),withLsfg);
+  assert.equal(frameEdit(withMako,body)?.(withMako),body);
+  assert.equal(frameEdit(body,withLsfg)?.(body),withLsfg);
+  assert.equal(frameEdit(body,withLsfg.trim()),undefined);
+  assert.equal(frameEdit(body,withLsfg.replace("one   two","one two")),undefined);
+});
+
+test("FrameFix4 reverting via combo leaves no orphan blocking external frame updates", async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  for (const mod of ["O","E"]) {
+    setup();
+    const base = comboPlan(g,"%command%","%command%",defaults,st).text;
+    const t = setup(base);
+    await t.change(mod);
+    const original = t.read();
+    await t.change("C");
+    assert.match(t.read(),/mako-run/);
+    const plan = comboPlan(g,t.read(),original,defaults,st);
+    assert.equal(plan.text,original);
+    await commitCombo(g,t.read(),plan.text,false,15,backup(g),plan);
+    assert.equal(backup(g),null);
+    t.external(t.read().replace("%command%","~/.lsfg %command%"));
+    assert.equal(reconcile(g,t.read()),true);
+    await t.change(mod,true);
+    assert.equal(t.read(),base.replace("%command%","~/.lsfg %command%"));
+  }
+});
+
+test("FrameFix4 interrupted return to baseline recovers without losing mod or external wrappers",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  setup();
+  const base=comboPlan(g,"%command%","%command%",defaults,st).text;
+  const t=setup(base);
+  await t.change("O");
+  await t.change("E");
+  const original=t.read();
+  await t.change("C");
+  const plan=comboPlan(g,t.read(),original,defaults,st);
+  assert.equal(plan.text,original);
+  const store=w.localStorage, write=store.setItem;
+  store.setItem=(k:string,v:string)=>{
+    if(k==="decky-fsr:layers:1:15:123") throw Error("storage busy");
+    write(k,v);
+  };
+  await assert.rejects(commitCombo(g,t.read(),plan.text,false,15,backup(g),plan),/storage busy/);
+  store.setItem=write;
+  assert.equal(t.read(),original);
+  assert.ok(reconcile(g,t.read()));
+  assert.equal(backup(g),null);
+  t.external(t.read().replace("%command%","mako-run %command%"));
+  assert.ok(reconcile(g,t.read()));
+  await t.change("E",true);
+  await t.change("O",true);
+  assert.equal(t.read(),base.replace("%command%","mako-run %command%"));
 });

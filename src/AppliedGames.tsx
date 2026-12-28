@@ -1,6 +1,9 @@
+import { language } from "./locale/language";
 import { LiveStatus, useBuilds } from "./Diagnostics";
 import { commitCombo as commit, reconcile } from "./layers";
-import { call, toaster } from "@decky/api";
+import { call } from "@decky/api";
+import { t } from "./locale";
+import { toaster } from "./locale/toast";
 import { Focusable } from "@decky/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ask, Btn, Icon } from "./components";
@@ -126,7 +129,7 @@ async function collect(previousGames: Game[]) {
         row(id, "Steam · " + id).level = p.index;
   } else warnings.push("오버레이 확인 실패");
   if (owner !== account()) throw Error(conflict);
-  return { owner, warnings, items: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, "ko")) };
+  return { owner, warnings, items: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, language())) };
 }
 
 function labels(item: Entry) {
@@ -227,7 +230,7 @@ export function AppliedGames({
       current = false;
     };
   }, [item]);
-  function confirm(label: string, message: string, action: () => Promise<void>) {
+  function confirm(label: string, message: ReactNode, action: () => Promise<void>) {
     if (!item || !data || busy) return;
     ask(
       item.name + " · " + label,
@@ -247,7 +250,7 @@ export function AppliedGames({
           busy = false;
           window.dispatchEvent(new Event(changed));
         }
-        toaster.toast({ title: item.name, body });
+        toaster.toast({ title: item.name, body }, true);
       },
       true,
     );
@@ -316,7 +319,7 @@ export function AppliedGames({
             <Btn cls="mini recoveryBack" onClick={back}>
               ‹ 게임 목록
             </Btn>
-            <div className="heading" style={{ overflowWrap: "anywhere" }}>
+            <div className="heading" translate="no" style={{ overflowWrap: "anywhere" }}>
               {item.name}
             </div>
             <div className="hint">{labels(item)}</div>
@@ -327,9 +330,9 @@ export function AppliedGames({
                 <div className="rule" />
                 <div className="heading">Steam 시작 옵션</div>
                 <div className="detail">{b.pending ? "마지막 저장 요청 · 미확인" : "적용 기록"}</div>
-                <div className="code">{b.after || "없음"}</div>
+                <div className="code">{b.after || t("없음")}</div>
                 <div className="detail">조합 복구 후</div>
-                <div className="code">{b.before || "없음"}</div>
+                <div className="code">{b.before || t("없음")}</div>
                 {!safe && (
                   <div className="hint">
                     {!game
@@ -342,7 +345,7 @@ export function AppliedGames({
                   </div>
                 )}
                 {live !== undefined && live !== b.after && (
-                  <div className="code">현재 · {live || "없음"}</div>
+                  <div className="code">{t("현재 ·")} {live || t("없음")}</div>
                 )}
                 <Btn
                   cls="red"
@@ -351,8 +354,8 @@ export function AppliedGames({
                     safe &&
                     confirm(
                       "시작 옵션 복구",
-                      "조합 탭의 변경을 되돌립니다. 복구할 시작 옵션을 확인하세요.\n" +
-                        (b.before || "시작 옵션 없음"),
+                      <>조합 탭의 변경을 되돌립니다. 복구할 시작 옵션을 확인하세요.{"\n"}
+                        <span translate="no">{b.before || t("시작 옵션 없음")}</span></>,
                       () => commit(game, live!, b.before, true, data!.owner, b),
                     )
                   }

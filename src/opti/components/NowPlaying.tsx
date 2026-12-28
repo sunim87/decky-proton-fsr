@@ -49,10 +49,10 @@ export function NowPlaying({
     );
   }
 
-  if (resolving && !detail) return <Centered>정보 확인 중: {runningGame.name}…</Centered>;
+  if (resolving && !detail) return <Centered>정보 확인 중: <span translate="no">{runningGame.name}</span>…</Centered>;
 
   if (lookupFailed) return (
-    <PanelSection title={runningGame.name}>
+    <PanelSection {...{translate:"no"}} title={runningGame.name}>
       <PanelSectionRow><Notice tone="warn">게임 정보를 읽지 못했습니다.</Notice></PanelSectionRow>
       <PanelSectionRow><ButtonItem layout="below" onClick={() => void resolve()}>다시 시도</ButtonItem></PanelSectionRow>
     </PanelSection>
@@ -60,7 +60,7 @@ export function NowPlaying({
 
   if (!installed) {
     return (
-      <PanelSection title={runningGame.name}>
+      <PanelSection {...{translate:"no"}} title={runningGame.name}>
         <PanelSectionRow>
           <Notice tone={detail?.install.incomplete_install ? "warn" : "info"}>
             {detail?.install.incomplete_install
@@ -87,7 +87,7 @@ export function NowPlaying({
 
   return (
     <>
-      <PanelSection title={runningGame.name}>
+      <PanelSection {...{translate:"no"}} title={runningGame.name}>
         <PanelSectionRow>
           <div style={{ padding: "2px 0" }}>
             <div style={{ marginBottom: "4px" }}>

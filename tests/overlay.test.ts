@@ -1295,3 +1295,64 @@ for(const state of ["started","unknown","newer"]) test("Full audit game reset in
   assert.equal(saved.perAppSetting["4567"].index,state==="newer"?4:3);
   if(state==="started")assert.equal(Settings.perAppIndex(),3);
 });
+
+test("FullSweep 4 a lost path probe releases overlay startup",async ctx=>{
+  ctx.mock.timers.enable({apis:["setTimeout"]});
+  let reply!:(result:boolean)=>void;
+  glob.backend=()=>new Promise<boolean>(r=>{reply=r});
+  const result=Backend.reloadConfig().then(()=>"returned",e=>e.message);
+  ctx.mock.timers.tick(5001);
+  await Promise.resolve();
+  reply(true);
+  assert.match(await result,/ReloadConfigPath.*응답 시간 초과/);
+});
+test("FullSweep 4 an old overlay batch cannot report success in the next session",async()=>{
+  let reply!:(result:boolean)=>void;
+  let begin!:()=>void;
+  const started=new Promise<void>(r=>{begin=r});
+  glob.backend=()=>new Promise<boolean>(r=>{reply=r;begin()});
+  const upload=Backend.applyConfigs(["","fps","","",""]);
+  await started;
+  Backend.cancel();
+  reply(true);
+  assert.equal(await upload,false);
+});
+test("FrameFix4 unrelated overlay edits preserve both conflicting shortcut profiles",async()=>{
+  const id=String(-123>>>0);
+  const profiles={ [id]:{overwrite:true,index:2}, "-123":{overwrite:true,index:4} };
+  saved={perAppSetting:structuredClone(profiles)};
+  await PluginManager.register();
+  Settings.setCurrentTabRoute("CPU");
+  assert.equal(await Backend.flush(),true);
+  assert.deepEqual(saved.perAppSetting[id],profiles[id]);
+  assert.deepEqual(saved.perAppSetting["-123"],profiles["-123"]);
+  assert.equal(await Settings.clearGame(id,4),false);
+  assert.equal(await Settings.clearGame(id,2),false);
+});
+
+test("FrameFix4 invalid app metadata never permits reset during incomplete game detection",async()=>{
+  saved={perAppSetting:{"4567":{overwrite:true,index:2}}};
+  await PluginManager.register();
+  router.MainRunningApp={appid:[0]};
+  assert.equal(await Settings.clearGame("4567",2),false);
+  assert.equal(saved.perAppSetting["4567"].index,2);
+});
+test("FrameFix4 duplicate shortcut IDs stay separate at uint32 maximum and do not leak into another session",async()=>{
+  const id="4294967295";
+  const original={overwrite:true,index:2};
+  saved={perAppSetting:{"-1":{overwrite:true,index:4}, [id]:original}};
+  router.MainRunningApp={appid:-1};
+  await PluginManager.register();
+  assert.equal(Settings.perAppIndex(),4);
+  Settings.chooseLevel(3,id);
+  assert.equal(await Backend.flush(),true);
+  assert.deepEqual(saved.perAppSetting[id],original);
+  assert.equal(saved.perAppSetting["-1"].index,3);
+  await PluginManager.unregister();
+  router.MainRunningApp=undefined;
+  saved={perAppSetting:{[id]:original}};
+  await PluginManager.register();
+  assert.equal(await Settings.clearGame(id,2),true);
+  assert.equal(saved.perAppSetting["-1"],undefined);
+  assert.equal(saved.perAppSetting[id],undefined);
+});

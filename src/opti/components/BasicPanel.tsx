@@ -176,6 +176,7 @@ function ValueDropdown({
   selected,
   describe,
   onPick,
+  fullWidth,
   ...rest
 }: Readonly<{
   options: Choice[];
@@ -183,6 +184,7 @@ function ValueDropdown({
   /** What to call a value the list does not offer. */
   describe: (value: string) => string;
   onPick: (value: string) => void;
+  fullWidth?: boolean;
   label: string;
   description?: string;
   disabled?: boolean;
@@ -195,6 +197,12 @@ function ValueDropdown({
     <DropdownItem
       key={shown}
       {...rest}
+      layout={fullWidth ? "below" : "inline"}
+      renderButtonValue={fullWidth ? value => (
+        <span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere", lineHeight: 1.35 }}>
+          {value}
+        </span>
+      ) : undefined}
       rgOptions={rgOptions}
       selectedOption={selected}
       onChange={(picked) => {
@@ -401,6 +409,9 @@ export function BasicPanel({
       <PanelSectionRow>
         <ValueDropdown
           label="생성 방식"
+          // Custom input/output pairs can exceed Steam's inline value column,
+          // even when frame generation is off and the menu cannot be opened.
+          fullWidth={compact || !fgPreset}
           description={hint(fgPreset?.description ?? "사용할 프레임 생성 방식을 선택하세요.")}
           disabled={busy || !fgOn}
           bottomSeparator={automatic && plannedFg ? "none" : "standard"}

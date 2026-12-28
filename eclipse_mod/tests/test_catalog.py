@@ -74,3 +74,14 @@ class CatalogCoverageTests(unittest.TestCase):
         self.assertNotIn('need-for-speed-heat', recipes)
         self.assertIn('launch',recipes['death-stranding-2-on-the-beach'])
         self.assertIn('remove',recipes['hogwarts-legacy'])
+
+    def test_sweep_rejects_unusable_refresh_before_replacing_good_cache(self):
+        rules = json.loads((Path(__file__).parents[1]/'recipes.json').read_text(encoding='utf8'))
+        base = rules["borderlands-4"]
+        for patch in ({"appid":"0"}, {"appid":"0123"}, {"appid":"4294967296"},
+                      {"builds":["0"]}, {"builds":["001"]},
+                      {"launch":{"env":{"SteamDeck":"1"}}},
+                      {"launch":{"env":{"WINEDLLOVERRIDES":"dxgi"}}},
+                      {"extras":[base.copy()]}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                validate_recipes({"borderlands-4":dict(base,**patch)})

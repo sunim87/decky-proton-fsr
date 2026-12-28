@@ -65,7 +65,7 @@ export class Backend {
 
   // A disconnected Decky session can leave a read unresolved. Release the
   // polling gate without assuming that a timed-out write did or didn't run.
-  public static async read<T>(method: "get_steamIndex" | "get_steamChannel" | "get_settings" | "overlay_status") {
+  public static async read<T>(method: "get_steamIndex" | "get_steamChannel" | "get_settings" | "overlay_status" | "ReloadConfigPath") {
     let timer: number | undefined;
     try {
       return await Promise.race([
@@ -80,7 +80,7 @@ export class Backend {
   }
 
   public static getSteamIndex() { return this.read<number>("get_steamIndex"); }
-  public static reloadConfig() { return call<[], boolean>("ReloadConfigPath"); }
+  public static reloadConfig() { return this.read<boolean>("ReloadConfigPath"); }
 
   public static applyConfig(index: number, config: string) {
     const generation = this.generation;
@@ -112,7 +112,7 @@ export class Backend {
     const result = this.uploadConfigs(generation, configs);
     // A late batch can otherwise replace every level of the next session.
     this.upload = result.then(() => {}, () => {});
-    return result;
+    return await result && generation === this.generation;
   }
 
   private static async uploadConfigs(generation: number, configs: string[]) {

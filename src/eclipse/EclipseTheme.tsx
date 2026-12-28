@@ -61,6 +61,10 @@ export const css = `
 .eclipse-qam .b:is(:hover,:focus,.gpfocus,.gpfocuswithin) .meta {color:#103949}
 .eclipse-qam .b.game .badge {font-size:12px;background:transparent}
 .eclipse-qam .b:disabled {pointer-events:none}
-.dfsr .eclipse-qam{padding:0}
+.dfsr .eclipse-qam{padding:0;font-family:inherit;min-width:0}
+.eclipse-qam .transferTitle,.eclipse-qam .variantName,.eclipse-qam .transferDetails{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.eclipse-qam .meta .badge{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .dfsr .eclipse-qam .tabs .tab{font-size:12px!important}
+.dfsr[lang=en] .eclipse-qam .tabs .tab{gap:3px;flex:1 1 auto}
+.dfsr[lang=en] .eclipse-qam .tabs .tab>svg{display:none}
 `;

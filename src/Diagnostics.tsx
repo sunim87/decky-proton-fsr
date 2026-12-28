@@ -1,3 +1,4 @@
+import { t } from "./locale";
 import { models, type Model } from "./commands";
 import { callable } from "@decky/api";
 import { useEffect, useState } from "react";
@@ -7,7 +8,7 @@ import { running } from "./steam";
 function describeSetting(value:string) {
   const key = value.slice(3);
   return value.startsWith("모델 ") && Object.prototype.hasOwnProperty.call(models,key)
-    ? "모델 " + models[key as Model] : value;
+    ? t("모델") + " " + t(models[key as Model]) : t(value);
 }
 
 type Build = { old: string; now: string; failed?: boolean };

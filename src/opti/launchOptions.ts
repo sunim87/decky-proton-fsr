@@ -1,4 +1,4 @@
-import {rendererFlag as renderer} from "../commands";
+import {checkLegacyFrames, rendererFlag as renderer} from "../commands";
 /**
  * The Steam launch options this plugin writes, and how to take them back out.
  *
@@ -150,13 +150,13 @@ function environmentPrefix(text: string) {
 // remains a directory. Unknown options can reset or split the environment.
 function envOptionOffsets(prefix: string): Set<number> | null {
   const skip = new Set<number>();
-  let options = false, directory = false, afterDelimiter = false;
+  let options = false, operand = false, afterDelimiter = false;
   for (const word of prefix.matchAll(launchToken)) {
     const value = envWord(word[0]);
-    if (directory) {
+    if (operand) {
       if (!value || value.startsWith("-")) return null;
       skip.add(word.index);
-      directory = false;
+      operand = false;
       continue;
     }
     if (afterDelimiter && value === "-") return null;
@@ -164,13 +164,13 @@ function envOptionOffsets(prefix: string): Set<number> | null {
     if (options && value.startsWith("-")) {
       skip.add(word.index);
       if (value === "--") { options = false; afterDelimiter = true; }
-      else if (/^-v*C$/.test(value) || value === "--chdir") directory = true;
-      else if (!/^(?:-v+|--debug|-v*C.+|--chdir=.+)$/.test(value)) return null;
+      else if (/^-v*[Ca]$/.test(value) || value === "--chdir" || value === "--argv0") operand = true;
+      else if (!/^(?:-v+|--debug|-v*[Ca].+|--(?:chdir|argv0)=.+)$/.test(value)) return null;
       continue;
     }
     options = envCommand.test(value);
   }
-  return directory ? null : skip;
+  return operand ? null : skip;
 }
 
 function mapEnvironment(text: string, edit: (token: string, at: number) => string) {
@@ -260,7 +260,7 @@ function argumentReader() {
     const raw = token.trim();
     // Fold only static fragments of simple switches. Do not expand variables
     // or strip backslashes inside quotes. Keep the original spelling on output.
-    const word = /^(?:[\w.+-]|\\[\w.+-]|'[\w.+-]*'|"[\w.+-]*")+$/.test(raw)
+    const word = /^(?:[\w.+=-]|\\[\w.+=-]|'[\w.+=-]*'|"[\w.+=-]*")+$/.test(raw)
       ? raw.replace(/['"\\]/g, "") : envWord(raw);
     const value = literal ? "" : word;
     literal = !literal && literalOption.test(word);
@@ -460,33 +460,16 @@ export function stripOverride(options: string, filename: string): string {
   return collapsed === "%command%" ? "" : collapsed;
 }
 
-/**
- * What the user can be offered when OptiScaler is removed, best answer first.
- *
- * "Put back what was there" is only offered when there was something — which is
- * exactly the condition the question is worth asking under. Clearing is offered
- * whenever the result is known: the record says the game had no launch options
- * at all, or the override we installed is visibly in what Steam reports.
- *
- * When neither is true, nothing here is known to be ours — and the honest
- * answer used to be to offer nothing, which is how a client build with no way
- * to read launch options turned this whole feature into a dialog that did
- * nothing. Clearing is offered even then, last and never as the default, and
- * says plainly that it empties the field rather than pruning it. Doing nothing
- * has to be a choice the user makes, not one made for them by a missing API.
- *
- * Two choices that would produce the same launch options are collapsed into
- * one, because a dialog offering the same outcome twice is one nobody can
- * answer.
- */
+/** Offer only writes that saveOpti can actually confirm after file removal. */
 export function launchChoices(state: LaunchState): LaunchChoice[] {
   const { current, recorded, filename } = state;
-  if(state.preserveOnly)return [{action:"keep",label:"현재 옵션 유지",description:"다른 탭 또는 수동 설정을 유지합니다.",value:null}];
+  if (state.preserveOnly || current === null)
+    return [{action:"keep",label:"현재 옵션 유지",description:"Steam 설정은 변경하지 않습니다.",value:null}];
   if(state.layered!==undefined)return [
     {action:"restore",label:"OptiScaler 시작 옵션만 복구",description:state.layered||"시작 옵션 없음",value:state.layered},
     {action:"keep",label:"현재 옵션 유지",description:"Steam 설정은 변경하지 않습니다.",value:null},
   ];
-  const known = current !== null && hasOverride(current, filename)
+  const known = hasOverride(current, filename)
     ? stripOverride(current, filename) : null;
   const preexisting = overrideOrder(recorded, filename) !== null;
   const restore: LaunchChoice[] =
@@ -511,7 +494,13 @@ export function launchChoices(state: LaunchState): LaunchChoice[] {
     value: null,
   };
 
-  const blind = known === null && current === null;
+  // In legacy installs the backup is a full snapshot, not proof of which
+  // launcher the plugin owns. Use the write guard here before files are deleted.
+  const safe = (choices: LaunchChoice[]) => choices.filter(({value}) => {
+    if (value === null) return true;
+    try { checkLegacyFrames(current, value); return true; }
+    catch { return false; }
+  });
 
   // Removing the proxy manually can leave wiki flags or another DLL.
   // Restore the exact empty backup only after a separate explicit choice.
@@ -519,43 +508,20 @@ export function launchChoices(state: LaunchState): LaunchChoice[] {
     action: "restore", manualOnly: true, label: "설치 전 빈 상태로 복원",
     description: "설치 후 직접 추가한 옵션과 다른 DLL의 재정의까지 모두 지웁니다.", value: "",
   };
-  if (known === null && !blind) {
-    return recorded === "" && current !== "" ? [keep, emptyRestore] : [...restore, keep];
-  }
+  if (known === null)
+    return safe(recorded === "" && current !== "" ? [keep, emptyRestore] : [...restore, keep]);
 
-  const cleared = known ?? "";
   const clear: LaunchChoice = {
     action: "clear",
-    manualOnly: blind || preexisting,
-    label:
-      blind
-        ? "시작 옵션 비우기"
-        : cleared === ""
-          ? "시작 옵션 비우기"
-          : "OptiScaler 재정의 옵션만 제거",
-    description: blind
-      ? `Steam에서 현재 시작 옵션을 받지 못했습니다. 직접 추가한 내용을 포함해 입력란 전체를 비웁니다.`
-      : cleared === ""
-        ? recorded === ""
-          ? "OptiScaler 설치 전에는 시작 옵션이 없었습니다."
-          : "시작 옵션을 비웁니다."
-        : `남길 시작 옵션 · ${cleared}`,
-    value: cleared,
+    manualOnly: preexisting,
+    label: known === "" ? "시작 옵션 비우기" : "OptiScaler 재정의 옵션만 제거",
+    description: known !== "" ? `남길 시작 옵션 · ${known}`
+      : recorded === "" ? "OptiScaler 설치 전에는 시작 옵션이 없었습니다." : "시작 옵션을 비웁니다.",
+    value: known,
   };
-
-  // A choice that would write back what Steam already has, or that lands on
-  // the same string as one already on offer, is not a choice.
-  const duplicate =
-    cleared === current || restore.some((choice) => choice.value === cleared);
-  if (duplicate) return [...restore, keep];
-  // An originally empty field can still contain wiki switches, REFramework,
-  // or later user additions after stripping the proxy. Offer a full restore
-  // separately and only by explicit choice for this removal.
-  if (recorded === "" && cleared !== "") {
-    return [clear, keep, emptyRestore];
-  }
-  // Blind clearing is a guess, so it never leads — the safe answer does.
-  return blind ? [...restore, keep, clear] : [...restore, clear, keep];
+  if (known === current || restore.some(choice => choice.value === known)) return safe([...restore, keep]);
+  if (recorded === "" && known !== "") return safe([clear, keep, emptyRestore]);
+  return safe([...restore, clear, keep]);
 }
 
 /**

@@ -1,3 +1,5 @@
+import { wikiErrorText, wikiSource } from "../wikiDisplay";
+import { t as displayText } from "../../locale";
 import { zenlessMode } from "../../zenless";
 import {account} from "../../steam";
 import {saveOpti,checkOptiAccount} from "../../layers";
@@ -11,7 +13,7 @@ import {
   ToggleField,
   showModal,
 } from "@decky/ui";
-import { toaster } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { install, setGameTarget, setWikiEntry } from "../api";
 import {
@@ -84,7 +86,7 @@ function LaunchOptionsPrompt({
           ? "ASI 로더와 별도로 이 게임에 필요한 시작 옵션을 추가합니다."
           : <>이 설정이 없으면 Proton이 자체 <Mono>{filename}</Mono> 파일을 불러오므로 OptiScaler가 실행되지 않습니다.</>}
         <div style={{ margin: "8px 0" }}>
-          <Mono>{restore === undefined ? launchOption : restore || "시작 옵션 없음"}</Mono>
+          <Mono>{restore === undefined ? launchOption : restore || displayText("시작 옵션 없음")}</Mono>
         </div>
       </div>
       {canRemember ? (
@@ -387,12 +389,12 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
           {loadingWiki ? (
             <Notice tone="info">OptiScaler 위키 확인 중…</Notice>
           ) : wikiError ? (
-            <Notice tone="error" title="권장 설정을 읽지 못했습니다">{wikiError}</Notice>
+            <Notice tone="error" title="권장 설정을 읽지 못했습니다">{wikiErrorText(wikiError)}</Notice>
           ) : recommendation?.matched ? (
             <div style={{ padding: "2px 0" }}>
               <div style={{ marginBottom: "6px" }}>
                 <Pill color="#3a6ea5">{recommendation.compatibility ?? "?"}</Pill>
-                <Pill>{recommendation.game}</Pill>
+                <Pill><span translate="no">{recommendation.game}</span></Pill>
                 {plan?.available && plan.optipatcher ? <Pill color="#5b4a85">OptiPatcher</Pill> : null}
               </div>
               {plan?.blocked_reason && <Notice tone="warn" title={blockedPlanTitle(plan.blocked_kind)}>{plan.blocked_reason}</Notice>}
@@ -400,7 +402,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
                 label={plan?.blocked_reason ? "기본 파일" : "권장 파일"}
                 value={<Mono>{recommendation.filename}</Mono>}
               />
-              <KeyValue label="출처" value={recommendation.filename_source} />
+              <KeyValue label="출처" value={wikiSource(recommendation.filename_source)} />
               {recommendation.alternatives.length > 0 ? (
                 <KeyValue
                   label="추가 정보"
@@ -436,11 +438,11 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
             </Notice>
           ) : recommendation && !recommendation.list_available ? (
             <Notice tone="error" title="호환성 목록을 불러오지 못했습니다">
-              {recommendation.list_meta?.error ?? "위키에 연결하지 못했습니다."} 네트워크를 확인하고 ‘위키에서 새로고침’을 사용하세요.
+              {wikiErrorText(recommendation.list_meta?.error ?? "위키에 연결하지 못했습니다.")} 네트워크를 확인하고 ‘위키에서 새로고침’을 사용하세요.
             </Notice>
           ) : (
             <Notice tone="warn" title="자동으로 일치하는 항목을 찾지 못했습니다">
-              검색 대상: {(recommendation?.searched ?? []).map((n) => `“${n}”`).join(" 및 ")}{" "}
+              검색 대상: <span translate="no">{(recommendation?.searched ?? []).map((n) => `“${n}”`).join(displayText(" 및 "))}</span>{" "}
               검색한 목록: {recommendation?.entry_count ?? 0} 개 항목. 아래에서 게임을 직접 선택하세요. OptiScaler는 대부분의 DLSS/FSR 2+/XeSS 게임에서 작동하며, <Mono>dxgi.dll</Mono>{" "}
               파일이 일반적으로 사용됩니다.
             </Notice>

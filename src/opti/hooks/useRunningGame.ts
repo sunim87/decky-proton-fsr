@@ -1,4 +1,5 @@
-import { toaster } from "@decky/api";
+import { t } from "../../locale";
+import { toaster } from "../../locale/toast";
 import { ConfirmModal, Router, showModal } from "@decky/ui";
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { resolveGame } from "../shortcuts";
@@ -156,7 +157,7 @@ export function useGameRestart(game: RunningGame | null, target: string | null, 
     const sameGame = (active: RunningGame) => active.appid === game.appid && active.gameid === game.gameid;
     const failed = () => toaster.toast({ title: "다시 시작하지 못했습니다", body: "게임을 직접 다시 실행하세요." });
     const modal = showModal(createElement(ConfirmModal, {
-      strTitle: "게임을 다시 시작할까요?", strOKButtonText: "다시 시작", strCancelButtonText: "취소",
+      strTitle: t("게임을 다시 시작할까요?"), strOKButtonText: t("다시 시작"), strCancelButtonText: t("취소"),
       onCancel: () => { if (pending.current === modal) pending.current = null; },
       onOK: async () => {
         if (pending.current !== modal || generation.current !== session) return;
@@ -207,7 +208,7 @@ export function useGameRestart(game: RunningGame | null, target: string | null, 
           window.setTimeout(launchAfterExit, 2500);
         } catch { finish(false); }
       },
-    }, game.name + "을 종료하고 다시 실행합니다. 저장하지 않은 진행 상황은 사라질 수 있습니다."),
+    }, t("{0}을 종료하고 다시 실행합니다. 저장하지 않은 진행 상황은 사라질 수 있습니다.").replace("{0}", () => game.name)),
     undefined, { fnOnClose: () => { if (pending.current === modal) pending.current = null; } });
     pending.current = modal;
   };

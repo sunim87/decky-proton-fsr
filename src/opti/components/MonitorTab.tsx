@@ -1,3 +1,4 @@
+import { language } from "../../locale/language";
 import {
   ButtonItem, ConfirmModal, DialogButton, Focusable, PanelSection, PanelSectionRow,
   ToggleField, showModal,
@@ -191,7 +192,7 @@ function GameMonitor({ targetDir, live, onNeedsRestart, pluginVersion, installed
   const warnings = report?.counts?.warning ?? 0;
   const startup = STARTUP[state.startup ?? ""] ?? "초기화 미확인";
   const modified = report?.log_modified
-    ? new Date(report.log_modified * 1000).toLocaleString("ko-KR", {
+    ? new Date(report.log_modified * 1000).toLocaleString(language(), {
         month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
       }) : "기록 시각 미상";
 

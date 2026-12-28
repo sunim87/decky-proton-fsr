@@ -1,6 +1,6 @@
 {
   "name": "decky-proton-fsr",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "description": "FSR 4.1.2, OptiScaler, 이클립스 모드와 성능 오버레이를 게임별로 관리합니다.",
   "type": "module",
@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && rollup -c",
     "test": "node scripts/test.mjs && python -m unittest discover -s tests && python -m unittest discover -s eclipse_mod/tests",
     "preview": "node scripts/preview.mjs",
+    "preview:languages": "node scripts/preview.mjs --languages",
     "verify": "npm run package && npm run preview && python scripts/verify_overlay.py",
     "format": "prettier --write --print-width 110 src tests/*.ts tests/*.tsx scripts/*.mjs",
     "package": "npm run build && npm test && python scripts/package_plugin.py"

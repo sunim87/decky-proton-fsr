@@ -95,7 +95,7 @@ function ResortableList({
             onGamepadFocus={() => onItemFocus(index)}
             onGamepadBlur={() => onItemBlur(index)}
           >
-            <div style={{ width: 190, textAlign: 'center' }}>{item.label}</div>
+            <div style={{ maxWidth: 190, minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere', lineHeight: 1.35, textAlign: 'center' }}>{item.label}</div>
           </Field>
         </PanelSectionRow>
       ))}

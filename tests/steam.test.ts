@@ -922,3 +922,38 @@ test("silent reader reconnect cannot overwrite a newer manual edit",async()=>{
   assert.equal(value,"-manual");
   assert.equal(released,2);
 });
+
+import {checkedBackup} from "../src/steam";
+test("FullSweep 1 malformed transaction metadata never authorizes Steam writes",()=>{
+  const key="decky-fsr:v1:15:app:"+game.id+":undo";
+  for (const extra of [{pending:"false"},{pending:1},{pending:true,previousAfter:34}]){
+    map.set(key,JSON.stringify({name:"old",before:"",after:"test",...extra}));
+    assert.throws(()=>checkedBackup(game),/백업/);
+  }
+});
+test("FullSweep 1 unconfirmed first write still references original DLL",()=>{
+  map.set("decky-fsr:v1:15:app:"+game.id+":undo",JSON.stringify({
+    name:game.name,before:"PROTON_FSR4_UPGRADE="+path+" %command%",after:"%command%",pending:true
+  }));
+  assert.deepEqual(linked(path),[game.name]);
+});
+
+test("FrameFix4 collection and mod tabs agree on low shortcut IDs while appStore reconnects", async()=>{
+  const entry={appid:1234, display_name:"Custom", app_type:1073741824};
+  glob.collectionStore={deckDesktopApps:{allApps:[entry]}};
+  glob.appStore={GetAppOverviewByAppID(){throw Error("loading")}};
+  assert.equal((await library())[0].shortcut,true);
+  assert.equal(optionGame("1234").shortcut,true);
+  assert.equal(optionGame("1235").shortcut,false);
+  let writes=0;
+  glob.SteamClient.Apps.SetShortcutLaunchOptions=(id:number)=>{assert.equal(id,1234);writes++};
+  await sendOptions("1234","%command%");
+  assert.equal(writes,1);
+  assert.equal(called,0);
+});
+test("FrameFix4 incomplete collection metadata is enriched by installed shortcut overview",async()=>{
+  const entry={appid:1234,display_name:"Custom",rt_last_time_played:42};
+  glob.collectionStore={localGamesCollection:{allApps:[entry]}};
+  glob.appStore={allApps:[{...entry,BIsShortcut:()=>true,BIsInstalled:()=>true}]};
+  assert.equal((await library())[0].shortcut,true);
+});

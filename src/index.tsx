@@ -1,13 +1,17 @@
+import { LanguagePicker, useLanguage } from "./locale/LanguagePicker";
+import { syncLanguage, watchLanguage } from "./locale/language";
+import { t } from "./locale";
 import { LiveStatus, useBuilds } from "./Diagnostics";
 import { optionWarnings } from "./commands";
-import { definePlugin, toaster } from "@decky/api";
+import { definePlugin } from "@decky/api";
+import { toaster } from "./locale/toast";
 import { DialogButton, Focusable } from "@decky/ui";
 import { useEffect, useRef, useState } from "react";
 import manifest from "../plugin.json";
 import pkg from "../package.json";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options } from "./panels";
-import {checkComboPreview,comboPlan,commitCombo,discardCombo,reconcile} from "./layers";
+import {frameStatus,checkComboPreview,comboPlan,commitCombo,discardCombo,reconcile} from "./layers";
 import { forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   account,
@@ -84,6 +88,8 @@ async function panelOptions(g: Game, owner: number, manual = false) {
 }
 let toggleManagement: (() => void) | undefined;
 function Panel() {
+  const lang = useLanguage();
+  useEffect(() => { void syncLanguage(); }, []);
   const [tab, setTab] = useState(0);
   const content = useRef<HTMLDivElement>(null);
   const previousTab = useRef(0);
@@ -116,9 +122,10 @@ function Panel() {
   const [games, setGames] = useState<Game[]>([]);
   const [game, pick] = useState<Game>();
   const [stored, set] = useState(() => prefs());
-  const [st, show] = useState<Status>();
-  const s = forProfile(stored.renderer === "manual" ? {...stored,renderer:"lsfg"} : stored, st);
+  const [deviceStatus, show] = useState<Status>();
   const [current, received] = useState<Snapshot | null>();
+  const st = game && current && deviceStatus ? frameStatus(game, current.value, deviceStatus) : deviceStatus;
+  const s = forProfile(stored.renderer === "manual" ? {...stored,renderer:"lsfg"} : stored, st);
   const [fault, error] = useState("");
   const [busy, setBusy] = useState("");
   const [checking, setChecking] = useState(false);
@@ -237,7 +244,7 @@ function Panel() {
       tell("Steam 계정이 바뀌어 설정을 다시 읽습니다.");
       return;
     }
-    if (st?.lsfgProfile && (v.renderer !== undefined || v.mlfg !== undefined)) return;
+    if ((st?.externalFrame || st?.lsfgProfile) && (v.renderer !== undefined || v.mlfg !== undefined)) return;
     const next = settings({ ...stored, ...v });
     set(next);
     cancelCopy();
@@ -398,9 +405,9 @@ function Panel() {
       (undo ? "시작 옵션 복원" : "시작 옵션 적용") + " · " + game.name,
       <>
         <div className="muted">현재 옵션</div>
-        <div className="code">{current.value || "비어 있음"}</div>
+        <div className="code">{current.value || t("비어 있음")}</div>
         <div className="pos">{undo ? "복원할 원본" : "적용할 옵션"}</div>
-        <div className="code">{next || "비어 있음"}</div>
+        <div className="code">{next || t("비어 있음")}</div>
         {!undo && plan && plan.changes.length > 0 && (
           <div className="warn">교체되는 기존 항목 · {plan.changes.join(", ")}</div>
         )}
@@ -461,7 +468,7 @@ function Panel() {
     ask(
       "기존 백업을 지울까요?",
       <>
-        <div className="code">{prev.before || "비어 있음"}</div>
+        <div className="code">{prev.before || t("비어 있음")}</div>
         {external && <p>외부에서 수정한 시작 옵션을 새 기준으로 사용합니다. 기존 옵티·이클립스 옵션 병합 기록도 초기화됩니다.</p>}
         <p>Steam의 현재 옵션은 유지합니다. 이 백업을 지우면 위 값으로 자동 복원할 수 없습니다.</p>
       </>,
@@ -484,16 +491,18 @@ function Panel() {
       true,
     );
   }
-  const raw = see && plan ? plan.text : preview;
+  const includeExisting = !!plan && (see || !!st?.externalFrame);
+  const raw = includeExisting && plan ? plan.text : st?.externalFrame ? "" : preview;
   async function copyTo() {
     const request = ++copyRequest.current;
     const serial = gen.current;
     const valid = () => request === copyRequest.current && serial === gen.current;
     try {
+      if (!raw) return;
       if (game) {
         const fresh = await verifyProfile();
         if (!valid()) return;
-        if (see && plan && current) {
+        if (includeExisting && plan && current) {
           await verifySource(game, current.value, loadedAccount, false, prev);
           checkComboPreview(game,plan);
         }
@@ -515,7 +524,7 @@ function Panel() {
     }
   }
   return (
-    <div className="dfsr">
+    <div className="dfsr" lang={lang}>
       <style>{css}</style>
       <Row cls="tabs">
         {[0, 4, 5, 2].map(i => (
@@ -546,6 +555,7 @@ function Panel() {
           setCarry(false);
           setHistoryPath("");
         } : undefined}>
+        {tab === 3 && <LanguagePicker />}
         {fault && <div className="warn">{fault}</div>}
         {msg && (
           <div role="status" className="hint">
@@ -599,7 +609,7 @@ function Panel() {
                 <Icon name="pad" size={21} />
               </span>
               <span className="grow">
-                <span className="gname">{game?.name || "게임 선택"}</span>
+                <span className="gname">{game?.name || t("게임 선택")}</span>
                 <span className="detail">
                   {game
                     ? (game.shortcut ? "비 Steam" : "Steam") + " · " + id
@@ -614,8 +624,8 @@ function Panel() {
             <div className="card">
               <div className="h heading">
                 <Icon name="terminal" />
-                <span className="grow">{see && plan ? "병합 결과" : "시작 옵션"}</span>
-                {plan && preview !== merged && !empty && (
+                <span className="grow">{includeExisting ? "병합 결과" : "시작 옵션"}</span>
+                {!st.externalFrame && plan && preview !== merged && !empty && (
                   <Btn
                     cls="flat mini"
                     onClick={() => {
@@ -636,20 +646,20 @@ function Panel() {
               {failure && <div role="alert" className="warn">
                 <strong>{failure.undo ? "복원 확인 필요" : "적용 확인 필요"}</strong> · {failure.message}
                 <div>Steam 게임 속성 → 일반 → 시작 옵션을 다시 열어 확인하세요.</div>
-                {!failure.undo && <div>{see && plan
+                {!failure.undo && <div>{includeExisting
                   ? "비어 있다면 아래 병합 결과를 확인하고 ‘복사’ 후 직접 붙여 넣으세요."
                   : "기존 옵션을 따로 보관하고 ‘복사’한 명령과 비교하세요. 기존 값을 덮어쓰지 마세요."}</div>}
               </div>}
               {empty ? (
                 <div className="hint">
-                  {st.lsfgProfile ? "FSR을 켜면 시작 옵션을 만들 수 있습니다." : "FSR이나 프레임 생성 도구를 선택하세요."}
+                  {st.externalFrame || st.lsfgProfile ? "FSR을 켜면 시작 옵션을 만들 수 있습니다." : "FSR이나 프레임 생성 도구를 선택하세요."}
                 </div>
               ) : (
                 <>
-                  {preview && <div className="code">{raw}</div>}
+                  {raw && <div className="code">{raw}</div>}
                   {reason && !current?.disk && <div className="warn">{reason}</div>}
                   <Row cls="actions">
-                    <Btn onClick={() => void copyTo()} disabled={!preview || !!unknownFrame}>
+                    <Btn onClick={() => void copyTo()} disabled={!raw || !!unknownFrame}>
                       <Icon name={copied ? "apply" : "copy"} />
                       {copied ? "복사됨" : "복사"}
                     </Btn>
@@ -709,12 +719,9 @@ function Panel() {
   );
 }
 
-export default definePlugin(() => {
-  initOverlay();
-  const stopOpti = startOpti();
-  return {onDismount:() => { try { stopOpti(); } finally { stopOverlay(); } },
-  name: manifest.name,
-  titleView: (
+function PluginTitle() {
+  useLanguage();
+  return (
     <div
       style={{
         display: "flex",
@@ -736,7 +743,16 @@ export default definePlugin(() => {
         </svg>
       </DialogButton>
     </div>
-  ),
+  );
+}
+
+export default definePlugin(() => {
+  const stopLanguage = watchLanguage();
+  initOverlay();
+  const stopOpti = startOpti();
+  return {onDismount:() => { stopLanguage(); try { stopOpti(); } finally { stopOverlay(); } },
+  name: manifest.name,
+  titleView: <PluginTitle />,
   icon: <Icon name="mark" size={21} />,
   content: <Panel />,
 };});

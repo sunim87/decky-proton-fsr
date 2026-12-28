@@ -1,6 +1,7 @@
 import { libraryLabel } from "../config/koValues";
 import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
-import { openFilePicker, toaster } from "@decky/api";
+import { openFilePicker } from "@decky/api";
+import { toaster } from "../../locale/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { addCustomLibrary, listLibraries, removeCustomLibrary } from "../api";
 import type { Library } from "../types";
@@ -168,7 +169,7 @@ export function LibraryBrowser({ home = "/home" }: { home?: string } = {}) {
                     description={<Mono>{library.path}</Mono>}
                     onClick={() => void changeFolder(library)}
                   >
-                    ‘{library.name}’ 등록 해제
+                    ‘<span translate="no">{library.name}</span>’ 등록 해제
                   </ButtonItem>
                 </div>
               </PanelSectionRow>

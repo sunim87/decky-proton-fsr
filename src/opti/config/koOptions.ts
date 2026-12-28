@@ -1,6 +1,7 @@
 /** Korean display metadata for upstream v0.0.9. INI keys and values stay unchanged.
  * Kept separate so scripts/generate_schema.py can regenerate the upstream schema. */
 import type { OptionMeta } from "../types";
+import { t } from "../../locale";
 
 export const KO_OPTIONS: Record<string, Pick<OptionMeta, "label" | "description">> = {
   "FSRFG.DisableFlipMetering": {
@@ -1162,5 +1163,13 @@ export const KO_OPTIONS: Record<string, Pick<OptionMeta, "label" | "description"
 };
 
 export function localizeOption(option: OptionMeta): OptionMeta {
-  return { ...option, ...KO_OPTIONS[`${option.section}.${option.key}`] };
+  const display = KO_OPTIONS[`${option.section}.${option.key}`];
+  if (!display) return option;
+  // These objects are cached by INI key. Resolve their display text lazily so
+  // a language change also updates the search index and open setting panels.
+  return {
+    ...option,
+    get label() { return t(display.label); },
+    get description() { return t(display.description); },
+  };
 }

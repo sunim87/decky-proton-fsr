@@ -80,3 +80,14 @@ class Diagnostics(unittest.TestCase):
                     report = snapshot(42, pid.stat().st_uid, Path(d))
                     self.assertEqual(report["loaded"], [])
                     self.assertEqual(set(report["configured"]), {"LSFG-VK","FSR4","MLFG","버전 표시"} if flag==b"1" else set())
+
+    def test_sweep_lsfg_contradiction_keeps_actual_module_evidence(self):
+        with TemporaryDirectory() as d:
+            pid = Path(d)/"11"
+            pid.mkdir()
+            (pid/"maps").write_text("000 r-xp /tmp/liblsfg-vk.so\n")
+            for flag in (b"DISABLE_LSFGVK=1", b"DISABLE_LSFG=1", b"ENABLE_LSFG=0"):
+                (pid/"environ").write_bytes(b"SteamAppId=42\0LSFGVK_ENV=1\0"+flag+b"\0")
+                report = snapshot(42,pid.stat().st_uid,Path(d))
+                self.assertEqual(report['configured'],["LSFG-VK 설정 충돌"])
+                self.assertEqual(report['loaded'],["LSFG-VK"])

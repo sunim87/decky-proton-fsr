@@ -81,7 +81,7 @@ export function Toggle({
   checked: boolean;
   change: (v: boolean) => void;
   icon?: keyof typeof paths;
-  sub?: string;
+  sub?: ReactNode;
   cls?: string;
 }) {
   return (

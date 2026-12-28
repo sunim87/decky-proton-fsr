@@ -169,3 +169,65 @@ test("Full audit Opti and Eclipse handle the same renderer spellings as diagnost
     }
   }
 });
+
+test("FullSweep 2 Eclipse accepts static quoted values after Opti merging without duplicating flags",()=>{
+  for(const token of ['-job_thread_count="7"', "'-job_thread_count'=7", '-job_"thread"_count=7']){
+    const line=mergeLaunchOptions('~/.lsfg %command% '+token+' -- -job_thread_count=5',wanted);
+    assert.equal(mergeRecipeArgs(line,"-job_thread_count=7"),line);
+    assert.throws(()=>mergeRecipeArgs(line,"-job_thread_count=8"),/충돌/);
+  }
+});
+test("FullSweep 2 preserve exact API switches required by different games",()=>{
+  const cmd=mergeLaunchOptions("mako-run %command%","%command% -use-d3d12");
+  const merged=mergeRecipeArgs(cmd,"-dx12");
+  assert.equal(merged,cmd+" -dx12");
+  assert.equal(mergeRecipeArgs(merged,"-dx12"),merged);
+  assert.throws(()=>mergeRecipeArgs(cmd,"-dx11"),/충돌/);
+});
+
+import {launchChoices, resolveChoice} from "../src/opti/launchOptions";
+test("FrameFix4 removal offers only keep when Steam launch options are unreadable",()=>{
+  for(const recorded of [null,"","mako-run %command%"]) {
+    const choices=launchChoices({current:null,recorded,filename:"dxgi.dll"});
+    assert.deepEqual(choices.map(c=>c.action),["keep"]);
+    assert.equal(resolveChoice(choices,"restore")?.value,null);
+  }
+});
+test("FrameFix4 removal never offers legacy writes that would discard or revive external wrappers",()=>{
+  const filename="dxgi.dll";
+  for(const recorded of ["","mako-run %command%","%command%"]) {
+    const current='WINEDLLOVERRIDES="dxgi=n,b" ~/.lsfg %command%';
+    const choices=launchChoices({current,recorded,filename});
+    assert.deepEqual(choices.map(c=>c.value),["~/.lsfg %command%",null]);
+    assert.equal(launchChoices({current:"~/.lsfg %command%",recorded,filename}).length,1);
+  }
+  const layered=launchChoices({current:"mako-run %command%",recorded:"",layered:"",filename});
+  assert.equal(layered[0].action,"restore");
+  const same=launchChoices({current:'WINEDLLOVERRIDES="dxgi=n,b" ~/.lsfg %command%',recorded:"~/.lsfg %command%",filename});
+  assert.equal(same[0].action,"restore");
+});
+
+import {protectFrame,checkLegacyFrames} from "../src/commands";
+test("FrameFix4 quoted placeholders preserve external frame wrappers in legacy Opti and Eclipse",()=>{
+  for(const placeholder of ['"%command%"',"'%command%'"]){
+    for (const wrapper of ['~/.lsfg','mako-run']){
+      const base=wrapper+" "+placeholder+" -dx12";
+      const info=protectFrame(base,{...status,lsfgProfile:wrapper==="~/.lsfg"});
+      assert.ok(info.externalFrame);
+      assert.throws(()=>checkLegacyFrames(base,placeholder+" -dx12"),/프레임 생성/);
+      const merged=framePlan(base,wanted,defaults,info).text;
+      assert.ok(merged.endsWith(base));
+      assert.doesNotThrow(()=>checkLegacyFrames(base,merged));
+    }
+  }
+});
+test("FrameFix4 env argv0 values are not launch options or wrapper commands",()=>{
+  for(const arg of ["--argv0 ~/.lsfg","-a mako-run","-va SteamDeck=1","--argv0=SteamDeck=1"]){
+    const base="env "+arg+" SteamDeck=1 %command%";
+    const merged=mergeLaunchOptions(base,wanted);
+    assert.ok(merged.includes("env "+arg+" SteamDeck=0 %command%"));
+    assert.equal(mergeRecipeArgs(merged,"-dx12"),merged+" -dx12");
+    assert.equal(protectFrame(merged,status).externalFrame,undefined);
+  }
+  assert.throws(()=>mergeLaunchOptions("env -a %command%",wanted));
+});

@@ -10,24 +10,6 @@ import ResortableList from "./ResortableList";
 import { LocalizationManager, localizeStrEnum } from "../i18n";
 import { ColorPickSlider } from "./ColorPickSlider";
 
-/// HUD位置の設定値と翻訳キーの対応表。
-const positionLabelKeys: Record<string, localizeStrEnum> = {
-  "top-left": localizeStrEnum.POSITION_TOP_LEFT,
-  "top-center": localizeStrEnum.POSITION_TOP_CENTER,
-  "top-right": localizeStrEnum.POSITION_TOP_RIGHT,
-  "middle-left": localizeStrEnum.POSITION_MIDDLE_LEFT,
-  "middle-right": localizeStrEnum.POSITION_MIDDLE_RIGHT,
-  "bottom-left": localizeStrEnum.POSITION_BOTTOM_LEFT,
-  "bottom-center": localizeStrEnum.POSITION_BOTTOM_CENTER,
-  "bottom-right": localizeStrEnum.POSITION_BOTTOM_RIGHT,
-};
-
-/// HUD位置の設定値をローカライズ済みの表示名に変換する。
-const getPositionOptionLabel = (value: string): string => {
-  const labelKey = positionLabelKeys[value];
-  return labelKey ? LocalizationManager.getString(labelKey) : value;
-};
-
 const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: number}> = ({ paramName, patch, patchIndex}) => {
 
   const level = Settings.getSettingsIndex();
@@ -109,7 +91,7 @@ const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: 
               rgOptions={patch.args.map((x: any, i: number) => {
                 return {
                   data: i,
-                  label: paramName === ParamName.position ? getPositionOptionLabel(x) : x,
+                  label: LocalizationManager.optionLabel(x),
                 };
               })}
               selectedOption={selectedIndex}
@@ -149,7 +131,7 @@ const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: 
                 );
               }}
             >
-              <span style={{display:"block",maxWidth:190,overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}}>
+              <span translate="no" style={{display:"block",maxWidth:"min(190px, 100%)",whiteSpace:"pre-wrap",overflowWrap:"anywhere",lineHeight:1.35}}>
                 {selectedValue}
               </span>
             </ButtonItem>
