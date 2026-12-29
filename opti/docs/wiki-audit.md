@@ -14,7 +14,7 @@ The [official wiki](https://github.com/optiscaler/OptiScaler/wiki/Compatibility-
 
 The [stable OptiScaler 0.9.5 release](https://github.com/optiscaler/OptiScaler/releases/tag/v0.9.5) matched the bundled files. The plugin kept development-only features out of 0.9.5 and used the official [OptiPatcher 0.45](https://github.com/optiscaler/OptiPatcher/releases/tag/v0.45) build. For nine titles on the patcher's support list where the wiki did not recommend the patcher, the plugin offered it as an option.
 
-[All recommendations](wiki-audit.json) · [Source review, see `fix4_comparison`](github-game-audit.json) · [Patcher version and checksum](optipatcher-provenance.json)
+[Bundled recommendations for 809 games](wiki-audit.json) · [Source review, see `fix4_comparison`](github-game-audit.json) · [OptiPatcher 0.45 version and checksum](optipatcher-provenance.json)
 
 ---
 
@@ -33,7 +33,7 @@ On December 20, 2026, we compared the local v0.0.26 source with the 259 files in
 ### GitHub releases and source changes
 
 - We rechecked the [stable v0.9.5 release](https://github.com/optiscaler/OptiScaler/releases/tag/v0.9.5) and the sources for 241 executable-specific exceptions. SDK 2.4 and FSR 4.1.2 INT8 Lite remained the defaults.
-- We verified the SHA-256 checksum of [official build `4acc9a6`](https://github.com/optiscaler/OptiPatcher/releases/tag/rolling) before bundling it. It included an [OptiPatcher change](https://github.com/optiscaler/OptiPatcher/pull/69) for the updated Reflex layout in Phantom Blade Zero. To update an existing installation, close the game and select the bundled build in OptiPatcher.
+- We verified the SHA-256 checksum of the official OptiPatcher 0.42 build from [commit `4acc9a6`](https://github.com/optiscaler/OptiPatcher/commit/4acc9a65a67d71c36c54a738682b0fcab8b73340) before bundling it. It included an [OptiPatcher change](https://github.com/optiscaler/OptiPatcher/pull/69) for the updated Reflex layout in Phantom Blade Zero. To update an existing installation, close the game and select the bundled build in OptiPatcher.
 - We checked the 222 entries on the [patch support list](https://github.com/optiscaler/OptiPatcher/blob/4acc9a65a67d71c36c54a738682b0fcab8b73340/GameSupport.md) and the 216 patch markers in the wiki. The list of supported patches was unchanged. The plugin skipped automatic patching for Red Dead Redemption 2 in DX12 mode.
 - We reviewed [32 development branch commits](https://github.com/optiscaler/OptiScaler/compare/c8603e5...badcda7). Vulkan handling for Path of Exile 2, [overlay and frame generation fixes for Monster Hunter Wilds](https://github.com/optiscaler/OptiScaler/pull/1398), and a memory leak fix when switching to FSR 4 were exclusive to development builds. The 0.9.5 DLL did not include these changes. The live control ASI remained disabled.
 - The [NativeAA issue in Neverness to Everness](https://github.com/optiscaler/OptiScaler/issues/1397) varied by setup, so we documented it in the game notes only.
@@ -45,4 +45,4 @@ On December 20, 2026, we compared the local v0.0.26 source with the 259 files in
 - We checked for horizontal overflow in a simulated 310-pixel-wide game list and advanced settings view using sample games and values.
 - Checks covered preserving manually installed INI and REFramework files, detecting missing backups and conflicts, and recovering from some failures during driver and REFramework changes. Recovery cannot restore an entire game folder after every possible interruption.
 
-[All per-game settings](wiki-audit.json) · [Upstream source comparison](github-game-audit.json) · [OptiPatcher source and checksum](optipatcher-provenance.json)
+[v0.0.27 verification notes](verification-0.0.27.md) · [December 20 source comparison and OptiPatcher support list](github-game-audit.json)

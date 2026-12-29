@@ -14,7 +14,7 @@
 | Avowed | 2457220 | 21896425 | 1 | Avowed |
 | Black Myth: Wukong | 2358720 | 21393610 | 2 | Black_Myth_Wukong_b21393610_Graphics_Opt_Mod_18.09.2026/For Licence/Black Myth Wukong |
 | Borderlands 4 | 1285190 | 26007962 (v1.11) | 1 | Borderlands 4 |
-| Burnout Paradise Remastered | 1238080 | Pirated copy of the game, version - 1.0.0.0 | 3 | Burnout Paradise Remastered |
+| Burnout Paradise Remastered | 1238080 | 1.0.0.0 (비정품 기준) | 3 | Burnout Paradise Remastered |
 | Carmageddon: Rogue Shift | 1712100 | 22096863 | 4 | Carmageddon Rogue Shift |
 | Clair Obscur: Expedition 33 | 1903340 | 23765773 | 8 | Clair Obscur Expedition 33 |
 | Crisol Theater of Idols | 1790930 | 22197285 | 2 | Crisol Theater of Idols |
@@ -29,7 +29,7 @@
 | Gothic 1 Remake | 1297900 | 26394867 | 1 | Gothic 1 Remake |
 | Halo: Campaign Evolved | 2806050 | 24439566 | 2 | Halo Campaign Evolved |
 | Hell is Us | 1620730 | 22619438 | 8 | Hell is Us |
-| Hogwarts Legacy | 990080 | 1613387, 1117238, 1613387. | 8 | For Steam Licence/Hogwarts Legacy |
+| Hogwarts Legacy | 990080 | 1613387, 1117238 | 8 | For Steam Licence/Hogwarts Legacy |
 | Indiana Jones and the Great Circle | 2677660 | 20338839 | 2 | For licence/Indiana Jones and the Great Circle |
 | INDIKA | 1373960 | 15648284 | 4 | Variant 2/INDIKA |
 | JDM: Japanese Drift Master | 1153410 | 23818333 | 2 | JDM Japanese Drift Master |
@@ -40,7 +40,7 @@
 | METAL GEAR SOLID Δ: SNAKE EATER | 2417610 | 21521628 | 8 | Metal Gear Solid Delta Snake Eater |
 | MindsEye | 3265250 | 21757906 | 2 | MindsEye |
 | Mortal Kombat 1 | 1971870 | 17941244 | 6 | Mortal Kombat 1 |
-| Need for Speed Most Wanted (2012) | 1262560 | Pirated copy, version - 1.5.0.0 | 1489 | Lite Version/Need for Speed Most Wanted |
+| Need for Speed Most Wanted (2012) | 1262560 | 1.5.0.0 (비정품 기준) | 1489 | Lite Version/Need for Speed Most Wanted |
 | NINJA GAIDEN 2 Black | 3287520 | 17251493 | 2 | For Linence/NINJA GAIDEN 2 Black |
 | Nobody Wants to Die | 1939970 | 1.0.1.0.46.065 | 4 | Nobody Wants to Die |
 | Pacific Drive | 1458140 | 21896301 | 2 | Pacific Drive |
@@ -57,12 +57,12 @@
 | Starfield | 1716740 | 19278288 | 9 | For Licence v2/Starfield |
 | Stellar Blade | 3489700 | 19963153 | 1 | v1/StellarBlade |
 | Styx Blades of Greed | 3290690 | 21847243 | 2 | Styx Blades of Greed |
-| The Blood of Dawnwalker | 3751260 | 26580083 | 2 | For Licence/Mod-Dyn-Res-On-30FPS/The Blood of Dawnwalker |
+| The Blood of Dawnwalker | 3751260 | 26580083 (v1.2.0) | 2 | For Licence/Mod-Dyn-Res-On-30FPS/The Blood of Dawnwalker |
 | The Blood of Dawnwalker (1.1.0 비공식 포트) | 3751260 | 26379537 | 2 | For Licence/Mod-Dyn-Res-On-30FPS/The Blood of Dawnwalker |
 | The Callisto Protocol | 1544020 | 14745831 | 2 | For Licence/The Callisto Protocol |
 | The Elder Scrolls IV: Oblivion Remastered | 2623190 | 19115871 | 4 | The Elder Scrolls IV Oblivion Remastered |
 | The Medium | 1293160 | 1.0.184 | 5 | The Medium |
-| The Witcher 3: Wild Hunt (Steam DX12) | 292030 | 26238013 | 2 | The Witcher 3 |
+| The Witcher 3: Wild Hunt (Steam DX12) | 292030 | 26238013 (v5.0.16) | 2 | The Witcher 3 |
 | The Outer Worlds 2 | 1449110 | 24225441 | 8 | For Licence/The Outer Worlds 2 |
 | The Talos Principle Reawakened | 2806640 | 20246915 | 3 | The Talos Principle Reawakened |
 | Tony Hawk's Pro Skater 3 + 4 | 2545710 | 18871623 | 11 | For Licence/Tony Hawks Pro Skater 3 Plus 4 |
@@ -75,13 +75,13 @@
 
 - 니드 포 스피드 히트는 보안 경고로 신규 설치 보류 중입니다. 기존 설치 기록의 복구는 지원합니다.
 - 드래곤 에이지 베일가드는 다운로드 링크를 기다리고 있습니다.
-- 던워커, 스토커 2, 스파이더맨 2, 고딕 1 리메이크는 홈페이지 설명의 빌드가 배포 파일과 달라 파일을 확인한 빌드를 표시합니다.
+- 동봉된 배포 목록에서 던워커 1.2.0, 스토커 2, Reanimal, 스파이더맨 2, 고딕 1 리메이크는 사이트에 표시된 빌드가 배포 파일과 다릅니다. 표에는 배포 파일에서 확인한 빌드를 기재했습니다.
 
 ## 게임별 안내
 
 ### 007 First Light
 
-- SSGI Off 프리셋입니다. 제작자는 비정품 1.0.0.0 기준으로 안내하며, 정품 호환성은 확인되지 않았습니다.
+- SSGI Off 프리셋을 설치합니다. 배포본에 명시된 대상은 비정품 빌드 `23388781`이며, 정품 호환성은 확인되지 않았습니다.
 
 ### Alan Wake 2
 

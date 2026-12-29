@@ -2,7 +2,7 @@
 
 **English** · [한국어](README.ko.md)
 
-Set up **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from Steam’s Quick Access menu. Decky Proton FSR merges launch options across features, shows what will change, and lets you undo individual changes.
+Set up **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from the Quick Access menu in SteamOS Gaming Mode. Decky Proton FSR merges launch options across features, shows what will change, and lets you undo individual changes.
 
 **[Download v0.1.10 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.10)
 
@@ -42,7 +42,6 @@ When updating, let active mod downloads finish or pause them first. Keep the plu
 
 [Browse all releases](https://github.com/sunim87/decky-proton-fsr/releases)
 
-<a id="language"></a>
 ## Language
 
 The interface supports **English, 한국어, 日本語, 简体中文, and 繁體中文**. The default, **Steam (Auto)**, follows Steam’s display language in Gaming Mode. Other languages fall back to English.
@@ -64,7 +63,6 @@ The game picker preserves your search, filters, expanded lists, and selection wh
 </details>
 <!-- screenshots:end -->
 
-<a id="diagnostics"></a>
 ## Diagnostics
 
 ### Detect game updates
@@ -89,7 +87,7 @@ The plugin checks for missing or duplicate `%command%` placeholders, conflicting
 
 ### Check a running game
 
-Launch a game, select it in **Combo**, and expand **Live status**. The panel refreshes about every five seconds while it is open and stops when you close it or exit the game.
+While the game is running, select it in **Combo** and expand **Live status**. For games you’ve already configured, you can also open **Gear → Configured games**, select the game, and expand **Live status**. The panel refreshes about every five seconds until you collapse it or exit the game.
 
 | Field | What it shows |
 | --- | --- |
@@ -100,7 +98,7 @@ Loading a module alone does not establish that upscaling or frame generation is 
 
 <!-- screenshots:start -->
 <details>
-<summary>See a live status check with conflicting FSR models</summary>
+<summary>See a model conflict in Configured games → Live status</summary>
 
 <img src="docs/screenshots/v0.1.10/en/live-status.png" width="320" alt="Live status showing conflicting FSR models and loaded modules">
 
@@ -132,7 +130,7 @@ Examples of compatible builds include [Proton-CachyOS 11.0-20261203 SLR](https:/
 | FP8 | RDNA 4 GPUs | `fp8` |
 | Auto | Leave selection to Proton and the DLL | Omit the model variable |
 
-**Auto** does not perform its own GPU-based model selection. Pick **INT8 Lite** explicitly if you want Lite.
+With **Auto**, the plugin leaves both `PROTON_FSR4_MODEL` and `FSR4_MODEL` out of the command it generates. Proton and the DLL choose the model. To use **INT8 Lite**, select it explicitly.
 
 <details>
 <summary>Advanced settings and a Steam launch command</summary>
@@ -290,12 +288,13 @@ The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) bundled w
 
 If installation or recovery has no confirmed status after eight seconds, select **Check job status**. This reads progress and installation records without repeating the file operation. If completion cannot be confirmed, refresh the game list and check the current launch options.
 
-**To download another mod**, return to the list and select another game. You can download mods for up to three different games at once. The Eclipse tab displays the number of active jobs even when you switch tabs. Check the **Downloaded** label on each release separately.
+**To download another mod**, return to the list and select another game. You can have up to three download jobs for different games at once. Paused jobs still count toward this limit. The Eclipse tab displays the number of active jobs even when you switch tabs. Check the **Downloaded** label on each release separately.
 
 - Returning to the same game and account restores your search, filters, game details, and expanded download list. The plugin rereads progress and installation status.
 - On the detail page, focus advances to **Pause**, then **Install mod**, then the installed games list as the job progresses. If you moved focus yourself, it stays where you put it.
 - Search by game name or App ID. The displayed counts follow your filter. Expand **Downloads** during concurrent transfers to access progress and pause or cancel controls. Mint indicates active, orange paused, green complete, and red an error.
-- **Pause** retains the downloaded parts. On restart, the plugin tries to resume active jobs. For a paused job, choose **Download mod** on the same release. A cancellation prompt shows the game, release, and downloaded size when available. Confirming removes that job’s partial files.
+- **Pause** keeps the downloaded parts. Choose **Resume** to continue. After a restart, the plugin tries to resume only jobs that were running. To continue a paused download after a restart, select **Download mod** on the same release.
+- **Cancel** shows the game, release, and downloaded size when available. Confirming removes that job’s partial files.
 - Servers with range support allow up to six connections per file and resuming from saved progress. After all parts arrive, the plugin checks free space before assembly and verifies the completed file’s SHA-256. Overlapping requests share the same verification. Cancellation is tracked separately from failure.
 - Installation rules come from [this repository’s recipes.json](eclipse_mod/recipes.json). [Steam Deck Base](https://steamdeckbase.org/optimization) supplies the catalog and mod downloads.
 - If standalone Decky Eclipse is installed, the integrated tab is locked. Keep the existing settings and `backups` directory when switching.
@@ -312,12 +311,14 @@ If installation or recovery has no confirmed status after eight seconds, select 
 <a id="overlay"></a>
 ## Overlay · Performance metrics
 
-1. Choose **Overlay → Enable built-in overlay** and select level 1–4. Level 0 hides the overlay by default.
-2. Turn off **Presets → Use Steam presets** to customize the metrics.
-3. Use **L1/R1** to cycle through 14 categories, or select the center title to jump directly to one. **B** closes the list and returns focus to the category title. The title stays visible as you scroll. Use **Show details** to adjust metrics, colors, and layout.
+1. Choose **Overlay → Enable built-in overlay** and select a display level from 1 to 4. **Off** (level 0) hides the overlay by default.
+2. Turn off **Presets → Use Steam presets**. If **Hide HUD** is on, turn it off. To see metrics besides FPS, turn off **Show FPS Only** as well.
+3. Use **L1/R1** to cycle through the available categories (up to 14), or select the center title to jump directly to one. **B** closes the list and returns focus to the category title. The title stays visible as you scroll. Use **Show details** to adjust metrics, colors, and layout.
 4. While a game is running, enable **Save level for this game** and choose the desired level.
 
-The count next to a category shows how many options are active. To reorder an item, pick it up with **A**, move it with the D-pad, and press **A** to save or **B** to cancel. Long custom text has a two-line preview and a character count. Open the editor to see it in full.
+The number next to a category counts enabled options. To reorder metrics, turn off **Layout → Legacy Layout** and select **Show details** below it. Press **A** to pick up an item, move it up or down with the D-pad, then press **A** to save or **B** to cancel.
+
+For long custom text, the panel shows two lines and a character count. Open the editor to see the full text.
 
 In **Game engine**, you can independently toggle **Display refresh rate**, **App frame statistics**, and **App architecture**. If enabling or disabling the overlay is slow, the plugin checks the current state. Choose **Reconnect overlay** if offered.
 
@@ -335,7 +336,7 @@ Each game saves a **level number**. Games using the same level share its metrics
 <a id="manage"></a>
 ## Manage · Restore games and manage the shared DLL
 
-Open the **gear → Configured games** and select a game. Pending saves and recovery tasks appear first. The list includes OptiScaler versions and reasons to review a game. Close the game and check **Change** and **Keep** before restoring.
+Open **Gear → Configured games** and select a game. Pending saves and recovery tasks appear first. The list includes OptiScaler versions and reasons to review a game. Close the game before restoring. Review **Remove** or **Change** to see what will be undone and **Keep** to see what will stay.
 
 Use **Show full command** to compare the current and proposed commands. Scroll with the D-pad and press **B** to collapse. The previous list stays visible while refreshing. Recovery is available once the check finishes. If a folder could not be read, inspect the game in Opti.
 
@@ -345,6 +346,7 @@ If recovery requires a missing shared DLL or would combine MAKO and an LSFG-VK a
 | --- | --- |
 | Options added by Combo | **Restore original launch options** |
 | OptiScaler files and settings | **Uninstall and restore backups** |
+| Pending OptiScaler launch option recovery | **Open launch backup recovery** |
 | Eclipse files and associated options | **Undo Eclipse changes** |
 | Per-game overlay level | **Use global settings** |
 
@@ -390,7 +392,7 @@ If a non-Steam game’s App ID is recorded in both positive and negative forms, 
 | Opti and Eclipse need the same file | Review the game in Manage and undo the conflicting change before proceeding. Avoid overwriting the file manually. |
 | Eclipse launch setup or recovery pending | Reconnect the game drive and refresh under the original Steam account. Use **Retry launch setup** after installation or **Retry launch restore** after recovery. |
 | Combo or overlay settings fail to save | Check available space and choose **Retry save**. |
-| Overlay details are missing | Turn off **Use Steam presets**. At level 0, check **Hide HUD** as well. |
+| Overlay details are missing | In **Presets**, turn off **Use Steam presets** and **Hide HUD**. If you see only FPS, turn off **Show FPS Only**. |
 
 <details>
 <summary>Shared DLL source and verification</summary>
@@ -414,6 +416,6 @@ npm run verify
 
 `npm run package` builds the plugin, runs automated tests, and writes the installation ZIP and SHA-256 checksum to `dist/`. Tests use simulated downloads by default. After building, run `python scripts/package_plugin.py --live` to test a real shared FSR DLL download, installation, and removal in a temporary folder.
 
-`npm run verify` also launches local Chrome or Chromium to exercise the UI with simulated Steam and Decky services. It passes the generated overlay data to the packaged backend to check saving and restoring all five levels. Set `CHROME_PATH` if needed. These checks cover the local test environment. GPU support and plugin loading on physical devices need separate verification.
+`npm run verify` also launches a local Chrome, Chromium, or Microsoft Edge browser to exercise the UI with simulated Steam and Decky services. It passes the generated overlay data to the packaged backend to check saving and restoring all five levels. Set `CHROME_PATH` if needed. These checks cover the local test environment. GPU support and plugin loading on physical devices need separate verification.
 
 `npm run preview:languages` tests automatic language detection, manual selection, reopening, command preservation, and text clipping in all five languages using the built plugin. The default panel width is 320 px. Set `DFSR_PREVIEW_WIDTH` to test another width.

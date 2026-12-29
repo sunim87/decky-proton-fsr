@@ -32,9 +32,15 @@ If a release has no Steam build ID, or a non-Steam shortcut prevents comparison,
 3. Eclipse checks and extracts the files, backs up the originals, and installs the mod. It merges any required launch options with existing settings from Combo and Opti.
 4. To undo the installation, exit the game and select **Restore original**. Check the game and mod names, then select **Restore**. The dialog defaults to **Cancel**.
 
-You can download mods for up to three different games at once. Return to the list and choose another game to add a download. **Pause** keeps the downloaded parts. Select **Download mod** on the same release to try resuming. Confirming **Cancel download** deletes the partial files for that download.
-
 If an installation or restore takes time to respond, select **Check job status**. This checks progress and the install record without starting the operation again.
+
+### Pause or resume downloads
+
+You can download mods for up to three different games at once. Return to the list and choose another game to add a download. Expand **Downloads** to see each transfer.
+
+- **Pause** keeps the downloaded parts. Select **Resume** to continue. A paused transfer still occupies one of the three slots.
+- After a restart, Eclipse tries to resume active downloads automatically. For a download you paused, choose the same release and select **Download mod** to reuse saved parts. Check for **Downloaded** before selecting **Install mod**.
+- Confirming **Cancel download** deletes the partial files for the current file.
 
 ### When the game build differs
 
@@ -56,7 +62,7 @@ Only **Yes** proceeds. Selecting **No** or closing the dialog cancels the reques
 
 ## Backups and recovery
 
-For new installations, Eclipse saves the original files under `Decky Proton FSR/eclipse/backups/<appid>/original` in the Decky settings directory. If you switched from the standalone plugin, Eclipse can continue using `Decky Eclipse/backups`. If both backup folders exist, Eclipse stops. Keep both folders and check the installation records before proceeding.
+For new installations, Eclipse uses `Decky Proton FSR/eclipse/backups/<appid>/` in the Decky settings directory. Each game’s folder holds the install record (`journal.json`) and original files (`original/`). Keep them together. If you switched from the standalone plugin, Eclipse can continue using `Decky Eclipse/backups`. If both backup folders exist, Eclipse stops. Keep both folders and check the installation records before proceeding.
 
 Eclipse saves the installation record before changing game files. If an error occurs, it attempts to roll back the changes. Restoration removes files added by the mod and cleans up empty folders.
 
@@ -86,7 +92,7 @@ Eclipse verifies HTTPS certificates and hostnames. It uses the SteamOS certifica
 ## Development and test records
 
 - The [maintenance guide](docs/MAINTAINING.md) covers building the integrated plugin and verifying install rules.
-- The [standalone changelog](CHANGELOG.md) and [v0.2.8 test records](docs/archive-validation.json) predate integration. Those tests installed and restored five releases in isolated game folders on Steam Deck. The remaining path checks used sample files.
+- The [standalone changelog](CHANGELOG.md) and [v0.2.8 test records](docs/archive-validation.json) predate integration. Those tests installed and restored five releases in isolated game folders on Steam Deck. The remaining path checks used sample files. The tests simulated Steam’s responses to launch option changes.
 
 ## License
 

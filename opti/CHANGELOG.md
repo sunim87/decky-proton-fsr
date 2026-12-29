@@ -92,7 +92,17 @@ This is the release history of the standalone Decky OptiScaler plugin. For the i
 
 - Bundled the official OptiScaler 0.9.5 release and FidelityFX SDK 2.4. FSR 4.1.2 INT8 Lite is the default. The official SDK includes frame generation version 4.0.2.
 
+## Archived notes for 0.0.13–0.0.17
+
+- [0.0.17 · Dragon’s Dogma 2 defaults](docs/release-0.0.17.md)
+- [0.0.16 · Menu shortcuts](docs/release-0.0.16.md)
+- [0.0.15 · OptiScaler 0.9.4 and the experimental Lite DLL](docs/release-0.0.15.md)
+- [0.0.14 · FSR 4 wiki update](docs/wiki-update-0.0.14.md)
+- [0.0.13 · SDK 2.4 defaults and the Dragon’s Dogma 2 profile](docs/sdk24-default-0.0.13.md)
+
 ## [0.0.12] - 2026-10-30
+
+[Wiki review and test results for 0.0.12](docs/wiki-update-0.0.12.md)
 
 - Refresh the official compatibility snapshot to 717 rows and 198 linked pages; add Rivage and recover six rows missing their final Markdown pipe.
 - Update 18 existing rows and bundle verified OptiPatcher v0.42 (c128807) for newly documented games.

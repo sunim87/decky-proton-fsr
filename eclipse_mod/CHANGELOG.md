@@ -2,6 +2,8 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+This history covers the standalone plugin. See the [Eclipse guide](README.md) for the version built into Decky Proton FSR.
+
 ## v0.2.8 — 2026-12-14
 
 - Added automatic refresh of the release catalog and verified install rules on first open. Updated the bundled download URLs for five games.

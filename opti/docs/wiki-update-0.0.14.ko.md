@@ -10,4 +10,4 @@
 - 최신 FSR 4 위키 원문을 오프라인 문서에 포함했습니다.
 - 공식 SDK 2.4, 일반 게임의 FSR 4.1.2 INT8 Lite 기본값, 도그마 2 RDNA 2 INT8/프레임 생성 꺼짐 및 SteamDeck=0 설정은 유지합니다.
 
-출처: https://github.com/optiscaler/OptiScaler/wiki/FSR4-Compatibility-List
+[공식 FSR 4 호환성 목록](https://github.com/optiscaler/OptiScaler/wiki/FSR4-Compatibility-List)

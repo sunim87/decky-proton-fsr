@@ -1,6 +1,8 @@
-# 변경 내역
+# Decky Eclipse · 독립형 변경 내역
 
 [English](CHANGELOG.md) · **한국어**
+
+독립형 플러그인의 변경 이력입니다. Decky Proton FSR에 내장된 버전은 [이클립스 사용 안내](README.ko.md)를 참고하세요.
 
 ## v0.2.8 — 2026-12-14
 

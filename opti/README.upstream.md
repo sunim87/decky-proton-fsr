@@ -1,5 +1,7 @@
 # Decky OptiScaler
 
+> This archived guide describes the standalone Decky OptiScaler plugin. For the version included in Decky Proton FSR, see the [Opti guide](README.md) · [한국어 안내](README.ko.md).
+
 [![Build](https://github.com/danielcamilo1/decky-optiscaler/actions/workflows/build.yml/badge.svg)](https://github.com/danielcamilo1/decky-optiscaler/actions/workflows/build.yml)
 [![Latest release](https://img.shields.io/github/v/release/danielcamilo1/decky-optiscaler)](https://github.com/danielcamilo1/decky-optiscaler/releases/latest)
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/danielcamilo)
@@ -46,7 +48,7 @@ installing works offline and every game gets the same build.
   (INT8 Lite, the smaller model meant for APUs) — using the driver DLL shipped in the payload,
   so there is nothing to download. **FSR 4 Lite — Steam Deck** in Basic settings (re)applies
   them; **FSR 4** is the native-detection choice for RDNA 3/4. See
-  [Steam Deck FSR 4](docs/steam-deck-fsr4.md) for verification, rollback, and limitations.
+  [Steam Deck FSR 4](https://github.com/danielcamilo1/decky-optiscaler/blob/727d558722f9a945967b78f989488eec340e9d24/docs/steam-deck-fsr4.md) for verification, rollback, and limitations.
 - **Changes settings while you play.** A small ASI plugin can apply frame generation, the
   FidelityFX FG version, the upscaler and the FSR 4 model immediately from the Quick Access
   panel — next to what the game actually ended up running and, with frame generation on, both
@@ -64,16 +66,16 @@ installing works offline and every game gets the same build.
 
 ## Screenshots
 
-<img src="assets/quick-access-live-tiles.jpg" alt="The Quick Access panel over a running game, showing base and frame-generated frame rates side by side, frame generation on, and FSR 4.1.1 as the upscaler" />
+<img src="https://raw.githubusercontent.com/danielcamilo1/decky-optiscaler/727d558722f9a945967b78f989488eec340e9d24/assets/quick-access-live-tiles.jpg" alt="The Quick Access panel over a running game, showing base and frame-generated frame rates side by side, frame generation on, and FSR 4.1.1 as the upscaler" />
 
 Over the running game: what it renders, what reaches the screen, and the exact
 FSR version it ended up with — above the controls that change them.
 
 | | |
 |---|---|
-| <img src="assets/library-context-menu.jpg" alt="The Steam library context menu with an OptiScaler Settings entry" /> | <img src="assets/setup-checklist.jpg" alt="The setup checklist for a game matched on the OptiScaler wiki" /> |
+| <img src="https://raw.githubusercontent.com/danielcamilo1/decky-optiscaler/727d558722f9a945967b78f989488eec340e9d24/assets/library-context-menu.jpg" alt="The Steam library context menu with an OptiScaler Settings entry" /> | <img src="https://raw.githubusercontent.com/danielcamilo1/decky-optiscaler/727d558722f9a945967b78f989488eec340e9d24/assets/setup-checklist.jpg" alt="The setup checklist for a game matched on the OptiScaler wiki" /> |
 | **OptiScaler Settings** in the game's library context menu. | Setup is a checklist, and it says what it will write before it writes it. |
-| <img src="assets/quick-access-frame-generation.jpg" alt="The Quick Access panel showing the frame generation toggle, the in-game state and the frame rate" /> | <img src="assets/quick-access-upscaler.jpg" alt="The Quick Access panel showing the upscaler override and the FG method the wiki recommends" /> |
+| <img src="https://raw.githubusercontent.com/danielcamilo1/decky-optiscaler/727d558722f9a945967b78f989488eec340e9d24/assets/quick-access-frame-generation.jpg" alt="The Quick Access panel showing the frame generation toggle, the in-game state and the frame rate" /> | <img src="https://raw.githubusercontent.com/danielcamilo1/decky-optiscaler/727d558722f9a945967b78f989488eec340e9d24/assets/quick-access-upscaler.jpg" alt="The Quick Access panel showing the upscaler override and the FG method the wiki recommends" /> |
 | Frame generation, the FidelityFX FG version and the live frame rate, over the running game. | The upscaler applies live too; what doesn't is under **Needs a restart**, with the wiki's recommendation under it. |
 
 ## Installing
@@ -86,7 +88,7 @@ Grab `Decky-OptiScaler-v*.zip` from the
 - unpack the zip into `~/homebrew/plugins/` and restart Decky Loader.
 
 Every release bundles OptiScaler itself, so there is nothing else to download.
-See the [changelog](CHANGELOG.md) for what changed.
+See the [changelog](https://github.com/danielcamilo1/decky-optiscaler/blob/727d558722f9a945967b78f989488eec340e9d24/CHANGELOG.md) for what changed.
 
 ## Live in-game control
 

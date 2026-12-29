@@ -14,7 +14,7 @@ import sys
 HOST = "drivers.amd.com"
 PATH = "/drivers/whql-amd-software-adrenalin-edition-26.10.1-win11-c.exe"
 # AMD 26.10.1 block and file offsets from
-# https://github.com/Rayekkk/FSR4Injector/blob/main/fsr4_dll.py
+# https://github.com/Rayekkk/FSR4Injector/blob/2444e0643c51c973d404affea01d4730a2469839/fsr4_dll.py
 FIRST, LAST = 857273233, 902116240
 BLOCK_HASH = "820aeb5ad7e077e5a380551d9e604d0cae413c08c3576fa9002dfedf33b84be7"
 FILTERS = [

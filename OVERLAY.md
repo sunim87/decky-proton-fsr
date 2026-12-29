@@ -9,19 +9,19 @@ Decky Proton FSR uses MangoApp in Steam Gaming Mode. The overlay works with FSR 
 Skip to [overlay levels](#overlay-levels-and-per-game-settings) if you don't use MangoPeel Neo.
 
 1. Back up `~/homebrew/settings/mangopeel_neo/config.json`.
-2. In Decky Proton FSR, select **Overlay → Copy existing settings**. This button appears when the plugin can read your existing settings and hasn't saved its own yet.
+2. With MangoPeel Neo still installed, select **Overlay → Copy existing settings** in Decky Proton FSR. This button appears if the plugin can read your old settings and hasn't saved its own yet. If you already removed MangoPeel Neo but kept its settings, Decky Proton FSR can import them the first time you enable the overlay.
 3. Once the copy finishes, uninstall MangoPeel Neo and keep its settings file. Decky Proton FSR keeps the built-in overlay locked while the other plugin is installed to prevent both from applying settings at once.
 
 ## Overlay levels and per-game settings
 
 1. Select **Overlay → Enable built-in overlay**. Choose level 1–4 in Steam's Performance menu or in the plugin. Level 0 hides the overlay by default.
-2. Turn off **Presets → Use Steam presets**. If the controls are hidden at level 0, turn off **Hide HUD** as well.
-3. Use **L1** and **R1** to cycle through the 14 categories, or select the category name in the middle to open the list. The number next to each category counts enabled options. Select **Show details** to edit them.
+2. Turn off **Presets → Use Steam presets**. If **Hide HUD** is on, turn it off. To show other metrics alongside FPS, turn off **Show FPS Only** too.
+3. Use **L1** and **R1** to cycle through the available categories, or select the category name in the middle to open the list. Up to 14 categories appear depending on your settings. The number next to each category counts enabled options. Select **Show details** where available to adjust an option.
 4. While a game is running, enable **Save level for this game** and choose a level. Each game stores its **level number**. Games assigned to the same level share the metrics and layout.
 
 For example, you can show only FPS at level 1 and add CPU and GPU temperatures at level 2. Assign each game to the level you want. The overlay switches levels when you switch games.
 
-To reorder items, press **A** to select one and move it with the D-pad. Press **A** again to save or **B** to cancel.
+To reorder items, turn off **Layout → Legacy Layout** and select **Show details** under it. Press **A** to pick up an item and move it up or down with the D-pad. Press **A** again to save or **B** to cancel.
 
 ## Text and colors
 
@@ -31,7 +31,7 @@ To reorder items, press **A** to select one and move it with the D-pad. Press **
 
 ## Disable the overlay and restore Steam settings
 
-Select **Disable built-in overlay** to restore Steam's settings for the current level. Your edits remain in `~/homebrew/settings/Decky Proton FSR/overlay.json`. The plugin leaves settings changed by another tool and damaged recovery records untouched.
+Turn off the **Performance overlay** switch or select **Disable built-in overlay** when that button appears. This restores Steam's settings for the current level. Your edits remain in `~/homebrew/settings/Decky Proton FSR/overlay.json`. The plugin leaves settings changed by another tool and damaged recovery records untouched.
 
 ## Connection and saving
 

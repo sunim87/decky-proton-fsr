@@ -10,8 +10,7 @@ v0.0.12 위키 갱신판의 게임 목록 717행, 상세 페이지 198개와 Opt
 
 공식 지원 확장 대상은 RX 6000 및 일부 APU입니다. Steam Deck은 명시된 공식 지원 대상이 아니며 실제 FSR 4 활성화/성능은 게임 로그로 확인해야 합니다. FSR 3 대체 실행이나 끊김 개선을 보장하지 않습니다.
 
-출처: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0
-원본 DLL 및 해시는 sdk24/manifest.json, 라이선스는 licenses/AMD-FSR-SDK-2.4-* 파일에 포함되어 있습니다.
+[공식 FidelityFX SDK 2.4 배포본](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0)을 사용했습니다. 이 버전의 원본 DLL 목록과 해시는 `sdk24/manifest.json`, 라이선스는 `licenses/AMD-FSR-SDK-2.4-*` 파일에 포함되어 있습니다.
 
 ## 최종 수정 사항
 
