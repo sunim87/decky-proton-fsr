@@ -2,7 +2,7 @@
 
 **English** · [한국어](README.ko.md)
 
-Set up **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from the Quick Access menu in SteamOS Gaming Mode. Decky Proton FSR merges launch options across features, shows what will change, and lets you undo individual changes.
+Configure **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from the SteamOS Quick Access menu. Decky Proton FSR shows how your selections fit into the game’s existing launch options before saving them to Steam. You can undo individual changes later.
 
 **[Download v0.1.10 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.10)
 
@@ -11,46 +11,46 @@ Set up **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performa
 | :---: | :---: | :---: |
 | ![Stellar Blade with INT8 Lite and MAKO selected](docs/screenshots/v0.1.10/en/mako.png) | ![One active download and one paused download](docs/screenshots/v0.1.10/en/transfer.png) | ![CPU metrics for overlay level 2](docs/screenshots/v0.1.10/en/overlay-cpu.png) |
 
-Screenshots show v0.1.10 with sample games and settings in a simulated Steam and Decky environment.
+These screenshots show v0.1.10 running with sample game data in a simulated Steam and Decky environment.
 <!-- screenshots:end -->
 
 | What you want to do | Where to start |
 | --- | --- |
 | Change the plugin language | [Gear → Language](#language) |
-| Check game updates, launch conflicts, or a running game | [Diagnostics](#diagnostics) |
-| Pick an FSR model or set up MAKO or LSFG-VK | [Combo](#combo) |
+| Check for updates, review launch options, or see what a running game has loaded | [Diagnostics](#diagnostics) |
+| Configure FSR, MAKO, or LSFG-VK | [Combo](#combo) |
 | Install OptiScaler 0.9.5, update v10, or resume a download | [Opti](#opti) |
 | Download and install optimization mods | [Eclipse](#eclipse) |
-| Display FPS, power, and temperatures or save a level per game | [Overlay](#overlay) |
-| Install the shared DLL, review changes, or restore a game | [Manage](#manage) |
+| Monitor FPS, power usage, and temperatures, or save a game’s overlay level | [Overlay](#overlay) |
+| Install the shared DLL, review changes, or undo them for one game | [Manage](#manage) |
 
 ## Install or update
 
-1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.10.zip** above and leave it zipped. The GitHub **Source code** archives are for development.
-2. Open Decky settings. Enable **General → Developer Mode**, then choose **Developer → Install Plugin from ZIP File** and select the downloaded ZIP.
-3. In Gaming Mode, open **Quick Access → Decky Proton FSR**. The four tabs are at the top. The gear in the upper right opens **Manage**.
+1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.10.zip** from the link above. Leave the ZIP intact. GitHub’s **Source code** archives are for developers.
+2. In Decky settings, turn on **General → Developer Mode**. Then go to **Developer → Install Plugin from ZIP File** and select the ZIP you downloaded.
+3. In Gaming Mode, open the Quick Access menu and select **Decky → Decky Proton FSR**. The four tabs are at the top. Select the gear icon in the upper right to open **Manage**.
 
-When updating, let active mod downloads finish or pause them first. Keep the plugin’s settings folder to retain game profiles and recovery backups.
+Before updating, pause any mod downloads or let them finish. Keep the plugin’s settings folder so you retain your game profiles and backups.
 
 ## What changed in v0.1.10
 
-- **[Combo](#combo)** shows whether your selection matches Steam. Before removing a combo, review the options that will be removed and kept. If restoring would combine MAKO with LSFG-VK or require a missing shared DLL, the plugin keeps your backup.
-- **[Opti](#opti)** compares installed and selected versions, distinguishes missing or changed DLLs from pending launch option restores, and lets you check a delayed v10 installation without restarting it.
-- **[Eclipse](#eclipse)** keeps per-game progress and controls visible during concurrent downloads. Reopening a game shows the release being downloaded and its supported game version.
+- **[Combo](#combo)** shows whether your selections match the launch options in Steam and which options will remain if you remove the combo. If restoring the previous command would enable both MAKO and LSFG-VK or require a missing shared DLL, the plugin stops and keeps your backup.
+- **[Opti](#opti)** compares the installed version with the one you selected. It flags missing or modified DLLs and tells you when launch options still need to be restored. If a v10 installation seems stuck, you can check its progress without restarting it.
+- **[Eclipse](#eclipse)** keeps progress and controls visible for each game when you download several mods at once. Reopen a game’s details to see which mod release is downloading and which game version it supports.
 - **[Overlay](#overlay)** shows how many options are active in each category and lets you reorder items. If Steam rejects a level change, the last confirmed level stays selected.
-- **[Manage](#manage)** lists games that need attention first. Open **Show full command** to compare the saved and proposed commands. Scroll with the D-pad and press **B** to collapse.
+- **[Manage](#manage)** lists games that need attention first. Select **Show full command** to compare the current command with the one you’d restore. Scroll with the D-pad and press **B** to collapse the preview.
 
 [Browse all releases](https://github.com/sunim87/decky-proton-fsr/releases)
 
 ## Language
 
-The interface supports **English, 한국어, 日本語, 简体中文, and 繁體中文**. The default, **Steam (Auto)**, follows Steam’s display language in Gaming Mode. Other languages fall back to English.
+The plugin supports **English, 한국어, 日本語, 简体中文, and 繁體中文**. By default, **Steam (Auto)** follows Steam’s display language in Gaming Mode. If the plugin doesn’t support that language, it uses English.
 
-1. Open the **gear** and choose **Language**, below **Configured games** and above the shared DLL card.
-2. Choose a language. The change takes effect immediately and is saved on this device. Steam’s own language stays the same.
-3. Choose **Steam (Auto)** to follow Steam again. Press **B** or the gear to return to your previous tab.
+1. Select the gear icon, then **Language**. You’ll find it between **Configured games** and the shared DLL section.
+2. Choose a language. The plugin switches immediately and saves your choice on this device. Steam’s language stays the same.
+3. To follow Steam’s language again, choose **Steam (Auto)**. Press **B** or select the gear icon to return to the previous tab.
 
-The game picker preserves your search, filters, expanded lists, and selection when you return. Switching Steam accounts clears the search and filters. Game titles, custom text, paths, commands, and configuration keys keep their original spelling.
+If you were choosing a game, the plugin remembers your search, filters, expanded lists, and selection. Switching Steam accounts clears the search and filters. Changing languages leaves game titles, custom text, paths, commands, and configuration keys unchanged.
 
 <!-- screenshots:start -->
 <details>
@@ -67,34 +67,36 @@ The game picker preserves your search, filters, expanded lists, and selection wh
 
 ### Detect game updates
 
-Open **Combo → Select game → Refresh** to read the build IDs of installed Steam games. The first check saves a baseline. If a later check detects a change, the game gets an **Update** label. Use **Updated games only** to filter the list.
+Select **Combo → Select game → Refresh** to check the build ID of each installed Steam game. The plugin saves the first ID it sees for each game. If the ID changes, an **Update** label appears next to the game. Select **Updated games only** to see just those games.
 
-Reopen the game picker or select a configured game in **Manage → Configured games** to compare the previous and current builds. Check the OptiScaler files and the build supported by your Eclipse mod. **Mark build as checked** updates only the baseline. It leaves game files and mods untouched.
+To compare the old and new build IDs, reopen the game picker or select the game under **Manage → Configured games**. Check your OptiScaler files and confirm that your Eclipse mod supports the new build. **Mark build as checked** saves the current ID for future comparisons. Your game files and mods stay intact.
 
-### Check launch options before applying
+### Review launch options before applying a combo
 
-Select a game to load its saved combo. If you set up a combo before picking a game, choose **Use on a game**. You will be asked before replacing a different saved combo.
+Select a game to load its saved combo. If you chose your settings first, select **Use on a game**. The plugin asks before replacing a different combo saved for that game.
 
-Under **Combo → Launch options**, enable **Include existing** and choose **Show full command**. When the plugin detects MAKO or LSFG-VK, it shows **Merged options** automatically. **Apply to game** shows what will be added, changed, removed, or kept, along with both commands. If the button is unavailable, check the message above it.
+In **Combo → Launch options**, turn on **Include existing** and select **Show full command**. If the plugin detects MAKO or LSFG-VK, it automatically shows **Merged options**.
 
-Turning FSR off and setting frame generation to **None** leaves your saved Steam command in place. When the stored record still matches Steam, choose **Remove combo** to review the command to restore. Launchers added by other tools and options from Opti and Eclipse stay in place.
+Select **Apply to game** to compare the current and proposed commands and see what will be added, changed, removed, or kept. If the button is disabled, check the message above it.
 
-After you confirm **Apply**, you can close the panel. Steam usually takes 3–5 seconds to confirm the change. If **Verify save** appears, choose **Reload launch options** to read Steam’s current value without sending another write. The shared DLL cannot be removed while saving.
+Turning off FSR and setting frame generation to **None** leaves the launch options in Steam unchanged. To undo a combo, select **Remove combo** and review the command you’ll restore. This option is available when Steam’s current command matches the one the plugin saved. Launchers added by other tools and options from Opti and Eclipse stay in place.
 
-If an existing wrapper such as `gamescope -f` has no game placeholder, first edit the game’s Steam properties to specify where the game runs, for example `gamescope -f -- %command%`.
+You can close the panel as soon as you select **Apply** in the confirmation dialog. Steam usually takes 3–5 seconds to confirm the change. If you see **Verify save**, select **Reload launch options** to check what Steam saved without applying the command again. The plugin blocks removal of the shared DLL while it saves.
 
-The plugin checks for missing or duplicate `%command%` placeholders, conflicting environment values, repeated DLL overrides, incompatible DX11/DX12/Vulkan flags, and multiple frame generators. Review any **Remaining conflicts** before proceeding. Check complex shell expressions yourself.
+If you use a wrapper such as `gamescope -f`, include `%command%` where the wrapper should start the game. For example, set the game’s launch options in Steam to `gamescope -f -- %command%` before applying a combo.
+
+The plugin checks for missing or duplicate `%command%` placeholders, conflicting environment variables, duplicate DLL overrides, conflicting DX11, DX12, or Vulkan flags, and multiple frame generators. Review **Remaining conflicts** before you continue. Check complex shell commands manually.
 
 ### Check a running game
 
-While the game is running, select it in **Combo** and expand **Live status**. For games you’ve already configured, you can also open **Gear → Configured games**, select the game, and expand **Live status**. The panel refreshes about every five seconds until you collapse it or exit the game.
+While the game is running, select it in **Combo** and expand **Live status**. If you’ve already configured the game, you can also find **Live status** on its page under **Gear → Configured games**. The panel refreshes about every five seconds until you collapse it or exit the game.
 
 | Field | What it shows |
 | --- | --- |
-| Environment | FSR settings, selected models, and LSFG-VK settings read from the game process. If multiple models appear, review the launch options. |
-| Modules loaded at runtime | Detected FSR SDK, OptiScaler, LSFG-VK, MangoHud, graphics API modules, and MAKO processes. |
+| Environment | FSR settings, model names, and LSFG-VK settings from the game’s environment variables. If you see more than one model, check the launch options. |
+| Modules loaded at runtime | FSR SDK, OptiScaler, LSFG-VK, MangoHud, and graphics API modules the game has loaded, plus any MAKO processes the plugin detects. |
 
-Loading a module alone does not establish that upscaling or frame generation is active. Check the game’s graphics settings and version indicator. Process permissions can limit what the panel detects.
+A game can load a module without using it. To confirm that upscaling or frame generation is active, check the game’s graphics settings and the version indicator. Process permissions can limit what the plugin detects.
 
 <!-- screenshots:start -->
 <details>
@@ -108,15 +110,15 @@ Loading a module alone does not establish that upscaling or frame generation is 
 <a id="combo"></a>
 ## Combo · FSR and frame generation
 
-Search by Steam display name, original installed title, or App ID. Spaces, capitalization, trademark symbols, and full-width digits are ignored. For example, `StellarBlade` matches `Stellar Blade™` even when Steam shows a localized title.
+Search by Steam display name, original game title, or App ID. Spaces, capitalization, and trademark symbols don’t affect the results. For example, `StellarBlade` matches `Stellar Blade™` even if Steam displays a localized title. Full-width digits such as `１` also match their standard equivalents, such as `1`.
 
 ### Set up FSR 4.1.2 on Steam Deck
 
-1. Choose **Gear → Install shared DLL**. The first download requires internet access. If the status already says **Installed**, continue to the next step.
-2. In Steam, open the game’s **Properties → Compatibility**. Choose a Proton build that supports external FSR DLLs and model selection. The plugin leaves the compatibility tool selection to you.
+1. Select **Gear → Install shared DLL**. You’ll need an internet connection for the download. If the status already says **Installed**, skip this step.
+2. In Steam, open the game’s **Properties → Compatibility** and choose a Proton build that supports external FSR DLLs and model selection. The plugin won’t change your Proton version.
 3. Select your game in **Combo** and enable **FSR 4.1.2**. Start with **INT8 Lite** on Steam Deck. Leave **Advanced → Proton's built-in DLL** off to use the shared DLL.
-4. Enable **Show version** if you want the in-game indicator. Choose **Apply to game**, compare the changes, and confirm.
-5. Restart the game and enable FSR in its graphics settings. Some games still call the option FSR 3. Check the version indicator during gameplay.
+4. Turn on **Show version** if you want to see the in-game indicator. Select **Apply to game**, review the changes, and confirm.
+5. Restart the game and enable FSR in its graphics settings. Some games still label this option FSR 3. Check the version indicator during gameplay.
 
 Examples of compatible builds include [Proton-CachyOS 11.0-20261203 SLR](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261203-slr), [DWProton 11.0-19](https://github.com/dawn-winery/dwproton-mirror/releases/tag/dwproton-11.0-19), and [GE-Proton11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19). Support varies by game and build.
 
@@ -128,7 +130,7 @@ Examples of compatible builds include [Proton-CachyOS 11.0-20261203 SLR](https:/
 | INT8 RDNA2 | RDNA 2 GPUs | `int8_rdna2` |
 | INT8 | RDNA 3 GPUs | `int8` |
 | FP8 | RDNA 4 GPUs | `fp8` |
-| Auto | Leave selection to Proton and the DLL | Omit the model variable |
+| Auto | Let Proton and the DLL choose the model | No model variable |
 
 With **Auto**, the plugin leaves both `PROTON_FSR4_MODEL` and `FSR4_MODEL` out of the command it generates. Proton and the DLL choose the model. To use **INT8 Lite**, select it explicitly.
 
@@ -140,15 +142,15 @@ With **Auto**, the plugin leaves both `PROTON_FSR4_MODEL` and `FSR4_MODEL` out o
 | Show version | Adds `PROTON_FSR4_INDICATOR=1`. |
 | Proton's built-in DLL | Uses `PROTON_FSR4_UPGRADE=1`. The actual version depends on the Proton build. |
 | Use FSR4_MODEL alias | Uses `FSR4_MODEL` in place of `PROTON_FSR4_MODEL`. |
-| Request AMD MLFG | Adds `PROTON_MLFG_UPGRADE=1`. Requires a compatible game and GPU and cannot be selected alongside another frame generator. |
+| Request AMD MLFG | Adds `PROTON_MLFG_UPGRADE=1`. This requires a compatible game and GPU. You can use only one frame generator at a time. |
 
-This example uses the shared DLL, INT8 Lite, and the version indicator for the default `deck` account.
+This example enables INT8 Lite and the version indicator using the shared DLL for the default `deck` account.
 
 ```sh
 PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTON_FSR4_MODEL=int8_lite PROTON_FSR4_INDICATOR=1 %command%
 ```
 
-For other accounts, use the actual path shown in the plugin preview.
+If you use a different account, copy the DLL path from the plugin’s preview.
 
 </details>
 
@@ -167,25 +169,25 @@ For other accounts, use the actual path shown in the plugin preview.
 
 | Choice | Setup | Wrapper added |
 | --- | --- | --- |
-| None | Leave the existing launcher in place | None |
+| None | Keep any existing launcher. | None |
 | MAKO | Install the renderer in [MAKO](https://github.com/eugeniosegala/MAKO/releases). | `/home/deck/.local/bin/mako-run` |
 | LSFG-VK | Set up the wrapper, Vulkan layer, and Lossless Scaling DLL in [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk/releases). | `~/.lsfg` |
 
-Set the multiplier and quality in the corresponding plugin. Opti also offers MAKO on devices where it is the only available tool.
+Set the frame multiplier and quality in MAKO or Decky LSFG-VK. You can also select MAKO in Opti, even if LSFG-VK isn’t installed.
 
 #### If another plugin already manages frame generation
 
 | Combo status | Meaning |
 | --- | --- |
-| **MAKO command kept** or **LSFG-VK command kept** | Existing options contain a launcher such as `mako-run`, `mako-launch`, or `~/.lsfg`. Applying a combo keeps it. |
-| **LSFG-VK auto profile** | The game is registered in Decky LSFG-VK. If a wrapper is present too, the status reads **LSFG-VK command + profile**. |
-| **Frame gen conflict** | Multiple methods are configured. Disable the unused method in the plugin that set it up. |
+| **MAKO command kept** or **LSFG-VK command kept** | Your launch options already include a wrapper such as `mako-run`, `mako-launch`, or `~/.lsfg`. Applying a combo keeps it in place. |
+| **LSFG-VK auto profile** | Decky LSFG-VK applies a profile to this game automatically. If the launch options also include its wrapper, you’ll see **LSFG-VK command + profile**. |
+| **Frame gen conflict** | More than one method is configured. Disable the one you don’t need in the plugin that enabled it. |
 
-In these states the plugin blocks adding another generator or AMD MLFG. These indicators describe the configuration. Check the game to confirm actual frame generation.
+While any of these messages is visible, you can’t add another frame generator or enable AMD MLFG. The messages describe your settings. Check in the game to confirm that frame generation is working.
 
-To switch tools, disable the previous one in its own plugin, then choose **Reload launch options**. If only the wrapper immediately before `%command%` has changed, the plugin updates its recovery record. Other changes that conflict with the saved record stop automatic replacement.
+To switch tools, disable the current one in its own plugin and select **Reload launch options**. If the only change is the wrapper immediately before `%command%`, the plugin updates its backup to reflect that change. If other edits conflict with the saved command, the plugin stops before overwriting them.
 
-For example, if a game already uses `~/.lsfg %command%`, Combo inserts FSR settings before `~/.lsfg`. Removing the combo later preserves that wrapper. Combo, Opti, and Eclipse distinguish existing wrappers from ones they add themselves.
+Combo, Opti, and Eclipse keep track of which wrappers they added. For example, if a game already uses `~/.lsfg %command%`, Combo inserts the FSR settings before `~/.lsfg`. Removing the combo later leaves `~/.lsfg` in place.
 
 <!-- screenshots:start -->
 <details>
@@ -198,29 +200,29 @@ For example, if a game already uses `~/.lsfg %command%`, Combo inserts FSR setti
 </details>
 <!-- screenshots:end -->
 
-While **Frame generation** shows **Checking**, MAKO, LSFG-VK, and AMD MLFG are temporarily unavailable. If Steam stops responding after a wrapper was detected or only a cached value is available, **Check required** appears. Use **Reload launch options** before copying or applying.
+While **Frame generation** shows **Checking**, MAKO, LSFG-VK, and AMD MLFG are unavailable. If Steam disconnects after the plugin detects a wrapper, or if only a cached command is available, you may see **Check required**. Select **Reload launch options** before copying or applying the command.
 
-If Decky LSFG-VK is installed but its profiles cannot be read, finish saving the profile and reload the launch options before adding another frame generator.
+If the plugin can’t read your Decky LSFG-VK profiles, finish saving the profile in Decky LSFG-VK, then reload the launch options before adding another frame generator.
 
 ### Copy or apply
 
 The copy and apply buttons stay visible as you scroll. If saving fails, choose **Retry save**.
 
-- Open **Show full command** and use the D-pad to read long commands. Press **B** to collapse. The same game keeps its expanded sections across tabs. A changed command starts at the first line.
-- **Copy combo** copies only your selections. Enable **Include existing** for **Copy merged**. The plugin remembers the choice across tabs and preserves detected MAKO or LSFG-VK wrappers in merged copies. Restore manually pasted commands in Steam yourself.
-- Copying for a selected game checks Steam again. If the options changed after the preview, the clipboard stays untouched. Reload and review the changes first.
-- **Apply to game** always merges existing options, regardless of the copy setting. Scroll the confirmation dialog with the D-pad. On approval, the plugin backs up the original, saves to Steam, and reads the value back. Settings from other tabs are preserved.
-- A working directory set with `env -C` is retained. If the directory is missing or a recovery record changed after the preview, reload and review the new values.
-- If a manual edit or a complex shell expression cannot be merged safely, automatic changes stop. Keep a separate copy of the original. Check the complete command before using an external launcher. If an external wrapper cannot be preserved, both copy and apply are blocked.
+- Select **Show full command** and scroll with the D-pad. Press **B** to collapse the command. If you switch tabs and return to the same game, the sections you expanded stay open. If the command changes, the preview scrolls back to the top.
+- **Copy combo** copies only the options you selected. Turn on **Include existing** to use **Copy merged**. The plugin remembers this choice when you switch tabs. If it detects an existing MAKO or LSFG-VK wrapper, it automatically includes that wrapper in the merged command. If you paste launch options into Steam manually, you’ll also need to undo them manually.
+- If you’ve selected a game, the plugin checks Steam again before copying. If the launch options have changed since the preview, the plugin leaves your clipboard untouched. Select **Reload launch options** and review the changes.
+- **Apply to game** always merges your selections with the game’s existing options, regardless of what you chose to copy. Use the D-pad to scroll through the confirmation dialog. Once you confirm, the plugin backs up the original command, saves the merged command to Steam, and checks what Steam saved. Settings from other tabs stay in place.
+- The plugin preserves the working directory specified by `env -C`. If the path is missing or another tab has updated the recovery record, reload the launch options and check the new preview.
+- If the plugin can’t safely merge a manual edit or a complex shell command, it stops before changing anything. Keep a separate copy of the original command and review the full preview before using an external launcher. If the plugin can’t preserve an existing wrapper, it disables both copying and applying.
 
 <a id="opti"></a>
 ## Opti · OptiScaler
 
-[Opti settings and profile comparison](opti/README.md)
+[Opti settings and A/B profile comparisons](opti/README.md)
 
 <!-- screenshots:start -->
 <details>
-<summary>Open the game selected in Combo from Opti</summary>
+<summary>See how to open the same game in Opti after selecting it in Combo</summary>
 
 <img src="docs/screenshots/v0.1.10/en/opti.png" width="320" alt="Opti shortcut to the game selected in Combo">
 
@@ -229,48 +231,48 @@ The copy and apply buttons stay visible as you scroll. If saving fails, choose *
 
 ### Choose a version and check for updates
 
-Exit the game and select it under **Opti → Games**. Both automatic and manual installation let you choose a version. Compare **Installed** and **To install** and review how files and settings will be backed up. If only the installation record remains, check **Last installed** and the missing DLL name before reinstalling.
+Close the game and select it under **Opti → Games**. In either installer, compare **Installed** with **To install** and check which files and settings the plugin will back up. If only the installation record remains, check **Last installed** and the name of the missing DLL before reinstalling.
 
-The plugin bundles **OptiScaler 0.9.5** and **OptiPatcher 0.45**. Updating the plugin leaves existing game installations unchanged.
+The plugin includes **OptiScaler 0.9.5** and **OptiPatcher 0.45**. Updating the plugin won’t change the versions already installed in your games.
 
 | Version | Source | When to use it |
 | --- | --- | --- |
-| **0.9.5 · Bundled** | Included in the plugin ZIP | Default for new installations. Select this to reinstall 0.9.5 or switch back from v10. |
-| **v10 · Latest nightly** | Downloaded from [official GitHub Nightly releases](https://github.com/optiscaler/OptiScaler-nightly/releases) at installation time | Choose **Check for updates** to see the build and size. When a newer build is available, choose **Update** in the manual installer. |
+| **0.9.5 · Bundled** | Included in the plugin ZIP | The default for new installations. Choose it to reinstall 0.9.5 or switch back from v10. |
+| **v10 · Latest nightly** | Downloaded from [OptiScaler’s nightly releases on GitHub](https://github.com/optiscaler/OptiScaler-nightly/releases) when you start installation | Select **Check for updates** to see the latest build and download size. If a newer build is available, select **Update** in the manual installer. |
 
-Checking for updates leaves game files untouched. Switching between automatic and manual installation for the same game retains the checked build. If the release changes before installation, choose **Recheck** and select the new build.
+Checking for updates leaves game files untouched. The build you checked stays selected when you switch between automatic and manual installation for the same game. If a newer build appears before installation, select **Recheck** and review it.
 
-To refresh game guidance, use **Opti → Full settings → Settings → Compatibility list → Download again**. The [wiki snapshot](opti/docs/wiki-audit.md) in v0.1.10 covers 809 games and 206 detailed pages. Some listed games require manual steps or have no automatic installation plan.
+To update the game compatibility notes, go to **Opti → Full settings → Settings → Compatibility list → Download again**. The [wiki snapshot](opti/docs/wiki-audit.md) in v0.1.10 covers 809 games and includes 206 detailed guides. Some games require extra steps or a manual installation.
 
-> v10 is a development build. The plugin checks the download size, SHA-256, and required files. These checks cannot guarantee a digital signature or compatibility with a specific game. Read the compatibility notes if your game requires a signed build.
+> v10 is a development build. The plugin checks the file size, SHA-256 checksum, and contents of the download. It doesn’t verify a digital signature or test compatibility with your game. If your game requires a signed build, read the compatibility notes before installing.
 
 ### Resume a download
 
-1. Reopen the same game’s installer with the same Steam account. You can check progress even after closing the panel. Cancellation may wait for an active read or extraction to finish. It becomes unavailable once game file replacement starts.
-2. After an interruption, select **v10 · Latest nightly → Resume and install**. If the manual installer shows **Select saved folder**, select the previous folder first. A complete download offers **Install saved file**.
-3. Checking the latest build requires internet access. A change in version, size, or SHA-256, or a server without range support, starts a new download. The plugin verifies the entire file before installation and clears temporary files after success.
-4. If you closed the installer, check Steam launch options after installation. Reopening the screen does not overwrite them automatically.
+1. Sign in to the same Steam account and reopen the installer for the same game. You can check the download even if you closed the panel. If you cancel, the installer may need to finish reading or extracting a file first. You can’t cancel once it starts replacing game files.
+2. Select **v10 · Latest nightly**. In the manual installer, choose **Select saved folder** first if prompted. Choose **Resume and install** for a partial download or **Install saved file** if the download finished.
+3. Stay online so the plugin can check the latest build. It starts a fresh download if the version, size, or SHA-256 checksum has changed, or if the server doesn’t support resuming downloads. The plugin verifies the full file before installation and clears temporary files after a successful install.
+4. If you closed the installer, check the game’s launch options in Steam after installation. Reopening the installer won’t overwrite them.
 
-When the game and temporary files are on separate drives, check both free space readings. **Clear download** removes only the selected temporary file. Installed files and version backups remain in place.
+If the game and the temporary files are on different drives, check the free space on both. **Clear download** deletes only the selected temporary file. Installed files and backups stay in place.
 
 ### Switch versions and preserve settings
 
-- Switching a managed installation between 0.9.5 and v10 creates a ZIP backup in the game folder. Updating between v10 builds skips this ZIP. **Version backups** lists versions and sizes and lets you delete individual archives. Backups for restoring original DLLs are managed separately.
-- In the manual installer, enable **Keep OptiScaler.ini** to migrate compatible settings while preserving comments and separate sections used by other mods. The installer remembers your folder after completion even if you closed the panel.
-- In v10, FSR 4 GPU support and FSR 4 model selection are separate. Setting INT8-only support disables FP8. The INT8 Lite preset is hidden when the installed SDK’s 4.1.2 compatibility cannot be confirmed.
-- If the executable, installation record, configuration, target folder, or wiki settings change during setup, the plugin stops replacing files. Once the game update finishes, select **Reload game** to review the folder and settings. If only the DLL disappeared, a valid installation record can identify its previous name and version.
+- When you switch a game between 0.9.5 and v10, the plugin backs up the files it manages in a ZIP archive in the game folder. Updates from one v10 build to another skip this step. Open **Version backups** to see the version and size of each archive or delete individual backups. The plugin stores backups of the original DLLs separately.
+- In the manual installer, turn on **Keep OptiScaler.ini** to carry over compatible settings, comments, and sections used by other mods. The plugin remembers the folder you chose even if you close the panel before installation finishes.
+- In v10, you can set **FSR 4 GPU support** and **FSR 4 model** separately. Choosing INT8-only support disables FP8. The plugin hides the INT8 Lite preset if it can’t confirm that the installed SDK supports FSR 4.1.2.
+- If the game executable, installation record, configuration, target folder, or wiki settings change during setup, the plugin stops replacing files. Let any game update finish, then select **Reload game** to review the folder and settings. If only the DLL is missing, the plugin can still show its name and version from a valid installation record.
 
 ### Install and set launch options
 
-In **Full settings → Games**, press D-pad down to enter the game list. From a game’s details, press **B** to return to that game in the list. Press **B** again to return to Steam.
+In **Full settings → Games**, press down on the D-pad to move into the game list. From a game’s details, press **B** to return to its entry in the list. Press **B** again to return to Steam.
 
-1. Exit the game, select it under **Opti → Games**, and read the warnings in **Compatibility**.
-2. Check the game executable’s folder and the proposed DLL filename. If the suggested folder is incorrect, choose the actual location manually in **Full settings**.
-3. Enable **Set Steam launch options** to merge `SteamDeck=0` and the required DLL overrides. Existing MAKO or LSFG-VK wrappers are preserved. Select a tool here only when adding it. After enabling this step or refreshing, wait for the current command and installation status. If another tool changed the options, review the new preview.
-4. Choose whether to **Use wiki settings for this game**, review the preview, and select **Install OptiScaler**.
-5. Launch the game and enable a supported upscaler as described in the compatibility notes. During gameplay, press **Insert** by default to check the input, active model, and resolution in OptiScaler.
+1. Close the game, select it under **Opti → Games**, and read any warnings under **Compatibility**.
+2. Check the folder containing the game’s executable and the suggested DLL filename. If the folder is incorrect, select the right one in **Full settings**.
+3. Turn on **Set Steam launch options** to add `SteamDeck=0` and the required DLL overrides to the existing command. Opti keeps existing MAKO and LSFG-VK wrappers, so select a tool here only if you want to add it. After enabling this option or refreshing, wait for the current command and installation status to load. If another tool changed the command, check the updated preview.
+4. Decide whether to enable **Use wiki settings for this game**. Review the preview, then select **Install OptiScaler**.
+5. Start the game and enable a supported upscaler as described in the compatibility notes. Press **Insert** (the default hotkey) to open OptiScaler and check the input, active model, and resolution.
 
-**Full settings → Settings** lists the versions of Decky Proton FSR, the integrated Decky OptiScaler module, and the bundled OptiScaler separately.
+Under **Full settings → Settings**, you’ll see separate version numbers for Decky Proton FSR, its Decky OptiScaler module, and the bundled version of OptiScaler.
 
 > Online games may restrict mods or third-party DLLs and impose account penalties. Check the game’s rules and compatibility notes before installing.
 
@@ -279,29 +281,29 @@ In **Full settings → Games**, press D-pad down to enter the game list. From a 
 
 [Installation and backup guide](eclipse_mod/README.md)
 
-The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) bundled with v0.1.10 covers 62 releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Pick the one that matches your game.
+The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) in v0.1.10 covers 62 mod releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Choose the one that matches your version of the game.
 
-1. Choose **Refresh games and releases** and select a game in **Supported**.
-2. Compare your Steam build with the supported build. Check compatibility before proceeding if **Build mismatch** appears.
-3. Choose **Download mod** to save the file for later, or **Download and install mod** to install it directly. If the file is already available, select **Install mod** to verify it and install.
-4. Keep the game closed while installing or restoring. To undo a mod, select **Restore original**, check the game and mod names, and choose **Restore**. The default selection is **Cancel**.
+1. Select **Refresh games and releases**, then choose a game under **Supported**.
+2. Compare your Steam build with the one the mod supports. If you see **Build mismatch**, check compatibility before continuing.
+3. Choose **Download mod** to save the files for later or **Download and install mod** to install right away. If you’ve already downloaded the mod, select **Install mod** to verify and install it.
+4. Keep the game closed while installing or restoring files. To remove a mod, select **Restore original**, check the game and mod names, then select **Restore**. The dialog defaults to **Cancel**.
 
-If installation or recovery has no confirmed status after eight seconds, select **Check job status**. This reads progress and installation records without repeating the file operation. If completion cannot be confirmed, refresh the game list and check the current launch options.
+If Eclipse hasn’t confirmed the status of an installation or restore after eight seconds, select **Check job status**. Eclipse checks progress and the installation record without repeating the operation. If the result is still unclear, refresh the game list and check the game’s launch options.
 
-**To download another mod**, return to the list and select another game. You can have up to three download jobs for different games at once. Paused jobs still count toward this limit. The Eclipse tab displays the number of active jobs even when you switch tabs. Check the **Downloaded** label on each release separately.
+To download another mod, return to the list and choose a different game. You can download mods for up to three games at once. Paused downloads count toward this limit. The Eclipse tab shows the number of downloads even when you switch tabs. If a game has several releases, look for **Downloaded** next to the one you want.
 
-- Returning to the same game and account restores your search, filters, game details, and expanded download list. The plugin rereads progress and installation status.
-- On the detail page, focus advances to **Pause**, then **Install mod**, then the installed games list as the job progresses. If you moved focus yourself, it stays where you put it.
-- Search by game name or App ID. The displayed counts follow your filter. Expand **Downloads** during concurrent transfers to access progress and pause or cancel controls. Mint indicates active, orange paused, green complete, and red an error.
-- **Pause** keeps the downloaded parts. Choose **Resume** to continue. After a restart, the plugin tries to resume only jobs that were running. To continue a paused download after a restart, select **Download mod** on the same release.
-- **Cancel** shows the game, release, and downloaded size when available. Confirming removes that job’s partial files.
-- Servers with range support allow up to six connections per file and resuming from saved progress. After all parts arrive, the plugin checks free space before assembly and verifies the completed file’s SHA-256. Overlapping requests share the same verification. Cancellation is tracked separately from failure.
-- Installation rules come from [this repository’s recipes.json](eclipse_mod/recipes.json). [Steam Deck Base](https://steamdeckbase.org/optimization) supplies the catalog and mod downloads.
-- If standalone Decky Eclipse is installed, the integrated tab is locked. Keep the existing settings and `backups` directory when switching.
+- When you return to the same game on the same account, Eclipse remembers your search, filters, and which lists you expanded. It refreshes the game’s details, download progress, and installation status.
+- On the game’s details page, focus moves to **Pause** when the download starts, **Install mod** when it finishes, and **Installed games** after installation. If you move focus yourself, it stays where you put it.
+- Search by game name or App ID. The counts update as you filter the list. Expand **Downloads** to check progress, pause, or cancel a download. Mint means downloading, orange means paused, green means complete, and red indicates an error.
+- Select **Pause** to keep what you’ve downloaded and **Resume** to continue. After a restart, Eclipse automatically tries to resume downloads that were running. For a download you paused, choose the same release and select **Download mod**.
+- **Cancel** opens a dialog showing the game, release, and amount downloaded so far, if available. Confirming deletes the partial download for the current file.
+- If the server supports HTTP range requests, Eclipse can resume downloads and use up to six connections per file. Before joining the parts, it checks for enough free space. It then verifies the complete file’s SHA-256 checksum. Simultaneous requests for the same file share one check. Eclipse reports cancellations separately from failures.
+- Eclipse reads installation rules from [`recipes.json` in this repository](eclipse_mod/recipes.json). [Steam Deck Base](https://steamdeckbase.org/optimization) supplies the catalog and mod downloads.
+- If you have the standalone Decky Eclipse plugin installed, the Eclipse tab is locked. To switch to the built-in tab, remove the standalone plugin and keep its settings and `backups` folder.
 
 <!-- screenshots:start -->
 <details>
-<summary>See download details and pause and resume controls</summary>
+<summary>See how to check progress, pause a download, and resume it</summary>
 
 <img src="docs/screenshots/v0.1.10/en/transfer-expanded.png" width="320" alt="Expanded download progress with pause and resume controls">
 
@@ -313,16 +315,16 @@ If installation or recovery has no confirmed status after eight seconds, select 
 
 1. Choose **Overlay → Enable built-in overlay** and select a display level from 1 to 4. **Off** (level 0) hides the overlay by default.
 2. Turn off **Presets → Use Steam presets**. If **Hide HUD** is on, turn it off. To see metrics besides FPS, turn off **Show FPS Only** as well.
-3. Use **L1/R1** to cycle through the available categories (up to 14), or select the center title to jump directly to one. **B** closes the list and returns focus to the category title. The title stays visible as you scroll. Use **Show details** to adjust metrics, colors, and layout.
-4. While a game is running, enable **Save level for this game** and choose the desired level.
+3. Use **L1/R1** to cycle through up to 14 categories. To jump to one, select the category name between the buttons and choose from the list. Press **B** to return to the category name. It stays visible as you scroll. Select **Show details** to adjust metrics, colors, and layout.
+4. While the game is running, turn on **Save level for this game** and choose a level.
 
-The number next to a category counts enabled options. To reorder metrics, turn off **Layout → Legacy Layout** and select **Show details** below it. Press **A** to pick up an item, move it up or down with the D-pad, then press **A** to save or **B** to cancel.
+The number next to each category shows how many options are on. To reorder metrics, turn off **Layout → Legacy Layout** and select **Show details** below it. Press **A** to pick up an item, move it up or down with the D-pad, then press **A** to save or **B** to cancel.
 
 For long custom text, the panel shows two lines and a character count. Open the editor to see the full text.
 
-In **Game engine**, you can independently toggle **Display refresh rate**, **App frame statistics**, and **App architecture**. If enabling or disabling the overlay is slow, the plugin checks the current state. Choose **Reconnect overlay** if offered.
+Under **Game engine**, you can turn **Display refresh rate**, **App frame statistics**, and **App architecture** on or off independently. If the overlay is slow to turn on or off, the plugin checks whether the change took effect. Select **Reconnect overlay** if it appears.
 
-Each game saves a **level number**. Games using the same level share its metrics and layout. Pick different levels for different layouts. [More about levels and per-game settings](OVERLAY.md#overlay-levels-and-per-game-settings)
+The plugin saves only the **level number** for each game. Games that use the same level share its metrics and layout. Assign different levels to games that need different layouts. [Learn more about overlay levels](OVERLAY.md#overlay-levels-and-per-game-settings)
 
 <!-- screenshots:start -->
 <details>
@@ -334,25 +336,27 @@ Each game saves a **level number**. Games using the same level share its metrics
 <!-- screenshots:end -->
 
 <a id="manage"></a>
-## Manage · Restore games and manage the shared DLL
+## Manage · Undo changes and manage the shared DLL
 
-Open **Gear → Configured games** and select a game. Pending saves and recovery tasks appear first. The list includes OptiScaler versions and reasons to review a game. Close the game before restoring. Review **Remove** or **Change** to see what will be undone and **Keep** to see what will stay.
+Open **Gear → Configured games** and select a game. Games with pending saves or restores appear first. The list shows the OptiScaler version and explains why a game needs attention. Close the game before restoring anything. Check **Remove** or **Change** to see what you’ll undo and **Keep** to see what will stay.
 
-Use **Show full command** to compare the current and proposed commands. Scroll with the D-pad and press **B** to collapse. The previous list stays visible while refreshing. Recovery is available once the check finishes. If a folder could not be read, inspect the game in Opti.
+Select **Show full command** to compare the current command with the one you’d restore. Scroll with the D-pad and press **B** to collapse the preview.
 
-If recovery requires a missing shared DLL or would combine MAKO and an LSFG-VK auto profile, the plugin retains the backup. Install the DLL or resolve the conflict and check again. Eclipse waits for confirmation that the game has closed before restoring outstanding launch options.
+The previous list stays visible during a refresh. You can restore settings once the check finishes. If the plugin can’t read a folder, open the game’s settings in Opti.
+
+If restoring the command would require a missing shared DLL or enable both MAKO and an LSFG-VK auto profile, the plugin stops and keeps your backup. Install the DLL or resolve the conflict, then check again. Eclipse waits until it can confirm the game has closed before restoring any remaining launch options.
 
 | What to undo | Action |
 | --- | --- |
 | Options added by Combo | **Restore original launch options** |
 | OptiScaler files and settings | **Uninstall and restore backups** |
-| Pending OptiScaler launch option recovery | **Open launch backup recovery** |
+| OptiScaler launch options still in place after removal | **Open launch backup recovery** |
 | Eclipse files and associated options | **Undo Eclipse changes** |
 | Per-game overlay level | **Use global settings** |
 
-**Multiple games can share the same DLL.** To undo changes for one game, use the actions above. Install the shared DLL from the main Manage screen. Once installed, expand **Manage shared DLL** to see its path and removal button.
+**Several games can use the same DLL.** To undo changes for a single game, use the actions above. To install the shared DLL, open **Manage**. Once it’s installed, expand **Manage shared DLL** to see its path and the option to remove it.
 
-If a non-Steam game’s App ID is recorded in both positive and negative forms, overlay recovery is paused for that ID. Other games remain available for recovery.
+If the same non-Steam game appears under both positive and negative versions of its App ID, the plugin pauses overlay recovery for that game. You can still restore settings for other games.
 
 <!-- screenshots:start -->
 <details>
@@ -367,37 +371,37 @@ If a non-Steam game’s App ID is recorded in both positive and negative forms, 
 
 ### Before uninstalling the plugin
 
-1. Open **Manage → Manage shared DLL**. **Games using this DLL** appears when the current account has matching installed games. Check other accounts, uninstalled games, and manually pasted commands separately.
+1. Open **Manage → Manage shared DLL**. If any installed games on this account have used the DLL, they appear under **Games using this DLL**. Check other accounts, uninstalled games, and any commands you pasted manually.
 2. Restore the game files and launch options first. Switch off **Performance overlay** or choose **Disable built-in overlay** to restore the original display settings.
-3. If no game needs the shared DLL, use **Manage → Manage shared DLL → Remove shared DLL**. Only a file matching the installation record and checksum can be removed.
+3. If no game needs the shared DLL, select **Manage → Manage shared DLL → Remove shared DLL**. The plugin removes the file only if it matches both the installation record and the expected checksum.
 4. Remove the plugin from Decky settings.
 
-> Steam launch option backups are stored on this device in Steam UI local storage, keyed by account and game. Keep that storage and the mod backups until recovery finishes. Avoid sharing backups or screenshots containing sensitive launch arguments.
+> The plugin stores launch option backups locally in Steam’s user interface, with a separate backup for each account and game. Keep this data and your mod backups until recovery is complete. Avoid sharing backups or screenshots that reveal sensitive launch arguments.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| Plugin language differs from Steam | Choose **Gear → Language → Steam (Auto)** and reopen the panel. Check available storage if the selection cannot be saved. |
-| Steam still shows old launch options | After confirmation, reopen the game’s **Properties → General → Launch Options**. Use **Reload launch options** if they differ. Wait for verification before applying again. |
+| Plugin language differs from Steam | Select **Gear → Language → Steam (Auto)** and reopen the panel. If the plugin can’t save your choice, check the free space on your device. |
+| Steam still shows the old launch options | Wait for confirmation, then reopen **Properties → General → Launch Options** in Steam. If the command still looks wrong, select **Reload launch options** in the plugin. Wait for verification before applying again. |
 | Steam disconnects during recovery | Open the game in **Gear → Configured games** and refresh. Keep the backup until Steam confirms the restored value. |
 | No FSR version indicator | Check the compatibility tool and shared DLL status. Turn on **Show version**, apply again, restart the game, and enable FSR in its graphics settings. |
-| Cannot select MAKO or LSFG-VK | Check for a retained wrapper, an auto profile, or a conflict. Disable it in the original plugin and reload launch options. Otherwise check the launchers, the LSFG-VK Vulkan layer, and its DLL. |
+| Can’t select MAKO or LSFG-VK | Check for an existing wrapper, an automatic profile, or a conflict. Disable the unwanted method in the plugin that enabled it, then reload launch options. If none of these apply, check the launchers, the LSFG-VK Vulkan layer, and the Lossless Scaling DLL. |
 | Interrupted v10 download | Reopen the [Opti installer](#opti) with the same Steam account, check the saved folder and free space, then choose **Resume and install** or **Install saved file**. |
-| v10 stuck preparing a download | **Check job status** queries the installation without sending a second request. |
-| Opti cannot read the running game or its configuration | In **Now playing**, choose **Retry** for game information or **Reload settings** for the configuration. Wait for the values before editing. |
+| v10 stuck on **Preparing download…** | Select **Check job status** to see whether installation has started without sending a second request. |
+| Opti can’t load game information or settings | In **Now playing**, select **Retry** for game information or **Reload settings** for the configuration. Wait for the settings to load before editing. |
 | Opti reports a changed DLL | Keep a copy and check whether a game update or another mod replaced the file. |
-| Shared DLL installation or removal is slow | Wait for the plugin to check the file state. Once the operation finishes, choose **Manage → Refresh**. |
-| Overlay change unconfirmed | Reselect the level if Steam rejected it. After a delayed save, check the actual state and choose **Retry save** if needed. |
+| Shared DLL installation or removal is slow | Let the plugin check whether the DLL is in place. Once the operation finishes, select **Manage → Refresh**. |
+| Overlay change hasn’t taken effect | If Steam rejected the new level, select it again. If saving took longer than expected, check which settings are active and select **Retry save** if needed. |
 | Opti and Eclipse need the same file | Review the game in Manage and undo the conflicting change before proceeding. Avoid overwriting the file manually. |
-| Eclipse launch setup or recovery pending | Reconnect the game drive and refresh under the original Steam account. Use **Retry launch setup** after installation or **Retry launch restore** after recovery. |
+| Eclipse still needs to set or restore launch options | Reconnect the drive containing the game, sign in to the Steam account you used to install the mod, and refresh the list. Select **Retry launch setup** after installation or **Retry launch restore** after restoring the files. |
 | Combo or overlay settings fail to save | Check available space and choose **Retry save**. |
 | Overlay details are missing | In **Presets**, turn off **Use Steam presets** and **Hide HUD**. If you see only FPS, turn off **Show FPS Only**. |
 
 <details>
 <summary>Shared DLL source and verification</summary>
 
-The installer fetches the required section of the [AMD driver](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-10-1.html). The download is about 42.8 MiB and the extracted DLL about 81.7 MiB. The plugin checks separate SHA-256 digests for the compressed data and the extracted file.
+The installer downloads about 42.8 MiB of the [AMD driver](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-10-1.html) and extracts an 81.7 MiB DLL. It verifies the SHA-256 checksums of the compressed data and the extracted file separately.
 
 [AMD software terms](https://www.amd.com/en/legal/eula/amd-software-eula.html) · [Components and licenses](THIRD_PARTY.md)
 
@@ -407,7 +411,7 @@ Shared DLL SHA-256 · `c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b0
 
 ## Build and verify
 
-From the repository root, use Node.js 22 or later, npm, and Python 3.11 or later.
+You’ll need Node.js 22 or later, npm, and Python 3.11 or later. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -416,6 +420,6 @@ npm run verify
 
 `npm run package` builds the plugin, runs automated tests, and writes the installation ZIP and SHA-256 checksum to `dist/`. Tests use simulated downloads by default. After building, run `python scripts/package_plugin.py --live` to test a real shared FSR DLL download, installation, and removal in a temporary folder.
 
-`npm run verify` also launches a local Chrome, Chromium, or Microsoft Edge browser to exercise the UI with simulated Steam and Decky services. It passes the generated overlay data to the packaged backend to check saving and restoring all five levels. Set `CHROME_PATH` if needed. These checks cover the local test environment. GPU support and plugin loading on physical devices need separate verification.
+`npm run verify` also opens Chrome, Chromium, or Microsoft Edge to test the interface with simulated Steam and Decky services. It sends overlay settings from the UI to the packaged backend and checks that all five levels can be saved and restored. Set `CHROME_PATH` if the script can’t find your browser. GPU support and plugin loading on a physical device require separate checks.
 
-`npm run preview:languages` tests automatic language detection, manual selection, reopening, command preservation, and text clipping in all five languages using the built plugin. The default panel width is 320 px. Set `DFSR_PREVIEW_WIDTH` to test another width.
+After building the plugin, run `npm run preview:languages` to test automatic language detection, manual selection, and persistence when you reopen the panel. It also checks for clipped text and unintended changes to launch commands in all five languages. The default panel width is 320 px. Set `DFSR_PREVIEW_WIDTH` to test another width.
