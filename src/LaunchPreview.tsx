@@ -2,9 +2,22 @@ import { Focusable } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Btn, Icon, Row } from "./components";
 import { t } from "./locale";
-import { models, type Settings, type Status } from "./commands";
+import { launchChanges, models, type Settings, type Status } from "./commands";
 
 import { useTextScroll } from "./CommandText";
+
+export function LaunchChanges({before,after}: {before:string;after:string}) {
+  const changes = launchChanges(before,after);
+  if (!changes) return null;
+  const labels = {added:"추가",removed:"제거",modified:"변경",kept:"유지"};
+  return <div className="launchChanges">
+    {(Object.keys(labels) as (keyof typeof labels)[]).map(key => changes[key].length > 0 &&
+      <div key={key} className={key}>
+        <strong>{labels[key]}</strong>
+        <span translate="no">{changes[key].map(t).join(" · ")}</span>
+      </div>)}
+  </div>;
+}
 
 export function LaunchPreview({ view, reading, raw, merged, settings, externalFrame, compare }: {
   view: {open:boolean; command:string; offset:number};

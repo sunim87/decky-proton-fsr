@@ -5,8 +5,9 @@ import { callable } from '@decky/api';
 import { DialogButton, Focusable, ConfirmModal, showModal, TextField } from '@decky/ui';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {account} from "../steam";
+import { t } from "../locale";
 import {eclipseChange,type Recipe} from "../layers";
-import { currentLaunchOptions, launchTask, syncLaunch } from './launch';
+import { currentLaunchOptions, launchTask, restoreBlocked, syncLaunch } from './launch';
 import { useGameActionFocus } from './useGameActionFocus';
 
 type Game = {
@@ -18,19 +19,69 @@ type Game = {
   journal_revision?: string; restore_pending?: boolean;
   launch_spec?:Recipe; launch_required?: boolean; launch_pending?: boolean; notes?: string[]; download_size?: number; source?: string;
 };
-type Progress = { failure_event?:string; jobs?: Progress[]; cached?: string[]; slug?:string; token?: string; paused?: boolean; cancelling?: boolean; speed?: number; eta?: number | null; workers?: number; retries?: number; phase: string; message: string; percent: number; appid: string | null };
+type Progress = { failure_event?:string; jobs?: Progress[]; cached?: string[]; slug?:string; token?: string; paused?: boolean; cancelling?: boolean; received?: number; speed?: number; eta?: number | null; workers?: number; retries?: number; phase: string; message: string; percent: number; appid: string | null };
 type Result = { ok: boolean; error?: string };
 const catalog = callable<[refresh: boolean], { error?: string; needs_refresh?: boolean }>('eclipse_catalog');
 const fetchGames = callable<[], Game[]>('eclipse_games');
 export const games = () => readWithin(fetchGames(), 20000, '이클립스 게임 목록');
 const downloadOnly = callable<[string,string],Result>("eclipse_download");
 const downloadControl = callable<[string, string], boolean>("eclipse_download_control");
-const fetchStatus = callable<[], Progress>('eclipse_status');
+const fetchStatus = callable<[], Progress & {file_busy?:boolean}>('eclipse_status');
 const status = () => readWithin(fetchStatus(), 6000, '이클립스 진행 상태');
 const apply = callable<[slug: string, appid: string, launch_before: string | null, allow_build_mismatch: boolean, owner: number|null, expected_build: string, expected_path: string], Result>('eclipse_apply');
 const restoreFiles = callable<[appid:string,owner:number,revision:string|null],Result>("eclipse_restore");
 export const restore = (id:string,revision?:string)=>restoreFiles(id,account(),revision??null);
 const active = (p: Progress) => !['idle', 'done', 'cancelled', 'error', 'launch'].includes(p.phase);
+const transferCount = (p: Progress) => (p.jobs?.filter(active).length ?? 0) + Number(p.phase === "download");
+const transferListeners = new Set<(count:number)=>void>();
+
+export function useRestoreBlocked(appid?: string) {
+  const [, redraw] = useState(0);
+  const blocked = !!appid && restoreBlocked(appid);
+  useEffect(() => {
+    if (!appid) return;
+    const timer = setInterval(() => {
+      if (restoreBlocked(appid) !== blocked) redraw(n => n + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [appid, blocked]);
+  return blocked;
+}
+
+// The open panel already polls for controls. Elsewhere take one snapshot,
+// then poll slowly only while a job is alive, never loading the library.
+export function useEclipseTransferCount(onEclipseTab: boolean) {
+  const [count,setCount] = useState(0);
+  const owner = account();
+  useEffect(() => {
+    setCount(0);
+    if (onEclipseTab) {
+      transferListeners.add(setCount);
+      return () => { transferListeners.delete(setCount); };
+    }
+    let live = true;
+    let failures = 0;
+    const check = async () => {
+      try {
+        const p = await status();
+        if (!live || owner !== account()) return;
+        failures = 0;
+        const n = transferCount(p);
+        setCount(n);
+        if (!n && !active(p)) return;
+      } catch {
+        if (!live || ++failures >= 2) {
+          if (live) setCount(0);
+          return;
+        }
+      }
+      timer = setTimeout(check, 4000);
+    };
+    let timer = setTimeout(check, 450);
+    return () => { live = false; clearTimeout(timer); };
+  }, [onEclipseTab, owner]);
+  return count;
+}
 const jobState = (job?: Progress) => job && JSON.stringify([job.appid,job.token,job.phase,job.percent,job.message,job.failure_event]);
 const hasLaunch = (p: Progress, g: Game[]) => p.phase === 'launch' && g.some(game => game.appid === p.appid);
 let refreshing: ReturnType<typeof catalog> | undefined;
@@ -85,12 +136,19 @@ function useConfirmation(subject: Game | string | null) {
 export function SupportBadge({ supported, buildMismatch, pending, blocked }: { supported: boolean; buildMismatch: boolean; pending?: boolean; blocked?: string | null }) {
   const mismatch = supported && buildMismatch;
   const tone = blocked ? RED : pending || mismatch ? ORANGE : supported ? GREEN : RED;
+  const label = blocked ? '● 설치 보류' : pending ? '● 검증 대기' : mismatch ? '● 빌드 다름' : supported ? '● 지원' : '● 지원안함';
   return <span className="badge" style={{color: tone, fontSize: 12, whiteSpace: 'normal', fontWeight: 600}}>
-    {blocked ? '● 설치 보류' : pending ? '● 검증 대기' : mismatch ? '● 빌드 다름' : supported ? '● 지원' : '● 지원안함'}
+    <Icon name={blocked || !supported ? "stop" : pending ? "clock" : mismatch ? "warn" : "check"} size={14} />
+    {t(label).replace(/^●\s*/, "")}
   </span>;
 }
 
-export function WorkProgress({ progress, compactTitle }: { progress: Progress; compactTitle?: string }) {
+function focusCancel(el: HTMLSpanElement | null) {
+  const button = el?.closest("button");
+  if (button) requestAnimationFrame(() => { if (button.isConnected) button.focus(); });
+}
+
+export function WorkProgress({ progress, compactTitle, game }: { progress: Progress; compactTitle?: string; game?: Game }) {
   const [problem, setProblem] = useState("");
   const [sending, setSending] = useState(false);
   const controlRequest = useRef(0);
@@ -138,6 +196,10 @@ export function WorkProgress({ progress, compactTitle }: { progress: Progress; c
     seconds>=60 ? Math.floor(seconds/60)+"분 "+seconds%60+"초" : seconds+"초";
   const transferStatus = progress.cancelling ? "취소 처리 중" : progress.paused ? "일시정지됨" :
     rate ? speed+" · 남은 시간 "+eta : "속도 측정 중";
+  // Use the translated state, not the pause button label, beside the byte count.
+  const caption = progress.message ?? "";
+  const message = progress.paused && !progress.cancelling
+    ? caption.replace(/^일시정지(?= · |$)/, "일시정지됨") : caption;
   const percent = Number.isFinite(progress.percent) ? Math.max(0, Math.min(100, Math.floor(progress.percent))) : 0;
   const tone = transferTone(progress);
   const value = <strong className="transferPercent" style={{color:tone}}>{percent}%</strong>;
@@ -159,6 +221,9 @@ export function WorkProgress({ progress, compactTitle }: { progress: Progress; c
       {problem && <div className="warn">{problem}</div>}
     </div>;
   }
+  const version = game?.variants?.find(v=>v.mod_slug===progress.slug)
+    ?? (game?.mod_slug===progress.slug || (!progress.slug && !game?.variants?.length) ? game : undefined);
+  const release = [version?.mod_title || progress.slug || version?.mod_slug, version?.mod_version].filter(Boolean).join(" · ");
   return <div className="card" style={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
       <span style={{alignSelf: 'center'}}>전체 진행률</span>
@@ -170,22 +235,30 @@ export function WorkProgress({ progress, compactTitle }: { progress: Progress; c
         transition: 'width .25s ease' }} />
     </div>
     <div role="status" aria-live="polite" style={{ overflowWrap: 'anywhere', color: tone === MINT ? undefined : tone }}>
-      {progress.message}
+      {message}
     </div>
     {progress.phase==="download" && progress.token && <div className="stack transferDetails" style={{marginTop:6}}
       data-transfer-appid={progress.appid} data-transfer-token={progress.token}>
-      {sending ? <div role="status">처리 중…</div> : progress.message !== transferStatus && <div>{transferStatus}</div>}
+      {sending ? <div role="status">처리 중…</div> : !message.startsWith(transferStatus) && <div>{transferStatus}</div>}
       <div className="detail">{progress.workers ? "최대 " + progress.workers + "개 연결 · " : ""}재시도 {progress.retries ?? 0}회</div>
       <Focusable flow-children="horizontal" className="h">
         <DialogButton className="b grow transferControl" disabled={progress.cancelling} aria-disabled={sending || progress.cancelling} onClick={()=>void control(progress.paused?"resume":"pause")}>
           {progress.paused ? "이어받기" : "일시정지"}
         </DialogButton>
         <DialogButton className="b grow transferCancel" disabled={progress.cancelling} aria-disabled={sending || progress.cancelling} onClick={()=>!pendingControl.current && confirmCancel((ok,cancel)=><ConfirmModal
-          strTitle="다운로드 취소" strDescription="현재 파일의 다운로드 조각을 삭제합니다. 진행 상황을 유지하려면 일시정지를 선택하세요."
-          strOKButtonText="다운로드 취소" strCancelButtonText="돌아가기" onOK={ok} onCancel={cancel} />,()=>void control("cancel"))}>취소</DialogButton>
+          strTitle="다운로드 취소" bDestructiveWarning
+          strOKButtonText="다운로드 취소" strCancelButtonText={<span ref={focusCancel}>돌아가기</span>} onOK={ok} onCancel={cancel}>
+          <div style={{paddingInline:12,overflowWrap:"anywhere",lineHeight:1.5}}>
+            <div style={{padding:10,borderRadius:8,background:"#101d29"}}>
+              <strong translate="no">{game?.name || progress.appid || progress.slug}</strong>
+              {release && <div translate="no" style={{fontSize:13,color:"#b7cbd9"}}>{release}</div>}
+              {progress.received !== undefined && progress.received > 0 && <div style={{color:ORANGE,fontSize:14}}>현재 받은 용량 · {sizeLabel(progress.received)}</div>}
+            </div>
+            <p style={{fontSize:14,wordBreak:"keep-all"}}>현재 파일의 다운로드 조각을 삭제합니다. 진행 상황을 유지하려면 일시정지를 선택하세요.</p>
+          </div>
+        </ConfirmModal>,()=>void control("cancel"))}>취소</DialogButton>
       </Focusable>
       {problem && <div className="warn">{problem}</div>}
-      <div className="detail">재시작 후 같은 모드의 설치를 다시 누르면 이어받습니다.</div>
     </div>}
   </div>;
 }
@@ -270,6 +343,20 @@ function EclipseGames({preferred,view}: EclipseProps) {
   // An installer RPC can lose its reply while the status channel is still
   // live. An old terminal record alone never identifies a new request.
   const foreground = useRef<{game:Game; seen:boolean; previous?:string; nextCheck?:number; complete:(p:Progress)=>void}|null>(null);
+  const [registration, setRegistration] = useState<""|"unknown"|"checking"|"busy"|"offline">("");
+  const registrationTimer = useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  // Reset on receipt, even if React defers a render or the percentage is unchanged.
+  function observeFileJob() {
+    clearTimeout(registrationTimer.current);
+    const op=foreground.current;
+    setRegistration("");
+    registrationTimer.current=setTimeout(()=>{
+      if (op && foreground.current===op) {
+        rememberListFocus();
+        setRegistration("unknown");
+      }
+    },8000);
+  }
   const setBusy = (value: boolean) => { inFlight.current = value; setWorking(value); };
   const [backendBusy, setBackendBusy] = useState(false);
   const [message, setMessage] = useState('설치된 게임을 불러오는 중…');
@@ -282,9 +369,17 @@ function EclipseGames({preferred,view}: EclipseProps) {
   const lastLaunch = useRef<string | null>(null);
   const busy = working || backendBusy;
   const game = local.find(g => g.appid === selectedId && g.path === detail?.path);
-  const variant = detail?.variant && !game?.installed ?
-    game?.variants?.find(v => v.appid===game.appid && v.mod_slug===detail.variant) : undefined;
+  const jobs = progress?.jobs ?? [];
+  const own = jobs.find(j=>j.appid===game?.appid);
+  const transfer = own && active(own) ? own :
+    progress && progress.appid===game?.appid && active(progress) ? progress : undefined;
+  const requested = starting===selectedId ? opening.current?.slug :
+    foreground.current?.game.appid===selectedId ? foreground.current?.game.mod_slug : undefined;
+  const slug = transfer?.slug ?? requested ?? detail?.variant;
+  const variant = slug && !game?.installed ?
+    game?.variants?.find(v => v.appid===game.appid && v.mod_slug===slug) : undefined;
   const selected = variant ?? game;
+  const waitForExit = useRestoreBlocked(selected?.installed ? selected.appid : undefined);
   const [filter, setFilter] = useState(saved?.filter ?? 0);
   useLayoutEffect(()=>{
     // The Steam account can change while the initial game list is pending.
@@ -303,7 +398,9 @@ function EclipseGames({preferred,view}: EclipseProps) {
   useLayoutEffect(()=>{
     if (!ready || !detail || owner!==currentOwner) return;
     if (!game) setDetail(null);
-    else if (detail.variant && !variant) setDetail({...detail,variant:null});
+    // Keep the release selected when a paused or active job finishes after re-entry.
+    else if (detail.variant !== (variant?.mod_slug ?? null))
+      setDetail({...detail,variant:variant?.mod_slug ?? null});
   },[ready,detail,game,variant,owner,currentOwner]);
   const query = gameSearchText(search);
   const matches = query ? local.filter(g => gameSearchText(g.name).includes(query) || String(g.appid).includes(query)) : local;
@@ -313,6 +410,12 @@ function EclipseGames({preferred,view}: EclipseProps) {
   // Polls may remove the focused toggle (two jobs becoming one), a finished
   // task's buttons or a game row. Respect focus moved to search or a modal.
   const beforePoll = useRef<HTMLElement|null>(null);
+  function rememberListFocus() {
+    const root=panel.current;
+    const focused=root?.ownerDocument.activeElement;
+    beforePoll.current=root && focused && root.contains(focused) ?
+      focused.closest<HTMLElement>(".eclipseRecheck,.transferToggle,.transferDetails button,[data-eclipse-id] button") : null;
+  }
   useLayoutEffect(()=>{
     const root=panel.current;
     const previous=beforePoll.current;
@@ -320,20 +423,16 @@ function EclipseGames({preferred,view}: EclipseProps) {
     if (selectedId || !root || !previous || (previous.isConnected && !previous.matches(':disabled'))) return;
     const doc=root.ownerDocument;
     if (doc.activeElement!==doc.body && doc.activeElement!==previous) return;
-    const fallback=root.querySelector<HTMLElement>(".transferControl:not(:disabled),.transferToggle") ??
+    const fallback=root.querySelector<HTMLElement>(".eclipseRecheck,.transferControl:not(:disabled),.transferToggle") ??
       root.querySelector<HTMLElement>(".eclipseBack,.tabs .tab.active");
     fallback?.focus();
     fallback?.scrollIntoView({block:"nearest"});
-  },[progress,ready,selectedId,game]);
+  },[progress,ready,selectedId,game,registration]);
 
   // A slow background RPC must not replace a newer action result.
   const statusRevision = useRef(0);
-  const showStatus = (p: Progress) => {
-    statusRevision.current++;
-    const root=panel.current;
-    const focused=root?.ownerDocument.activeElement;
-    beforePoll.current=root && focused && root.contains(focused) ?
-      focused.closest<HTMLElement>(".transferToggle,.transferDetails button,[data-eclipse-id] button") : null;
+  const showDownloads = (p: Progress) => {
+    rememberListFocus();
     const request=opening.current;
     // A failed or cancelled job may already be terminal at the first poll.
     // Ignore stale records from an earlier attempt and every other game.
@@ -344,6 +443,10 @@ function EclipseGames({preferred,view}: EclipseProps) {
       opening.current=null;
       setStarting(null);
     }
+  };
+  const showStatus = (p: Progress) => {
+    statusRevision.current++;
+    showDownloads(p);
     setProgress(p); setBackendBusy(active(p));
     hadActiveWork.current = active(p);
     lastLaunch.current = p.phase === 'launch' ? p.appid : null;
@@ -360,6 +463,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
       let error: string | undefined;
       for (const item of pending) {
         if (!live) break;
+        if (item.restore_pending && restoreBlocked(item.appid)) continue;
         try { await syncLaunch(item.appid, !!item.blocked_reason); }
         catch (e) { error = String(e); }
       }
@@ -402,8 +506,15 @@ function EclipseGames({preferred,view}: EclipseProps) {
           // The install RPC includes the download. Show its live controls
           // without starting another installer or resuming launch options.
           const operation=foreground.current;
+          // Other games' downloads stay controllable while this install is
+          // unconfirmed. They cannot acknowledge or prolong the install.
+          if (operation && (p.appid!==operation.game.appid || !active(p))) {
+            showDownloads(p);
+            setProgress(old=>old && {...old,jobs:p.jobs,cached:p.cached});
+          }
           if (operation && p.appid===operation.game.appid) {
             if (active(p)) {
+              observeFileJob();
               operation.seen=true;
               showStatus(p);
             } else if (p.phase==="error" || p.phase==="cancelled") {
@@ -451,6 +562,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
     return () => {
       live = false;
       clearInterval(timer);
+      clearTimeout(registrationTimer.current);
       opening.current?.release();
       opening.current=null;
     };
@@ -492,18 +604,68 @@ function EclipseGames({preferred,view}: EclipseProps) {
     finally { setBusy(false); }
   };
 
-  const run = async (game: Game, action?: () => Promise<Result>) => {
+  const activeSelection = useRef<Game | undefined>(undefined);
+  useLayoutEffect(() => {
+    activeSelection.current = selected;
+    return () => { activeSelection.current = undefined; };
+  }, [selected, currentOwner]);
+  const checkRegistration = async () => {
+    const op = foreground.current;
+    if (!op || !registration || registration==="checking") return;
+    const revision = statusRevision.current;
+    setRegistration("checking");
+    try {
+      const p = await status();
+      if (foreground.current!==op || revision!==statusRevision.current) return;
+      if (active(p) || p.file_busy) {
+        setRegistration("busy");
+      } else if (p.file_busy===false) {
+        // Drop the unconfirmed wait only. The normal final read refreshes the
+        // journal without replaying the file operation or writing Steam options.
+        op.complete({phase:"idle", appid:op.game.appid, percent:0,
+          message:"진행 중인 파일 작업이 없습니다. 설치 상태를 확인하세요."});
+      } else setRegistration("offline");
+    } catch {
+      if (foreground.current===op && revision===statusRevision.current) setRegistration("offline");
+    } finally {
+      // A concurrent download can invalidate this read without resolving the install.
+      if (foreground.current===op && revision!==statusRevision.current)
+        setRegistration(state=>state==="checking" ? "unknown" : state);
+    }
+  };
+  const run = async (game: Game, action?: (sent:()=>void) => Promise<Result>, restoring = false) => {
     if (inFlight.current || backendBusy) return;
     if (owner!==account()) { setMessage("Steam 계정이 변경되었습니다."); return; }
     setBusy(true); setMessage('작업을 시작합니다…');
     statusRevision.current++;
     const caller=account();
-    const terminal = new Promise<Progress>(complete=>{
-      foreground.current={game, seen:false, previous:jobState(progress ?? undefined), complete};
-    });
-    setProgress(p=>({ jobs:p?.jobs?.filter(j=>j.appid!==game.appid), cached:p?.cached, phase: 'prepare', message: '작업 준비 중', percent: 0, appid: game.appid }));
     try {
-      const result = action ? await Promise.race([action(),terminal]) : {ok:true};
+      if (restoring) {
+        const fresh = (await games()).find(g=>g.appid===game.appid);
+        if (!fresh?.installed || activeSelection.current!==game || fresh.path!==game.path ||
+            fresh.build!==game.build || fresh.journal_revision!==game.journal_revision ||
+            fresh.mod_slug!==game.mod_slug || fresh.mod_version!==game.mod_version ||
+            fresh.launch_pending!==game.launch_pending || fresh.restore_pending!==game.restore_pending)
+          throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
+        if (restoreBlocked(game.appid) || caller!==account())
+          throw Error("Steam 계정과 게임 종료 상태를 다시 확인하세요.");
+      }
+      let finish!: (p:Progress)=>void;
+      const terminal = new Promise<Progress>(resolve=>{ finish=resolve; });
+      const sent = () => {
+        foreground.current={game, seen:false, previous:jobState(progress ?? undefined), complete:finish};
+        observeFileJob();
+        setProgress(p=>({ jobs:p?.jobs?.filter(j=>j.appid!==game.appid), cached:p?.cached, phase: 'prepare', message: '작업 준비 중', percent: 0, appid: game.appid }));
+      };
+      let result: Result | Progress;
+      try {
+        result = action ? await Promise.race([action(sent),terminal]) : {ok:true};
+      } finally {
+        clearTimeout(registrationTimer.current);
+        foreground.current=null;
+        rememberListFocus();
+        setRegistration("");
+      }
       if (caller!==account()) throw Error("Steam 계정이 변경되었습니다.");
       // File operations are never resent. Only a pending launch transaction
       // needs the same account- and task-checked follow-up as a normal reply.
@@ -512,12 +674,12 @@ function EclipseGames({preferred,view}: EclipseProps) {
       } else if ("ok" in result && !result.ok) {
         setMessage(result.error || '작업에 실패했습니다.');
       } else {
-        await syncLaunch(game.appid, !!game.blocked_reason);
+        if (restoring && restoreBlocked(game.appid)) throw Error("게임 종료 후 복구 가능");
+        await syncLaunch(game.appid, restoring || !!game.blocked_reason);
         setMessage('작업이 완료되었습니다.');
       }
     } catch (e) { setMessage(String(e)); }
     finally {
-      foreground.current=null;
       statusRevision.current++;
       // The file transaction can finish before the first poll, even if Steam options fail.
       try {
@@ -528,15 +690,18 @@ function EclipseGames({preferred,view}: EclipseProps) {
     }
   };
 
-  const jobs = progress?.jobs ?? [];
-  const own = jobs.find(j=>j.appid===selected?.appid);
-  const downloading = !!(own && active(own)) ||
-    (!!selected && !!progress && active(progress) && progress.appid===selected.appid);
+  const downloading = !!transfer;
   useGameActionFocus(panel, selected?.appid, currentOwner,
     downloading || (!!selected && (starting===selected.appid || foreground.current?.game.appid===selected.appid)));
   const cached = !!selected?.mod_slug && progress?.cached?.includes(selected.mod_slug);
   const transfers = jobs.filter(active);
-  if (progress?.phase === "download") transfers.push(progress);
+  // Reserve the slot until the file job is resolved, but never count its
+  // stale snapshot as a live download on the list or the tab.
+  const full = transfers.length + Number(progress?.phase==="download") >= 3;
+  if (!registration && progress?.phase==="download") transfers.push(progress);
+  useEffect(()=>{
+    if (owner===account()) transferListeners.forEach(update=>update(transfers.length));
+  },[owner,transfers.length]);
   const paused = transfers.filter(job=>job.paused && !job.cancelling).length;
   const multiple = transfers.length > 1;
   const folded = !selected && multiple && !downloadsExpanded;
@@ -544,13 +709,24 @@ function EclipseGames({preferred,view}: EclipseProps) {
   useEffect(() => {
     if (transfersReady && !multiple) setDownloadsExpanded(false);
   }, [multiple,transfersReady]);
-  const full = transfers.length >= 3;
   function transferBadge(id: string) {
     const job = transfers.find(t=>t.appid===id);
     if (!job) return null;
     const label=job.cancelling ? "취소 중" : job.paused ? "일시정지됨" :
       job.phase==="verify" ? "검증 중" : "다운로드 중";
-    return <span className="tag" style={{color:transferTone(job)}}>{label}</span>;
+    return <span className="tag stateTag" style={{color:transferTone(job)}}><Icon name={job.paused || job.cancelling ? "clock" : "get"} size={13}/>{label}</span>;
+  }
+  function cachedBadge(game: Game, variant = false) {
+    if (game.installed) return null;
+    const variants = !variant && game.variants?.length ? game.variants : [game];
+    const cached = variants.filter(v=>v.mod_slug && progress?.cached?.includes(v.mod_slug));
+    if (!cached.length) return null;
+    return <span className="tag stateTag" style={{color:GREEN}}>
+      <Icon name="check" size={13}/><span>
+        {variants.length>1 && <span translate="no">{cached.map(v=>v.mod_version || v.mod_title || v.mod_slug).join(", ")} · </span>}
+        다운로드 완료
+      </span>
+    </span>;
   }
   const startDownload = async (g:Game) => {
     if (!g.mod_slug || !g.can_install || g.installed || g.blocked_reason || opening.current ||
@@ -583,16 +759,33 @@ function EclipseGames({preferred,view}: EclipseProps) {
   };
   const showProgress = progress && progress.phase !== 'idle' &&
     (!selected || progress.appid === selected.appid);
-  const progressTitle = !selected && showProgress ? local.find(g => g.appid === progress.appid)?.name : undefined;
+  const progressGame = showProgress ? local.find(g => g.appid === progress.appid) : undefined;
+  const progressTitle = progressGame?.name;
+  const visibleDownloads = folded ? [] : transfers.filter(j=>j.phase==="download" && j.token && !j.cancelling &&
+    (!selected || j.appid===selected.appid));
   const confirmInstall=useConfirmation(!busy && !downloading && !starting && (cached || !full) ? selected ?? null : null);
+  const confirmRestore=useConfirmation(!busy && !downloading && !waitForExit && selected?.installed && owner===currentOwner ? selected : null);
+  const requestRestore = (g: Game) => confirmRestore((ok,cancel)=>
+    <ConfirmModal strTitle="이클립스 복구" bDestructiveWarning
+      strOKButtonText="복구 실행" strCancelButtonText={<span ref={focusCancel}>취소</span>} onOK={ok} onCancel={cancel}>
+      <div style={{overflowWrap:"anywhere", lineHeight:1.5}}>
+        <strong translate="no">{g.name}</strong>
+        <div translate="no">{[g.mod_title || g.mod_slug,g.mod_version].filter(Boolean).join(" · ")}</div>
+        <div>{g.restore_pending ? "시작 옵션 복구 재시도" : "모드 파일 및 관련 시작 옵션을 백업에서 복구합니다."}</div>
+      </div>
+    </ConfirmModal>,()=>void run(g, g.restore_pending ? undefined : sent => {
+      sent();
+      return restore(g.appid,g.journal_revision);
+    }, true));
   const requestInstall = (game: Game) => {
     if (busy || inFlight.current || opening.current || downloading || (!cached && full) ||
       game.blocked_reason || !game.can_install || game.installed || !game.mod_slug) return;
-    const install = (confirmed: boolean) => run(game, async () => {
+    const install = (confirmed: boolean) => run(game, async sent => {
       const owner=account();
       const before = game.launch_required ? await currentLaunchOptions(game.appid) : null;
       if(before!==null && game.launch_spec) eclipseChange(game.appid,before,game.launch_spec,false,[before]);
       if(before!==null && (!owner||owner!==account()))throw Error("Steam 계정이 바뀌었습니다. 다시 확인하세요.");
+      sent();
       return apply(game.mod_slug!, game.appid, before, confirmed,before===null?null:owner,game.build,game.path);
     });
     if (!game.build_mismatch) { void install(false); return; }
@@ -621,25 +814,38 @@ function EclipseGames({preferred,view}: EclipseProps) {
       </DialogButton> :
       <div className="h heading">{transferHeading}</div>)}
     {jobs.filter(j=>selected ? j.appid===selected.appid && j.phase!=="done" && (active(j) || j.slug===selected.mod_slug) : active(j) || j.phase==="error").map(j=>{
-      const title = local.find(g=>g.appid===j.appid)?.name || j.appid || "—";
+      const target = local.find(g=>g.appid===j.appid);
+      const title = target?.name || j.appid || "—";
       if (!selected && j.phase === "error") return <div key={j.appid} className="warn" style={{color:RED,overflowWrap:"anywhere"}} role="status">
         <strong translate="no">{title}</strong> · {j.message || "작업에 실패했습니다."}
       </div>;
       return <div key={j.appid} className="stack">
         {!selected && !folded && <strong className="transferTitle" translate="no">{title}</strong>}
-        <WorkProgress key={j.token ?? j.phase} progress={j} compactTitle={folded ? title : undefined}/>
+        <WorkProgress key={j.token ?? j.phase} progress={j} game={target} compactTitle={folded ? title : undefined}/>
       </div>;
     })}
     {showProgress && (
     <div style={{width: '100%', minWidth: 0}}>
-      {!selected && !(folded && progress.phase==="download") && <div style={{fontSize: 13, marginBottom: 5, overflowWrap: 'anywhere'}}>
+      {!selected && (registration || !folded || progress.phase!=="download") && <div style={{fontSize: 13, marginBottom: 5, overflowWrap: 'anywhere'}}>
         {progressTitle ? <span translate="no">{progressTitle}</span> : '게임 작업'}
       </div>}
-      <WorkProgress key={progress.token ?? progress.phase} progress={progress}
-        compactTitle={folded && progress.phase==="download" ? progressTitle || progress.appid || "—" : undefined} />
+      {registration ? <div className="card stack">
+        <div className="hint warntext" role="status">{registration==="offline" ? "연결을 확인하고 다시 시도하세요."
+          : registration==="busy" ? "파일 작업이 진행 중입니다. 완료될 때까지 기다려 주세요."
+          : "작업 등록을 확인하지 못했습니다. 요청을 다시 보내지 않고 상태만 확인합니다."}</div>
+        <DialogButton className="b eclipseRecheck" aria-disabled={registration==="checking"} onClick={()=>void checkRegistration()}>
+          <Icon name="refresh"/>{registration==="checking" ? "확인 중…" : "작업 상태 다시 확인"}
+        </DialogButton>
+      </div> : <WorkProgress key={progress.token ?? progress.phase} progress={progress} game={progressGame}
+        compactTitle={folded && progress.phase==="download" ? progressTitle || progress.appid || "—" : undefined} />}
     </div>
-  )}</>;
-  const notice = message && !(showProgress && (message === progress.message ||
+  )}
+    {visibleDownloads.length>0 && <div className="hint transferHint">
+      {visibleDownloads.some(j=>!j.paused) && <div>재시작하면 진행 중이던 다운로드만 자동 재개합니다.</div>}
+      {visibleDownloads.some(j=>j.paused) && <div>일시정지한 파일은 재시작 후 같은 배포본에서 모드 다운로드를 선택하세요.</div>}
+    </div>}
+  </>;
+  const notice = message && !registration && !(showProgress && (message === progress.message ||
     (progress.phase === 'done' && message === '작업이 완료되었습니다.'))) &&
     (!showProgress || !backendBusy || folded) &&
       <div role="status" style={{fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere'}}>{message}</div>;
@@ -655,11 +861,17 @@ function EclipseGames({preferred,view}: EclipseProps) {
         <span className="muted">게임 설정</span>
       </div>
       <div className="card main" style={{fontSize:13, overflowWrap:"anywhere"}}>
-        <div translate="no" style={{fontSize: 16, fontWeight: 700, lineHeight: 1.35}}>{selected.name}</div>
+        <div className="h eclipseGameTitle">
+          <span className="tile"><Icon name="pad" size={21}/></span>
+          <div className="grow">
+            <div className="gname" translate="no">{selected.name}</div>
+            <span className="detail">{selected.source === "shortcut" ? "비 Steam" : "Steam"} · {selected.appid}</span>
+          </div>
+        </div>
         <div style={{display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0', paddingBottom: 9, borderBottom: '1px solid #ffffff21'}}>
           <SupportBadge supported={selected.mod_available} buildMismatch={selected.build_mismatch} pending={selected.verification_pending} blocked={selected.blocked_reason} />
           <span style={{color: selected.launch_pending ? ORANGE : selected.installed ? GREEN : '#afc4d6'}}>
-            {selected.launch_pending ? '시작 옵션 미완료' : selected.installed ? '적용됨' : '미적용'}
+            {selected.restore_pending ? '시작 옵션 복구 대기' : selected.launch_pending ? '시작 옵션 미완료' : selected.installed ? '적용됨' : '미적용'}
           </span>
         </div>
         <Info label={selected.source === 'shortcut' ? '등록 방식' : 'Steam 빌드'}
@@ -676,7 +888,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
       {selected.launch_required && !selected.installed && <div className="hint">조합·옵티 탭의 시작 옵션을 유지하고 이클립스에 필요한 설정을 병합합니다.</div>}
       {!selected.installed && !!game?.variants?.length && <>
         <div style={{fontSize: 13}}>설치할 배포본 선택</div>
-        {game.variants.map(v => <DialogButton key={v.mod_slug} className={selected.mod_slug === v.mod_slug ? 'b active' : 'b'}
+        {game.variants.map(v => <DialogButton key={v.mod_slug} className={selected.mod_slug === v.mod_slug ? 'b variantChoice active' : 'b variantChoice'}
           disabled={downloading || starting === selected.appid}
           aria-pressed={selected.mod_slug === v.mod_slug}
           onClick={() => {
@@ -684,27 +896,29 @@ function EclipseGames({preferred,view}: EclipseProps) {
               setDetail(current=>current?.id===v.appid ? {...current,variant:v.mod_slug} : current);
           }}>
           <span className="variantName" translate="no">{selected.mod_slug === v.mod_slug ? '✓ ' : ''}{v.mod_version || v.mod_title}</span>
+          {cachedBadge(v,true)}
         </DialogButton>)}
       </>}
       <div style={{fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere'}}>
         {selected.notes?.map(note => <div key={note} style={{marginBottom: 6, color: '#d6e3ed'}}>{note}</div>)}
-        {(selected.can_install || selected.installed) && <strong>설치·복구 전 게임을 완전히 종료하세요.</strong>}
+        {waitForExit ? <strong role="status" className="warntext">게임 종료 후 복구 가능</strong>
+          : (selected.can_install || selected.installed) && <strong>설치·복구 전 게임을 완전히 종료하세요.</strong>}
       </div>
       {!selected.installed && selected.can_install && !selected.blocked_reason && !cached && <>
-        <DialogButton className="b primary eclipseDownload" disabled={!!starting || downloading || full} onClick={()=>void startDownload(selected)}>
-          <Icon name="get" />{downloading ? "다운로드 진행 중" : starting===selected.appid ? "준비 중…" : "모드 다운로드"}
+        <DialogButton className="b primary download eclipseDownload" disabled={!!starting || downloading || full} onClick={()=>void startDownload(selected)}>
+          <Icon name="get" />{downloading && !(registration && showProgress) ? "다운로드 진행 중" : starting===selected.appid ? "준비 중…" : "모드 다운로드"}
         </DialogButton>
-        <div className="hint">{full ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "최대 3개 게임의 모드를 동시에 받을 수 있습니다. 다운로드만 하면 게임 파일은 바뀌지 않습니다."}</div>
+        <div className="hint">{transfers.length>=3 ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "최대 3개 게임의 모드를 동시에 받을 수 있습니다. 다운로드만 하면 게임 파일은 바뀌지 않습니다."}</div>
       </>}
       {cached && !selected.installed && !downloading && <div className="hint" style={{color:GREEN}}>다운로드 완료 · 설치 전 파일을 다시 검증합니다.</div>}
       {((backendBusy && !showProgress) || (starting && starting !== selected.appid && !selected.installed)) &&
         <div className="hint" role="status" style={{color:ORANGE}}>다른 작업이 진행 중입니다.</div>}
-      <DialogButton className={cached ? "b primary eclipseInstall" : "b eclipseInstall"} disabled={busy || downloading || (!cached && full) || !!starting || !!selected.blocked_reason || !selected.can_install || selected.installed}
+      <DialogButton className={selected.installed ? "b eclipseInstall" : "b primary eclipseInstall"} disabled={busy || downloading || (!cached && full) || !!starting || !!selected.blocked_reason || !selected.can_install || selected.installed}
         onClick={() => requestInstall(selected)}>
         {selected.installed ? <><Icon name="check" /> 설치됨</> : <><Icon name="get" /> {cached ? "모드 설치" : "모드 다운로드 및 설치"}</>}
       </DialogButton>
-      <DialogButton className={selected.installed ? "b primary eclipseRestore" : "b eclipseRestore"} disabled={busy || !selected.installed}
-        onClick={() => run(selected, selected.restore_pending ? undefined : () => restore(selected.appid,selected.journal_revision))}> <Icon name="restore" /> {selected.restore_pending ? "시작 옵션 복구 재시도" : "원상 복구"}</DialogButton>
+      <DialogButton className="b red eclipseRestore" disabled={busy || downloading || waitForExit || !selected.installed}
+        onClick={() => requestRestore(selected)}> <Icon name="restore" /> {selected.restore_pending ? "시작 옵션 복구 재시도" : "원상 복구"}</DialogButton>
       {selected.launch_pending && !selected.restore_pending && <DialogButton className="b eclipseRestore" disabled={busy}
         onClick={() => run(selected)}>
         시작 옵션 설정 다시 시도
@@ -745,9 +959,8 @@ function EclipseGames({preferred,view}: EclipseProps) {
           <div translate="no" className="name">{game.name}</div>
           <div className="meta">
             <SupportBadge supported={game.mod_available} buildMismatch={game.build_mismatch} pending={game.verification_pending} blocked={game.blocked_reason} />
-            {transferBadge(game.appid) ?? (!game.installed && game.mod_slug && progress?.cached?.includes(game.mod_slug) ? <span className="tag" style={{color:GREEN}}>다운로드 완료</span>
-              : game.launch_pending ? <span className="tag">시작 옵션 미완료</span>
-              : game.installed ? <span className="tag">적용됨</span>
+            {transferBadge(game.appid) ?? cachedBadge(game) ?? (game.launch_pending ? <span className="tag stateTag" style={{color:ORANGE}}><Icon name="warn" size={13}/>{game.restore_pending ? "시작 옵션 복구 대기" : "시작 옵션 미완료"}</span>
+              : game.installed ? <span className="tag stateTag" style={{color:GREEN}}><Icon name="check" size={13}/>적용됨</span>
               : !!game.variants?.length ? <span className="muted">배포본 {game.variants.length}개</span> : null)}
           </div>
         </div>

@@ -130,7 +130,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   const [parentBusy, setBusy] = useState(false);
   const [panelBusy, setPanelBusy] = useState(false);
   const versionPanel = useReleasePanel(releaseChoice, detail, target, parentBusy || panelBusy || running || savingConfig,
-    onChanged, JSON.stringify([filename, preserveIni, optipatcher, writable]));
+    onChanged, JSON.stringify([filename, preserveIni, optipatcher, writable]), preserveIni);
   const busy = parentBusy || panelBusy || versionPanel.occupied;
   const savedFolder = versionPanel.status?.other_partial;
   const canSelectSaved = savedFolder && !detail.install.installed && !recorded && !versionPanel.occupied
@@ -527,7 +527,6 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
           <PanelSectionRow>
             <div style={{ padding: "2px 0" }}>
               <KeyValue label="설치 파일명" value={<Mono>{detail.install.filename}</Mono>} />
-              <KeyValue label="버전" value={detail.install.version ?? "알 수 없는 빌드"} />
               <KeyValue
                 label="관리 주체"
                 value={detail.install.managed ? "이 플러그인" : "외부에서 설치됨"}
@@ -554,7 +553,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
         ) : null}
 
         {!detail.install.installed && detail.install.recorded_version && <PanelSectionRow>
-          <Notice title={displayText("설치 기록") + " · " + detail.install.recorded_version}>
+          <Notice tone="warn" title={[displayText("DLL 누락 · 재설치 필요"), detail.install.recorded_filename].filter(Boolean).join(" · ")}>
             설치 기록의 DLL이 없습니다. 이전에 설치한 버전을 선택했습니다.
           </Notice>
         </PanelSectionRow>}
@@ -690,7 +689,9 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
                 ? detail.install.filename === filename
                   ? `재설치: ${filename}`
                   : `전환: ${filename}`
-                : `설치: ${filename}`}
+                : recorded && detail.install.recorded_version && recorded === filename && detail.install.path === target
+                  ? <strong className="optiRepair">{`재설치: ${filename}`}</strong>
+                  : `설치: ${filename}`}
             {!busy && !versionPanel.recheck && (releaseChoice.release === "nightly" ? " · v10" : releaseChoice.switching ? " · 0.9.5" : "")}
           </ButtonItem>
         </PanelSectionRow>

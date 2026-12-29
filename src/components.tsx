@@ -100,13 +100,13 @@ export function Toggle({
   cls?: string;
 }) {
   return (
-    <Btn cls={"line " + cls} disabled={disabled} onClick={() => change(!checked)}>
+    <Btn cls={"line " + cls} disabled={disabled} pressed={checked} onClick={() => change(!checked)}>
       {icon && <Icon name={icon} />}
       <span className="grow">
         {label}
         {sub && <span className="detail">{sub}</span>}
       </span>
-      <span role="switch" aria-checked={checked} className={"sw" + (checked ? " on" : "")} />
+      <span aria-hidden="true" className={"sw" + (checked ? " on" : "")} />
     </Btn>
   );
 }

@@ -3,6 +3,12 @@ import { checkLegacyFrames } from "../commands";
 import { acknowledgeEclipse, eclipseChange, exclusive, recoverMod, type Recipe } from "../layers";
 import { account, response as waitForReply, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet } from "../steam";
 import { callable } from "@decky/api";
+import { RunningApps } from "../overlay/util/settings";
+
+export function restoreBlocked(appid: string) {
+  const running = RunningApps.currentId();
+  return running === undefined || running === appid;
+}
 
 type Task = {
   owner?: number | null;
@@ -40,6 +46,8 @@ async function writeAndVerify(pending: Task) {
   const { appid, task_id, phase } = pending;
   const owner = account();
   if (pending.owner != null && pending.owner !== owner) throw Error("Steam 계정이 변경되었습니다.");
+  const blocked = () => phase === "restore_launch_pending" && restoreBlocked(appid);
+  if (blocked()) throw Error("게임 종료 후 복구 가능");
   let confirming=false;
   try {
     let current = await currentLaunchOptions(appid);
@@ -66,6 +74,9 @@ async function writeAndVerify(pending: Task) {
     if (!unchanged(pending, await launchTask(appid))) throw new Error("시작 옵션 작업이 변경되었습니다.");
     if (owner !== account() || (await currentLaunchOptions(appid)) !== current || owner !== account())
       throw Error(conflict);
+    // Account and option reads can outlive a game launch. Leave the journal
+    // pending until Steam confirms the target has stopped.
+    if (blocked()) throw Error("게임 종료 후 복구 가능");
     const rejected = change?.stage();
     if (current !== options) {
       const result = await sendOptions(appid, options);
@@ -92,7 +103,7 @@ async function writeAndVerify(pending: Task) {
   } catch (e) {
     // A delayed response from a previous phase must not mark its successor as failed.
     try {
-      if (!confirming && owner===account() && unchanged(pending, await launchTask(appid)) && owner===account())
+      if (!confirming && !blocked() && owner===account() && unchanged(pending, await launchTask(appid)) && owner===account())
         await waitForReply(fail(String(e)),2000);
     } catch { /* Keep the original Steam error if Decky disconnected. */ }
     throw e;

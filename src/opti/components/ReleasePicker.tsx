@@ -42,7 +42,7 @@ export function useReleaseChoice(detail: GameDetail | null) {
   const current: OptiRelease = isNightly(version) ? "nightly" : "stable";
   const release = choice?.scope === scope ? choice.release : current;
   return {
-    scope, version, release,
+    scope, version, release, installed: Boolean(installed?.installed),
     switching: Boolean(version && current !== release),
     build: release === "nightly" && choice?.scope === scope ? choice.build : undefined,
     select: (value: OptiRelease) => setChoice({ scope, release: value, build: choice?.build }),
@@ -52,6 +52,21 @@ export function useReleaseChoice(detail: GameDetail | null) {
 
 export type ReleaseChoice = ReturnType<typeof useReleaseChoice>;
 
+function VersionSummary({ choice, latest, preserveIni }: {
+  choice: ReleaseChoice; latest?: string | null; preserveIni: boolean;
+}) {
+  const target = choice.release === "stable" ? "0.9.5" : latest || t("v10 · 최신 개발판");
+  const installedDate = buildDate(choice.version);
+  return <div style={{ overflowWrap: "anywhere" }}>
+    <KeyValue label={!choice.installed && choice.version ? "이전 설치" : "현재 설치"} value={<>
+      <span>{choice.version || t(choice.installed ? "확인 불가" : "미설치")}</span>
+      {installedDate && <span style={{display:"block",opacity:.8}}>{t("빌드 날짜")} · <span>{installedDate}</span></span>}
+    </>} />
+    <KeyValue label="설치 예정" value={target} />
+    {choice.switching && <KeyValue label="OptiScaler.ini" value={preserveIni ? t("호환 항목만 유지") : t("설정 초기화")} />}
+  </div>;
+}
+
 const BUILD_CHANGED = "최신 v10 빌드가 변경되었습니다. 업데이트를 다시 확인하세요.";
 
 function terminalNotice(stage: DownloadStatus["stage"]) {
@@ -60,7 +75,7 @@ function terminalNotice(stage: DownloadStatus["stage"]) {
 }
 
 export function useReleasePanel(choice: ReleaseChoice, detail: GameDetail, target: string, disabled: boolean,
-  onChanged: () => Promise<void> | void, confirmationKey: string) {
+  onChanged: () => Promise<void> | void, confirmationKey: string, preserveIni = true) {
   const owner = String(account());
   const [localStatus, setStatus] = useState<ReleaseStatus>();
   const recheck = choice.build === "changed";
@@ -182,7 +197,8 @@ export function useReleasePanel(choice: ReleaseChoice, detail: GameDetail, targe
     if (!choice.switching) return void install();
     showModal(<ConfirmModal strTitle="버전 전환" strOKButtonText="버전 전환" strCancelButtonText="취소"
       onOK={confirmOnce(id, () => void install())}>
-      <div style={{ overflowWrap: "anywhere" }}>{choice.version} → {release === "stable" ? "0.9.5" : status.latest || "v10"}</div>
+      <strong translate="no" style={{overflowWrap:"anywhere"}}>{detail.name}</strong>
+      <VersionSummary choice={choice} latest={status.latest} preserveIni={preserveIni} />
       버전 전환 시 기존 파일을 ZIP으로 백업합니다. 새 버전에 맞게 업스케일러와 라이브러리 경로가 바뀝니다.
     </ConfirmModal>);
   };
@@ -219,7 +235,10 @@ export function useReleasePanel(choice: ReleaseChoice, detail: GameDetail, targe
         if (same(token)) setNotice(terminalNotice("cancelled"));
         return;
       }
-      if (result === undefined && same(token)) await onChanged();
+      if (result === undefined && same(token)) {
+        try { await readWithin(Promise.resolve(onChanged()), 10000, "OptiScaler"); }
+        catch { if (same(token)) setNotice("설치 상태를 다시 확인하세요."); }
+      }
       return result;
     } finally {
       clearTimeout(timer);
@@ -241,6 +260,13 @@ export function useReleasePanel(choice: ReleaseChoice, detail: GameDetail, targe
     }
   };
   const foreign = !!status?.busy && !job;
+  const checkMissing = () => {
+    if (!started || owner !== String(account())) return;
+    // Release the original caller without synthesizing success. The normal
+    // readback reconnects to a late job but never resends the install.
+    setNotice("설치 상태를 다시 확인하세요.");
+    terminal.current?.();
+  };
   const partial = !occupied && status?.partial;
   const resume = release === "nightly" && partial && (!status?.latest || partial.version === status.latest)
     ? partial.received === partial.total ? "저장된 파일로 설치" : "이어받기 및 설치" : "";
@@ -253,7 +279,7 @@ export function useReleasePanel(choice: ReleaseChoice, detail: GameDetail, targe
     catch { if (same(id)) setNotice("설치 상태를 다시 확인하세요."); }
     finally { if (same(id)) void refresh(id); }
   };
-  return { choice, status, error, notice, recheck, action, job, owner, attached, foreign, occupied, remove, submit, execute, finish, resume, stale, reload,
+  return { choice, status, error, notice, recheck, action, job, owner, attached, foreign, occupied, remove, submit, execute, finish, resume, stale, reload, preserveIni, checkMissing,
     disabled: disabled || occupied || !!action || !status, check: () => refresh(generation.current, "check"),
     reread: () => refresh(generation.current),
     update: release === "nightly" && isNightly(choice.version) && status?.update_available === true,
@@ -267,7 +293,6 @@ export function ReleasePicker({ panel }: { panel: ReturnType<typeof useReleasePa
   const [expanded, setExpanded] = useState(false);
   const backups = status?.backups ?? [];
   const nightly = !!panel.job || choice.release === "nightly";
-  const date = buildDate(choice.version);
   return <>
     <PanelSectionRow>
       <div style={{ marginBottom: 6, fontWeight: 600 }}>OptiScaler 버전</div>
@@ -281,7 +306,7 @@ export function ReleasePicker({ panel }: { panel: ReturnType<typeof useReleasePa
           </DialogButton>;
         })}
       </Focusable>
-      {date && <KeyValue label="빌드 날짜" value={date} />}
+      {!panel.occupied && <VersionSummary choice={choice} latest={status?.latest} preserveIni={panel.preserveIni} />}
       {status?.free_bytes != null && <KeyValue label={status.cache_free_bytes == null ? "사용 가능한 공간" : "게임 드라이브 여유 공간"} value={bytes(status.free_bytes)} />}
       {status?.cache_free_bytes != null && <KeyValue label="임시 저장소 여유 공간" value={bytes(status.cache_free_bytes)} />}
     </PanelSectionRow>
@@ -294,10 +319,9 @@ export function ReleasePicker({ panel }: { panel: ReturnType<typeof useReleasePa
         {action === "checking" ? "업데이트 확인 중…" : status?.latest ? "다시 확인" : "업데이트 확인"}
       </DialogButton>
       {status?.latest && <div role="status">
-        <KeyValue label="최신 빌드" value={status.latest} />
         {status.download_bytes != null && <KeyValue label="다운로드 크기" value={bytes(status.download_bytes)} />}
         {panel.update && <Pill>업데이트 가능</Pill>}
-        {status.latest === choice.version && <Notice tone="success">현재 최신 빌드입니다. 같은 빌드로 다시 설치할 수 있습니다.</Notice>}
+        {choice.installed && status.latest === choice.version && <Notice tone="success">현재 최신 빌드입니다. 같은 빌드로 다시 설치할 수 있습니다.</Notice>}
       </div>}
     </PanelSectionRow>}
     <SavedDownload panel={panel} />
@@ -375,6 +399,7 @@ function DownloadProgress({ panel }: { panel: ReleasePanel }) {
   const finish = useRef(panel.finish);
   finish.current = panel.finish;
   const [progress, setProgress] = useState<DownloadStatus>();
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
   const active = useRef(true);
@@ -386,6 +411,7 @@ function DownloadProgress({ panel }: { panel: ReleasePanel }) {
     // An initial idle reply can precede registration. Once seen, a missing ID
     // means the backend lost the job (for example, a Decky restart).
     let registered = attached;
+    const registration = !attached ? setTimeout(() => setUnconfirmed(true), 8000) : undefined;
     const next = () => { if (active.current) timer = setTimeout(poll, 500); };
     const poll = async () => {
       if (String(account()) !== owner) return next();
@@ -397,7 +423,11 @@ function DownloadProgress({ panel }: { panel: ReleasePanel }) {
           void finish.current(result.stage);
           return;
         }
-        if (result.stage !== "idle") registered = true;
+        if (!registered && result.stage !== "idle") {
+          registered = true;
+          clearTimeout(registration);
+          setUnconfirmed(false);
+        }
         if (failures) setError("");
         failures = 0;
         setProgress(result);
@@ -407,7 +437,7 @@ function DownloadProgress({ panel }: { panel: ReleasePanel }) {
       next();
     };
     void poll();
-    return () => { active.current = false; clearTimeout(timer); };
+    return () => { active.current = false; clearTimeout(timer); clearTimeout(registration); };
   }, [job, owner, attached]);
 
   const stage = progress?.stage ?? "idle";
@@ -443,6 +473,11 @@ function DownloadProgress({ panel }: { panel: ReleasePanel }) {
       <DialogButton style={{ ...control, width: "100%" }} disabled={cancelling} onClick={() => void cancel()}>
         {cancelling ? "취소 요청 중…" : "다운로드 취소"}
       </DialogButton>}
+    {unconfirmed && stage === "idle" && !attached && <>
+      <Notice tone="warn">설치 요청이 확인되지 않았습니다. 다시 설치하지 않고 상태만 확인합니다.</Notice>
+      <DialogButton style={{ ...control, width: "100%" }}
+        onClick={() => { setUnconfirmed(false); panel.checkMissing(); }}>작업 상태 다시 확인</DialogButton>
+    </>}
     {error && <Notice tone="error">{error}</Notice>}
   </PanelSectionRow>;
 }

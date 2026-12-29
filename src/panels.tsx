@@ -5,7 +5,7 @@ import { TextField } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Btn, Icon, Row, Select, Toggle } from "./components";
 import { lsfgIssue, models, type Model, type Settings, type Status } from "./commands";
-import { backup, linked, usesDll, type Game } from "./steam";
+import { backup, usesDll, type Game } from "./steam";
 
 const modelTargets: Record<Model, string> = {
   int8_lite: "스팀덱 추천 · 경량 모델",
@@ -49,7 +49,7 @@ export function Options({
           <>
             {needs && (
               status.state === "missing" ? (
-                <Btn cls="primary" disabled={checking} onClick={setup}>
+                <Btn cls="primary download" disabled={checking} onClick={setup}>
                   <Icon name="get" />
                   {checking ? "확인 중…" : "DLL 설치 · 42.8 MiB 다운로드"}
                 </Btn>
@@ -135,8 +135,9 @@ export function FrameControls({s, status, update, opti = false, checking = false
         <span className="grow">프레임 생성</span>
         {checking && <span className={uncertain ? "tag buildFlag" : "tag"}>{uncertain ? "확인 필요" : "확인 중"}</span>}
         {!checking && managed && <span className={conflict ? "tag buildFlag" : "tag"}>
-          {externalFrame === "multiple" ? "명령어 중복" : externalFrame === "mako" ? "MAKO 적용 중" :
-            externalFrame === "lsfg" ? "LSFG-VK 적용 중" : "LSFG-VK 자동 적용"}
+          {conflict ? "프레임 생성 중복" : externalFrame === "mako" ? "MAKO 명령 유지" :
+            externalFrame === "lsfg" && lsfgProfile ? "LSFG-VK 명령 + 자동 등록" :
+            externalFrame === "lsfg" ? "LSFG-VK 명령 유지" : "LSFG-VK 자동 등록"}
         </span>}
       </div>
       {!checking && managed ? (
@@ -230,7 +231,7 @@ export function Games({
   const term = gameSearchText(search);
   const visible = (filter === 4 ? updated : games).filter(
     (g) =>
-      (filter === 3 ? usesDll(backup(g), historyPath) : filter === 4 || !filter || (filter === 1 ? !!backup(g) : g.shortcut)) &&
+      (filter === 3 ? dllHistory(g, historyPath) : filter === 4 || !filter || (filter === 1 ? !!backup(g) : g.shortcut)) &&
       (gameSearchText(g.name).includes(term) || String(g.id).includes(term) ||
         (!g.shortcut && gameSearchText(names[g.id] ?? "").includes(term))),
   );
@@ -317,7 +318,7 @@ export function Games({
                 <span className="gname" data-picker-id={(g.shortcut ? "shortcut:" : "app:") + g.id}>{g.name}</span>
                 <span className="detail">
                   {g.shortcut ? "비 Steam" : "Steam"} · {g.id}
-                  {backup(g) ? " · 백업 있음" : ""}
+                  {filter === 3 && usesDll(backup(g), historyPath, true) ? " · 백업에만 사용" : backup(g) ? " · 백업 있음" : ""}
                   {!g.shortcut && updates(String(g.id)) && <span className="badge warntext"> · 업데이트</span>}
                 </span>
               </span>
@@ -364,14 +365,20 @@ export function Manage({
   games: () => void;
 }) {
   return (
-    <AppliedGames games={library} restoreCombo={restoreCombo} checked={checked} checking={checking} refresh={refresh}>
+    <AppliedGames games={library} restoreCombo={restoreCombo} checked={checked} checking={checking} refresh={refresh} setup={setup}>
       <LanguagePicker />
-      <SharedDll key={st.state + st.path} status={st} setup={setup} erase={erase} games={games} checking={checking} />
+      <SharedDll key={st.state + st.path} status={st} setup={setup} erase={erase} games={games} checking={checking} library={library} />
     </AppliedGames>
   );
 }
 
-function SharedDll({ status: st, setup, erase, games, checking }: {
+function dllHistory(g: Game, path: string) {
+  const record = backup(g);
+  return usesDll(record, path) || usesDll(record, path, true);
+}
+
+function SharedDll({ status: st, setup, erase, games, checking, library }: {
+  library: Game[];
   status: Status;
   setup: () => void;
   erase: () => void;
@@ -381,7 +388,7 @@ function SharedDll({ status: st, setup, erase, games, checking }: {
   const [open, setOpen] = useState(false);
   const installed = st.state === "installed";
   const details = !installed || open;
-  const refs = details ? linked(st.path) : [];
+  const refs = details ? library.filter(g => dllHistory(g, st.path)) : [];
   return (
     <div className="card main stack">
       <div className="h heading">
@@ -418,7 +425,7 @@ function SharedDll({ status: st, setup, erase, games, checking }: {
             {checking ? "확인 중…" : "공용 DLL 삭제"}
           </Btn>
         ) : st.state === "missing" ? (
-          <Btn cls="primary" disabled={checking} onClick={setup}>
+          <Btn cls="primary download" disabled={checking} onClick={setup}>
             <Icon name="get" />
             {checking ? "확인 중…" : "공용 DLL 설치"}
           </Btn>

@@ -8,6 +8,9 @@ const paths = {
   restore: "M4 4v6h6M4 10a8 8 0 1 1 1 7",
   get: "M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5",
   check: "M8 12l3 3 5-6M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
+  stop: "M6 6l12 12M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
+  clock: "M12 7v5l4 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
+  warn: "M12 3 2 21h20ZM12 10v4m0 3v.4",
 };
 export function Icon({ name, size = 17 }: { name: keyof typeof paths; size?: number }) {
   return (
@@ -74,6 +77,11 @@ export const css = `
 .eclipse-qam .transferTrack{height:4px;margin-top:4px;border-radius:4px;background:#364859;overflow:hidden}
 .eclipse-qam .transferTrack>div{height:100%;background:var(--mint);border-radius:inherit;transition:width .25s ease}
 .eclipse-qam .meta .badge{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.eclipse-qam :is(.badge,.stateTag){display:inline-flex;gap:4px;align-items:center;min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.eclipse-qam :is(.badge,.stateTag)>svg{flex:none}
+.dfsr[lang] .eclipse-qam .b.game .stateTag{max-width:100%;word-break:keep-all;text-wrap:balance;overflow-wrap:anywhere}
+.eclipse-qam .transferHint{margin-block:0;display:grid;gap:4px}
+.eclipse-qam .variantChoice{flex-wrap:wrap;padding-block:6px!important}
 .dfsr .eclipse-qam .tabs .tab{font-size:12px!important}
 .dfsr[lang=en] .eclipse-qam .tabs .tab{gap:3px;flex:1 1 auto}
 .dfsr[lang=en] .eclipse-qam .tabs .tab>svg{display:none}

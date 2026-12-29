@@ -1,4 +1,5 @@
 """Local-only tests of v10 layouts, version switches and crash rollback."""
+import errno
 import sys
 import tempfile
 import unittest
@@ -416,6 +417,30 @@ class NightlyInstaller(unittest.TestCase):
                 else:
                     installer.uninstall(self.game)
             self.assertEqual({**before, added.relative_to(self.game): b"unrelated settings"}, self.snapshot())
+
+    def test_rollback_busy_path_retries_only_if_destination_still_free(self):
+        original = self.game / "Licenses"
+        parked = self.game / "parked"
+        write(original / "mod/game.txt", b"original")
+        replace = installer.os.replace
+        for collision in (True, False):
+            def busy_once(src, dst):
+                if move.call_count == 1:
+                    if collision:
+                        write(parked, b"other")
+                    raise OSError(errno.EBUSY, "busy")
+                replace(src, dst)
+            with patch.object(installer.os, "replace", side_effect=busy_once) as move:
+                if collision:
+                    with self.assertRaises(FileExistsError):
+                        installer._rollback_move(original, parked)
+                    self.assertEqual(parked.read_bytes(), b"other")
+                    self.assertEqual(move.call_count, 1)
+                    parked.unlink()
+                else:
+                    installer._rollback_move(original, parked)
+                    self.assertEqual((parked / "mod/game.txt").read_bytes(), b"original")
+                    self.assertEqual(move.call_count, 2)
 
     def test_rollback_preserves_additions_when_original_folder_was_stashed(self):
         write(self.stable / "Licenses/XeSS_LICENSE.txt", b"managed")

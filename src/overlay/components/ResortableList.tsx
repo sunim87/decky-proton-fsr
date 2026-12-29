@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { PanelSectionRow, Field } from '@decky/ui';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { PanelSectionRow, Field, Focusable } from '@decky/ui';
 import { RiArrowDownSFill, RiArrowUpSFill } from 'react-icons/ri';
 import { LocalizationManager, localizeStrEnum } from '../i18n';
 
@@ -13,6 +13,8 @@ const Arrow = ({ direction, show }: { direction: any, show: any }) => {
   );
 };
 
+type Move = { source: string; order: number[]; index: number; origin: HTMLElement | null };
+
 function ResortableList({
   initialArray,
   onArrayChange,
@@ -20,47 +22,74 @@ function ResortableList({
   initialArray: { label: string; value: string }[];
   onArrayChange: (newArray: { label: string; value: string }[]) => void;
 }) {
-  const [currentIndex, setCurrentIndex] = useState(-1);
-  const currentIndexRef = useRef(currentIndex);
+  const root = useRef<HTMLDivElement>(null);
+  const [move, setMove] = useState<Move | null>(null);
+  const pending = useRef<Move | null>(null);
   const blurTimer = useRef<number | undefined>(undefined);
-  const order = useRef(initialArray);
+  // The parent rebuilds and translates the rows on every status poll.
+  // Invalidate a draft only when the ordered list of settings changes.
+  const source = JSON.stringify(initialArray.map(item => item.value));
+  const draft = move?.source === source ? move : null;
+  const currentIndex = draft?.index ?? -1;
 
-  const select = (index: number) => {
+  const select = (next: Move | null) => {
     window.clearTimeout(blurTimer.current);
     // Several D-pad focus changes can arrive before React commits a render.
-    currentIndexRef.current = index;
-    setCurrentIndex(index);
+    pending.current = next;
+    setMove(next);
   };
 
-  useEffect(() => {
-    order.current = initialArray;
-    if (currentIndexRef.current >= initialArray.length) select(-1);
-  }, [initialArray]);
-  useEffect(() => () => window.clearTimeout(blurTimer.current), []);
+  useLayoutEffect(() => {
+    select(null);
+    return () => {
+      pending.current = null;
+      window.clearTimeout(blurTimer.current);
+    };
+  }, [source]);
+
+  const activate = (index: number) => {
+    if (!root.current?.isConnected) return;
+    const current = pending.current;
+    if (!current) {
+      const origin = root.current.ownerDocument.activeElement as HTMLElement | null;
+      select({ source, index, origin, order: initialArray.map((_, i) => i) });
+      return;
+    }
+    if (current.index !== index || current.source !== source) return;
+    select(null);
+    if (current.order.some((id, position) => id !== position))
+      onArrayChange(current.order.map(id => initialArray[id]));
+  };
 
   const onItemFocus = (index: number) => {
     window.clearTimeout(blurTimer.current);
-    const from = currentIndexRef.current;
-    if (from < 0 || from === index) return;
-    const next = [...order.current];
-    if (from >= next.length || index >= next.length) return;
-    [next[from], next[index]] = [next[index], next[from]];
-    order.current = next;
-    select(index);
-    onArrayChange(next);
+    const current = pending.current;
+    if (!current || current.source !== source || current.index === index) return;
+    const order = [...current.order];
+    const [item] = order.splice(current.index, 1);
+    order.splice(index, 0, item);
+    select({ ...current, index, order });
   };
 
   const onItemBlur = (index: number) => {
-    if (currentIndexRef.current !== index) return;
+    if (pending.current?.index !== index) return;
     window.clearTimeout(blurTimer.current);
     // Cancel only when focus actually leaves the list. A quick reversal
     // back to the same row must not trigger an earlier blur callback.
-    blurTimer.current = window.setTimeout(() => select(-1), 50);
+    blurTimer.current = window.setTimeout(() => select(null), 50);
   };
 
   return (
-    <>
-      {initialArray.map((item, index) => (
+    <Focusable ref={root} flow-children="vertical" onCancel={event => {
+      const current = pending.current;
+      if (!current || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      select(null);
+      if (current.origin && root.current?.contains(current.origin)) current.origin.focus();
+    }}>
+      {draft && <div className="hint" role="status">A 확정 · B 취소</div>}
+      {(draft ? draft.order.map(id => initialArray[id]) : initialArray).map((item, index) => (
         // @ts-ignore
         <PanelSectionRow key={index}>
           <Field
@@ -87,11 +116,12 @@ function ResortableList({
               </>
             }
             actionDescriptionMap={{
-              1:currentIndex === index?LocalizationManager.getString(localizeStrEnum.RESORT_END_DESCRIPTION):LocalizationManager.getString(localizeStrEnum.RESORT_SELECT_DESCRIPTION),
+              1:currentIndex === index?"순서 확정":LocalizationManager.getString(localizeStrEnum.RESORT_SELECT_DESCRIPTION),
+              2:currentIndex === index?"취소":undefined,
               9:currentIndex === index && index !== 0?LocalizationManager.getString(localizeStrEnum.RESORT_MOVEUP_DESCRIPTION):undefined,
               10:currentIndex === index && index !== initialArray.length - 1?LocalizationManager.getString(localizeStrEnum.RESORT_MOVEDOWN_DESCRIPTION):undefined,
             }}
-            onActivate={() => select(currentIndexRef.current === index ? -1 : index)}
+            onActivate={() => activate(index)}
             onGamepadFocus={() => onItemFocus(index)}
             onGamepadBlur={() => onItemBlur(index)}
           >
@@ -99,7 +129,7 @@ function ResortableList({
           </Field>
         </PanelSectionRow>
       ))}
-    </>
+    </Focusable>
   );
 }
 

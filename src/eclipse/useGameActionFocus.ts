@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-const actions = ".eclipseDownload,.eclipseInstall,.eclipseRestore,.transferControl,.transferCancel";
+const actions = ".eclipseDownload,.eclipseInstall,.eclipseRestore,.eclipseRecheck,.transferControl,.transferCancel";
 
 // A download may become active after its RPC has returned. Keep the Back
 // button reachable while preparing/validating, then hand off to the relevant
@@ -46,7 +46,8 @@ export function useGameActionFocus(
     // which started it may have been replaced by Install. Never focus Restore.
     const control = Array.from(root.querySelectorAll<HTMLElement>(".transferControl:enabled"))
       .find(button=>button.closest<HTMLElement>("[data-transfer-appid]")?.dataset.transferAppid===appid);
-    const next = control ?? (!waiting && root.querySelector<HTMLElement>(".eclipseDownload:enabled,.eclipseInstall:enabled"));
+    const next = control ?? root.querySelector<HTMLElement>(".eclipseRecheck") ??
+      (!waiting && root.querySelector<HTMLElement>(".eclipseDownload:enabled,.eclipseInstall:enabled"));
     const target = next || root.querySelector<HTMLElement>(".eclipseBack");
     if (!target) return;
     if (target!==focused) {

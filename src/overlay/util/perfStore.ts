@@ -116,6 +116,8 @@ export class prefStore {
     this.deferred = undefined;
   }
 
+  public static get awaitingLevel() { return !!this.deferred; }
+
   public static supersedeDeferred(live: number, source?: PerfStore) {
     // Steam may publish the old choice after the next click or game switch.
     // A matching value only acknowledges a request on the original store.

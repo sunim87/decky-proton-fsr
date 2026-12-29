@@ -166,6 +166,31 @@ export async function verifyGuards(page,errors) {
   }
   console.log("Refresh focus restored without overriding a later move.");
 
+  await page.evaluate(()=>{
+    window.mockManaged=true;
+    window.mockEclipseGames=[
+      {appid:"3489700", name:"Stellar Blade™", installed:true, launch_required:true},
+      {appid:"1091500", name:"A clear record", installed:true},
+      {appid:"4567", name:"Z pending", installed:true, launch_pending:true, restore_pending:true},
+    ];
+  });
+  await refresh.press("Enter");
+  const records=page.locator("[data-recovery-id]");
+  await page.locator('[data-recovery-id="4567"]').waitFor();
+  assert.equal(await records.first().getAttribute("data-recovery-id"),"4567");
+  assert.match(await records.first().textContent(),/시작 옵션 복구 대기/);
+  await click(/Stellar Blade.*OptiScaler 0\.9\.0/);
+  assert.match(await page.locator(".recoverySummary .kept").textContent(),/이클립스/);
+  await click("이클립스 원상 복구");
+  const summary=page.getByRole("dialog").locator(".recoverySummary");
+  assert.match(await summary.locator(".modified").textContent(),/이클립스.*모드 파일.*시작 옵션/);
+  assert.match(await summary.locator(".kept").textContent(),/OptiScaler 0\.9\.0/);
+  await click("취소");
+  await click("‹ 게임 목록");
+  await focus('button.game:has([data-recovery-id="3489700"])');
+  await page.evaluate(()=>{delete window.mockEclipseGames; delete window.mockManaged;});
+  console.log("Pending restores sort first, Opti versions and retained settings survive recovery previews.");
+
   await click("이클립스");
   await page.locator('[data-eclipse-id="3489700"] button').first().click();
   const download=page.locator(".eclipseDownload");
@@ -213,5 +238,56 @@ export async function verifyGuards(page,errors) {
   assert.equal(await search.inputValue(),"");
   assert.equal(await button("전체").getAttribute("aria-pressed"),"true");
   console.log("Picker refresh stays focused and account switches reset search and filters.");
+
+  await page.clock.install();
+  for (const mode of ["clear","read","eclipse"]) {
+    await page.goto("http://localhost/");
+    await page.locator(".launchToggle").waitFor();
+    await page.evaluate(()=>{
+      window.ovSettings={perAppSetting:{"999":{overwrite:true,index:3}}};
+      window.restoreCalls=0;
+      window.testToasts=[];
+    });
+    await manage();
+    const eclipse=mode==="eclipse";
+    await click(eclipse?/Cyberpunk 2077/:/Steam · 999/);
+    await click(eclipse?"이클립스 원상 복구":"전역 설정으로 복구");
+    await page.evaluate(value=>window.holdRecovery=value,mode);
+    await click("복구 실행");
+    await page.waitForFunction(()=>!!window.lateRecovery);
+    await page.clock.fastForward(eclipse?30500:8500);
+    await page.locator(".appliedHeading button:enabled").waitFor();
+    await page.waitForFunction(()=>window.testToasts.length);
+    const message=await page.evaluate(()=>window.testToasts.at(-1));
+    if (mode==="clear") assert.match(message,/오버레이 복구 완료/);
+    else assert.match(message,/시간 초과|지연/);
+    await page.evaluate(()=>window.lateRecovery({ok:true}));
+    await frames();
+    assert.equal(await page.evaluate(()=>window.testToasts.at(-1)),message);
+    assert.equal(await page.evaluate(()=>window.clearCalls||window.restoreCalls),1);
+    if (!eclipse) assert.equal(await button(/Steam · 999/).count(),0);
+  }
+  console.log("Lost overlay delete, profile verification and Eclipse restore replies release Manage without replay.");
+  await page.goto("http://localhost/");
+  await page.locator(".launchToggle").waitFor();
+  await page.evaluate(()=>{window.loseDllReply=true;});
+  await click(/DLL 설치/);
+  await page.waitForFunction(()=>window.dllChanges===1);
+  await page.clock.runFor(8300);
+  await page.getByText(/공용 DLL 설치됨/).first().waitFor();
+  await page.evaluate(()=>{window.firstDll=window.lateDll;});
+  await manage();
+  await click("공용 DLL 관리");
+  await click("공용 DLL 삭제");
+  await click("DLL 삭제");
+  await page.waitForFunction(()=>window.dllChanges===2);
+  await page.evaluate(()=>window.hidePanel(true));
+  await page.evaluate(()=>window.hidePanel(false));
+  await page.clock.runFor(8300);
+  await page.evaluate(()=>window.firstDll({...window.statusMock,state:"installed",message:"late install"}));
+  await click("조합");
+  await button(/DLL 설치/).waitFor();
+  assert.equal(await page.evaluate(()=>window.dllChanges),2);
+  console.log("Lost DLL change replies reconcile from status, including after remount, without replay.");
   assert.deepEqual(errors,[]);
 }

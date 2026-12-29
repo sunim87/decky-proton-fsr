@@ -34,6 +34,17 @@ export function ColumnLabels() {
   );
 }
 
+export function needsAttention(game: Game) {
+  return !!(game.needs_attention || game.pending_launch_dir || game.proxy_changed || game.incomplete_install || game.scan_failed);
+}
+
+export function missingIssue(game: Game) {
+  if (game.scan_failed) return "폴더 읽기 실패";
+  if (game.pending_launch_dir) return "시작 옵션 복구 대기";
+  if (game.proxy_changed) return "DLL 변경 감지";
+  if (game.incomplete_install) return game.recorded_version ? "DLL 누락 · 재설치 필요" : "설치 불완전 · 재설치 확인";
+}
+
 export function LibraryRow({ game, when, running, pinned, wide, card, showPath, onClick }: {
   game: Game; when?: number | null; running: boolean; pinned: boolean; wide: boolean; card?: boolean; showPath?: boolean; onClick: () => void;
 }) {
@@ -41,7 +52,9 @@ export function LibraryRow({ game, when, running, pinned, wide, card, showPath, 
   const date = describePlayed(when);
   const library = game.source === "custom" ? "사용자 폴더" : game.library ? libraryLabel(game.library)
     : game.source === "steam" ? "Steam" : "사용자 폴더";
-  const reason = [game.scan_failed && "폴더 읽기 실패", game.steam_unbound && "Steam 연결 확인", game.incomplete_install && "설치 불완전", game.missing_ini && "INI 누락", game.invalid_ini && "INI 읽기 오류", game.extra_proxies && "DLL 중복"].filter(Boolean).join(" · ");
+  const issue = missingIssue(game);
+  const reason = [issue, game.steam_unbound && "Steam 연결 확인",
+    game.missing_ini && "INI 누락", game.invalid_ini && "INI 읽기 오류", game.extra_proxies && "DLL 중복"].filter(Boolean).join(" · ");
   const version = typeof game.installed_version === "string" ? game.installed_version.replace(/^v/i, "") : "";
   const files = [version, game.filename].filter(Boolean).join(" · ");
   const title = (
@@ -52,14 +65,14 @@ export function LibraryRow({ game, when, running, pinned, wide, card, showPath, 
         fontWeight: 400, opacity: .85, whiteSpace: "normal", overflowWrap: "anywhere" }}>{game.path}</span>}
     </span>
   );
-  const state = game.scan_failed || game.incomplete_install ? null : (
+  const state = issue ? null : (
     <span style={{ fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}>
       {game.installed
         ? <><FaCheckCircle color={focused ? "#116142" : "#5adbab"} />설치됨</>
         : <><FaRegCircle size={11} style={{ opacity: .68 }} />미설치</>}
     </span>
   );
-  const warning = game.needs_attention ? (
+  const warning = needsAttention(game) ? (
     <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontWeight: 600 }}>
       <FaExclamationTriangle color={focused ? "#85440d" : "#ffc362"} />점검 필요{reason ? " · " + reason : ""}
     </span>
@@ -79,7 +92,7 @@ export function LibraryRow({ game, when, running, pinned, wide, card, showPath, 
           {card ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 9, padding: "13px 14px", textAlign: "left",
               boxSizing: "border-box", height: "100%", borderRadius: 4,
-              borderLeft: "3px solid " + (game.needs_attention ? "#f7b253" : game.installed ? "#42caa3" : "#758b9b") }}>
+              borderLeft: "3px solid " + (warning ? "#f7b253" : game.installed ? "#42caa3" : "#758b9b") }}>
               <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
                 {title}<FaChevronRight size={11} style={{ opacity: .65, flexShrink: 0 }} />
               </div>

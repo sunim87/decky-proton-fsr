@@ -412,6 +412,7 @@ export function SetupChecklist({
   const planned = !loadingWiki && plan?.available && !blocked ? plan : null;
   const repairNeedsManual = !!detail.install.recorded_filename && (detail.install.recorded_filename !== planned?.filename ||
     detail.install.path !== detail.target);
+  const repair = !installed && !!detail.install.recorded_filename && !!detail.install.recorded_version;
   const filename = detail.install.filename ?? planned?.filename ?? "dxgi.dll";
   // ASI itself needs no Wine override. A renderer flag or an independent
   // REFramework override can still be required by the game's wiki plan.
@@ -1329,7 +1330,7 @@ export function SetupChecklist({
               </Notice>
             </PanelSectionRow>
           ) : null}
-          {detail.install.incomplete_install ? (
+          {detail.install.incomplete_install && (!repair || repairNeedsManual) ? (
             <PanelSectionRow>
               <Notice tone="warn" title="기존 설치 파일을 확인하세요">
                 설치 기록은 남아 있지만 OptiScaler를 찾지 못했습니다. 게임 업데이트가 끝난 뒤 수동 설치에서 기존 폴더를 확인하세요.
@@ -1370,11 +1371,12 @@ export function SetupChecklist({
             <PanelSectionRow>
               <Focusable style={{ display: "flex" }}>
                 <DialogButton
+                  className={repair ? "b primary optiSubmit" : undefined}
                   onClick={onManual}
                   onOKActionDescription="이 게임 수동 설치"
                   style={{ flexGrow: 1 }}
                 >
-                  수동 설치
+                  {repair ? "수동 재설치" : "수동 설치"}
                 </DialogButton>
               </Focusable>
             </PanelSectionRow>
@@ -1384,7 +1386,7 @@ export function SetupChecklist({
         {planned && !repairNeedsManual ? (
           <div className="optiInstall"><PanelSection>
             {detail.install.recorded_version && detail.install.incomplete_install && <PanelSectionRow>
-              <Notice title={t("설치 기록") + " · " + detail.install.recorded_version}>
+              <Notice tone="warn" title={[t("DLL 누락 · 재설치 필요"), detail.install.recorded_filename].filter(Boolean).join(" · ")}>
                 설치 기록의 DLL이 없습니다. 이전에 설치한 버전을 선택했습니다.
               </Notice>
             </PanelSectionRow>}
@@ -1518,7 +1520,7 @@ export function SetupChecklist({
                   style={{ flexGrow: 1, fontSize: 15, fontWeight: 600, padding: "12px 8px", boxShadow: "inset 0 -3px #66c0f4" }}
                 >
                   {(busy && !versionPanel.stale) || settling ? runLabel : versionPanel.recheck ? t("다시 확인")
-                    : `OptiScaler 설치 · ${releaseChoice.release === "nightly" ? "v10 · " : ""}${runLabel}`}
+                    : t(repair ? "OptiScaler 재설치" : "OptiScaler 설치") + " · " + (releaseChoice.release === "nightly" ? "v10 · " : "") + t(runLabel)}
                   {!busy && !versionPanel.recheck && versionPanel.resume ? " · " + t(versionPanel.resume)
                     : !busy && actionError && releaseChoice.release === "nightly" && " · " + t("다시 시도")}
                 </DialogButton>

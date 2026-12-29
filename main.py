@@ -920,6 +920,8 @@ class Overlay:
         self.compat_level = -1
         self.waiting = "runtime"
         self.configs = [""] * 5
+        self.editor = None
+        self.write_order = {}
         self.error = ""
         self.task = None
         self.transition = asyncio.Lock()
@@ -937,6 +939,22 @@ class Overlay:
     @property
     def own_file(self):
         return self.saved_raw is not None
+
+    def accept_write(self, target, ticket, *, check=False):
+        # A reply can get lost before the write arrives. Checking it closes
+        # that sequence number so a late delivery cannot undo a newer edit.
+        if ticket is None:
+            return not check and self.editor is None
+        if (not self.editor or not isinstance(ticket, list) or len(ticket) != 2 or
+                ticket[0] != self.editor or type(ticket[1]) is not int or ticket[1] <= 0):
+            return False
+        keys = range(5) if target == "all" else (target,)
+        newest = max(self.write_order.get(key, 0) for key in keys)
+        if ticket[1] < newest or (ticket[1] == newest and not check):
+            return False
+        for key in keys:
+            self.write_order[key] = ticket[1]
+        return True
 
     @property
     def running(self):
@@ -1189,6 +1207,7 @@ class Overlay:
             await asyncio.sleep(0.5)
 
     async def stop(self, *, recover=False):
+        self.editor = None
         if self.task:
             self.task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -1354,8 +1373,24 @@ class Plugin(OptiPlugin, EclipsePlugin):
             await h.stop(recover=was_enabled)
         return True
 
-    async def get_settings(self):
+    async def get_settings(self, editor=False):
+        if editor is True:
+            self.hud.editor = os.urandom(16).hex()
+            self.hud.write_order.clear()
+            return [self.hud.editor, self.hud.values]
         return self.hud.values
+
+    async def overlay_verify(self, target, ticket, value):
+        h = self.hud
+        if (not h.running or (target not in ("all", "settings") and
+                              (type(target) is not int or not 0 <= target <= 4)) or
+                not h.accept_write(target, ticket, check=True)):
+            return False
+        if target == "settings":
+            return not h.save_error and h.own_file and h.values == value and h.read_file() == h.saved_raw
+        if target == "all":
+            return not h.invalid_levels and h.configs == value
+        return target not in h.invalid_levels and h.configs[target] == value
 
     async def overlay_game_profiles(self):
         hud = self.hud
@@ -1398,8 +1433,9 @@ class Plugin(OptiPlugin, EclipsePlugin):
             updated = {key:value for key,value in profiles.items() if key not in keys}
         return hud.persist(hud.enabled, {**hud.values, "perAppSetting": updated})
 
-    async def set_settings(self, settings):
-        if not isinstance(settings, dict) or not self.hud.running:
+    async def set_settings(self, settings, ticket=None):
+        if (not isinstance(settings, dict) or not self.hud.running or
+                not self.hud.accept_write("settings", ticket)):
             return False
         return self.hud.persist(True, settings)
 
@@ -1418,8 +1454,8 @@ class Plugin(OptiPlugin, EclipsePlugin):
         self.hud.probe()
         return True
 
-    async def SetOverwriteConfigs(self, configs):
-        if not self.hud.running:
+    async def SetOverwriteConfigs(self, configs, ticket=None):
+        if not self.hud.running or not self.hud.accept_write("all", ticket):
             return False
         if not isinstance(configs, list) or len(configs) != 5:
             self.hud.invalid_levels.add(-1)
@@ -1432,11 +1468,13 @@ class Plugin(OptiPlugin, EclipsePlugin):
         self.hud.configs = configs
         return True
 
-    async def SetOverwriteConfig(self, index, config):
+    async def SetOverwriteConfig(self, index, config, ticket=None):
         if not self.hud.running:
             return False
         if type(index) is not int or not 0 <= index <= 4:
             self.hud.invalid_levels.add(-1)
+            return False
+        if not self.hud.accept_write(index, ticket):
             return False
         if not _valid_hud(config):
             self.hud.invalid_levels.add(index)

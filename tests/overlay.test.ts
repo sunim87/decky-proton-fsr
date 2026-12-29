@@ -1464,6 +1464,98 @@ test("FrameFix4 duplicate shortcut IDs stay separate at uint32 maximum and do no
 });
 
 
+for (const confirmed of [true, false]) test("DesignFix2 missing save reply is read back once, never replayed "+confirmed, async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  Backend.init();
+  const value={currentTabRoute:"FPS"};
+  const calls:string[]=[];
+  let ticket:unknown;
+  glob.backend=async(method:string,...args:any[])=>{
+    calls.push(method);
+    if(method==="get_settings") return ["editor",{}];
+    if(method==="set_settings"){
+      ticket=args[1];
+      return new Promise(()=>{});
+    }
+    assert.deepEqual(args,["settings",ticket,value]);
+    return confirmed;
+  };
+  await Backend.getSettings();
+  const saving=Backend.setSettings(value);
+  await new Promise(resolve=>setImmediate(resolve));
+  t.mock.timers.tick(8001);
+  assert.equal(await saving,confirmed);
+  assert.equal(Backend.saveRejected,!confirmed);
+  assert.equal(await Backend.finish(),confirmed);
+  assert.deepEqual(calls,["get_settings","set_settings","overlay_verify"]);
+});
+
+test("DesignFix2 a lost settings and preset reply releases both queues and ignores a late save", async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  Backend.init();
+  const messages:string[]=[];
+  let late!:(ok:boolean)=>void;
+  glob.backend=async(method:string,arg:any,body:any)=>{
+    if(method==="get_settings")return ["editor",{}];
+    if(method==="overlay_verify")return new Promise(()=>{});
+    const name=method==="set_settings" ? arg.name : body;
+    messages.push(name);
+    if(name==="old")return new Promise<boolean>(resolve=>late=resolve);
+    if(name==="fps")return new Promise(()=>{});
+    return true;
+  };
+  await Backend.getSettings();
+  const wait=()=>new Promise(resolve=>setImmediate(resolve));
+  const first=Backend.setSettings({name:"old"});
+  Backend.applyConfig(2,"fps");
+  t.mock.timers.tick(201);
+  await wait();
+  const second=Backend.setSettings({name:"new"});
+  Backend.applyConfig(2,"cpu_stats");
+  t.mock.timers.tick(8001);
+  await wait();
+  assert.equal(Backend.checkingSave,true);
+  t.mock.timers.tick(5001);
+  assert.equal(await first,false);
+  assert.equal(await second,true);
+  assert.equal(await Backend.finish(),true);
+  late(true);
+  await wait();
+  assert.deepEqual(messages,["old","fps","new","cpu_stats"]);
+  assert.equal(Backend.checkingSave,false);
+  assert.equal(Backend.saveRejected,false);
+});
+
+test("DesignFix2 a lost preset can be explicitly retried with the latest value only",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  Backend.init();
+  const calls:string[]=[];
+  glob.backend=async(method:string,arg:any,body:any)=>{
+    if(method==="get_settings")return ["editor",{}];
+    if(method==="overlay_verify")return false;
+    calls.push(body);
+    if(body==="fps")return new Promise(()=>{});
+    return true;
+  };
+  await Backend.getSettings();
+  const wait=()=>new Promise(resolve=>setImmediate(resolve));
+  Backend.applyConfig(2,"fps");
+  t.mock.timers.tick(201);
+  await wait();
+  t.mock.timers.tick(8001);
+  await wait();
+  assert.equal(Backend.saveRejected,true);
+  Backend.retryInterrupted();
+  t.mock.timers.tick(201);
+  await wait();
+  assert.deepEqual(calls,["fps"]);
+  Backend.retryLevels(["","","cpu_stats","",""]);
+  t.mock.timers.tick(201);
+  await wait();
+  assert.deepEqual(calls,["fps","cpu_stats"]);
+  assert.equal(Backend.saveRejected,false);
+});
+
 for (const operation of ["enable", "disable", "connect", "follow"]) {
   test("LayoutFix6 a missing overlay " + operation + " reply allows status checks without replay", async t => {
     const requests: unknown[][] = [];

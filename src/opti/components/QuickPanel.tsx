@@ -1,8 +1,9 @@
 import { ButtonItem, DialogButton, Focusable, PanelSection, PanelSectionRow } from "@decky/ui";
 import { FaBookOpen, FaThLarge } from "react-icons/fa";
-import { Icon, Row } from "../../components";
+import { Btn, Icon, Row } from "../../components";
+import type { Game as SelectedGame } from "../../steam";
 import { openManager } from "../navigation";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useAutoPlan } from "../hooks/useAutoPlan";
 import { useConfig } from "../hooks/useConfig";
 import { useLiveStatus } from "../hooks/useLiveStatus";
@@ -10,6 +11,7 @@ import { useGameRestart, useRunningDetail } from "../hooks/useRunningGame";
 import type { Game, GameDetail, LiveStatus, RunningGame } from "../types";
 import { BasicPanel } from "./BasicPanel";
 import { GamesList, type LibraryView } from "./GamesList";
+import { missingIssue } from "./LibraryRows";
 import { LiveTiles } from "./LiveStats";
 import { TabStrip } from "./TabStrip";
 import { Centered, installWarning, Notice, Pill } from "./Common";
@@ -29,9 +31,11 @@ import { curatedLabel } from "../config/labels";
  * is the controls, their current state, and nothing else.
  */
 export function QuickPanel({
+  selected,
   runningGame,
   onOpenManager,
 }: Readonly<{
+  selected?: SelectedGame | null;
   runningGame: RunningGame | null;
   onOpenManager: (gamePath?: string, gameName?: string, appid?: string) => void;
 }>) {
@@ -39,8 +43,28 @@ export function QuickPanel({
   // thing this panel can usefully show.
   const view = useRef<LibraryView | null>(null);
   const [tab, setTab] = useState(runningGame ? "now" : "games");
+  const [games, setGames] = useState<Game[]>([]);
+  // Read the list's scan rather than starting a second game-folder inspection.
+  const matches = selected && !selected.shortcut ? games.filter(g => g.appid === String(selected.id)) : [];
+  const row = matches.length === 1 ? matches[0] : null;
+  const issue = row && missingIssue(row);
 
   return (
+    <>
+    {selected && <Btn cls="game" onClick={() => onOpenManager(row?.path, selected.name, String(selected.id))}>
+      <span className="tile"><Icon name="pad" size={21} /></span>
+      <span className="grow"><span className="gname">{selected.name}</span>
+        <span className="detail">{selected.shortcut ? "비 Steam" : "Steam"} · {selected.id} · 설정 열기</span>
+        {row && <span className="detail" style={{overflowWrap:"anywhere"}}>
+          {issue ? <strong>{issue}</strong> :
+           row.installed ? <>
+             {row.needs_attention ? "점검 필요" : "설치됨"}
+             <span translate="no">{[row.installed_version,row.filename].filter(Boolean).map(s => " · " + s).join("")}</span>
+           </> : "미설치"}
+        </span>}
+      </span>
+      <Icon name="right" size={15} />
+    </Btn>}
     <div className="optiQuick stack">
       {runningGame && (
         <TabStrip
@@ -63,6 +87,7 @@ export function QuickPanel({
           <div className="h heading"><Icon name="pad" />게임 목록</div>
           <GamesList
             view={view}
+            onScan={setGames}
             runningId={runningGame?.appid}
             restoreOnReturn
             onOpenGame={(game: Game) =>
@@ -73,6 +98,7 @@ export function QuickPanel({
         </>
       )}
     </div>
+    </>
   );
 }
 
@@ -119,6 +145,44 @@ function NowPlayingTab({
   // the plan it comes from can actually be read.
   const { plan, auto } = useAutoPlan(detail?.path ?? null, detail?.name ?? null, installed);
 
+  // Park a disappearing retry on Now Playing only until the next control is ready.
+  const status = useRef<HTMLDivElement>(null);
+  const retryFocus = useRef<{source: Element; controller: AbortController} | null>(null);
+  useLayoutEffect(() => () => retryFocus.current?.controller.abort(), [runningGame?.gameid]);
+  const retry = (read: () => void) => {
+    const root = status.current?.closest(".optiQuick");
+    const doc = root?.ownerDocument;
+    retryFocus.current?.controller.abort();
+    if (doc && root?.contains(doc.activeElement) && doc.activeElement?.matches("button:not(.optiStrip button)")) {
+      const controller = new AbortController();
+      retryFocus.current = {source:doc.activeElement, controller};
+      const cancel = () => controller.abort();
+      const options = {capture:true, signal:controller.signal};
+      for (const event of ["pointerdown","keydown","wheel","vgp_ondirection","vgp_onbuttondown","visibilitychange"])
+        doc.addEventListener(event, cancel, options);
+      doc.addEventListener("focusin", () => {
+        if (doc.activeElement !== root.querySelector(".optiStrip button.active")) cancel();
+      }, options);
+      doc.defaultView?.addEventListener("blur", cancel, {signal:controller.signal});
+    }
+    read();
+  };
+  useLayoutEffect(() => {
+    const pending = retryFocus.current;
+    const root = status.current?.closest(".optiQuick");
+    if (!root || !pending || pending.controller.signal.aborted) return;
+    const doc = root.ownerDocument;
+    const tab = root.querySelector<HTMLElement>(".optiStrip button.active");
+    if (doc.hidden || (doc.activeElement !== doc.body && doc.activeElement !== tab && doc.activeElement !== pending.source) ||
+        Array.from(doc.querySelectorAll('[role="dialog"],[aria-modal="true"],dialog[open]'))
+          .some(d => !d.contains(root) && d.getClientRects().length)) return pending.controller.abort();
+    const waiting = resolving || config.loading || config.retrying;
+    if (!waiting) pending.controller.abort();
+    const next = !waiting && Array.from(root.querySelectorAll<HTMLElement>('button:not(.optiStrip button),select,input,[role="combobox"]'))
+      .find(n => !n.matches(':disabled,[aria-disabled="true"]') && n.getClientRects().length);
+    (next || tab)?.focus();
+  });
+
   if (!runningGame) {
     return (
       <PanelSection title="실행 중인 게임 없음">
@@ -149,8 +213,9 @@ function NowPlayingTab({
           </PanelSectionRow>
         ) : null}
         <PanelSectionRow>
-          <div style={{ padding: "2px 0" }}>
-            <InstallPill install={detail?.install} resolving={resolving} />
+          <div ref={status} style={{ padding: "2px 0" }}>
+            {!resolving && detail?.pending_launch ? <Pill color="#84521d">시작 옵션 복구 대기</Pill> :
+              <InstallPill install={detail?.install} resolving={resolving} />}
             {installed ? <LivePill live={live} /> : null}
           </div>
         </PanelSectionRow>
@@ -161,7 +226,7 @@ function NowPlayingTab({
       {!resolving && lookupFailed ? (
         <PanelSection>
           <PanelSectionRow><Notice tone="warn">게임 정보를 읽지 못했습니다.</Notice></PanelSectionRow>
-          <PanelSectionRow><ButtonItem layout="below" onClick={() => void resolve()}>다시 시도</ButtonItem></PanelSectionRow>
+          <PanelSectionRow><ButtonItem layout="below" onClick={() => retry(resolve)}>다시 시도</ButtonItem></PanelSectionRow>
         </PanelSection>
       ) : null}
       {!resolving && notFound ? (
@@ -205,7 +270,7 @@ function NowPlayingTab({
               </PanelSectionRow>
               <PanelSectionRow>
                 <ButtonItem layout="below" disabled={config.loading || config.pendingSave || config.retrying}
-                  onClick={() => detail.install.ini_present === false ? resolve() : void config.retry()}>
+                  onClick={() => retry(detail.install.ini_present === false ? resolve : config.retry)}>
                   {config.retrying ? "설정 읽는 중…" : "설정 다시 읽기"}
                 </ButtonItem>
               </PanelSectionRow>
@@ -271,7 +336,9 @@ function InstallPill({
 }: Readonly<{ install?: GameDetail["install"]; resolving: boolean }>) {
   if (resolving) return <Pill>확인 중…</Pill>;
   if (!install) return <Pill>설치 여부 미확인</Pill>;
-  if (install.incomplete_install) return <Pill color="#84521d">설치 파일 점검 필요</Pill>;
+  if (install.proxy_changed) return <Pill color="#84521d">DLL 변경 감지</Pill>;
+  if (install.incomplete_install) return <Pill color="#84521d">{install.recorded_filename
+    ? "DLL 누락 · 재설치 필요" : "설치 불완전 · 재설치 확인"}</Pill>;
   if (!install.installed) return <Pill>미설치</Pill>;
   const warning = installWarning(install);
   if (warning) return <Pill color="#84521d">점검 필요 · {warning}</Pill>;

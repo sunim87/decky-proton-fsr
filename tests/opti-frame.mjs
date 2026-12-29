@@ -33,7 +33,20 @@ w.backups = [
 const mockCall = api.callable;
 api.callable = method => method === "record_launch_options"
   ? async (_path, value, _appid, expected) => { w.backup = {value, expected}; return {ok:true, recorded:true, value}; }
-  : method === "get_game" ? async () => w.recoverableGame
+  : method === "get_game" ? async () => w.loseGame ? new Promise(resolve=>{w.releaseGame=resolve;}) : w.recoverableGame
+  : method === "find_running_game" || method === "read_config" || method === "write_config" ? async (...args) => {
+      if (!w.playReads) return mockCall(method)(...args);
+      w.playReads.push(method);
+      if (method === "find_running_game") return w.releaseRunning
+        ? {found:true, appid:args[0], detail:{name:"Game", path:"/games/test",
+            install:{installed:true, managed:true, version:"0.9.5", path:"/games/test", filename:"dxgi.dll", ini_present:true}}}
+        : new Promise(resolve=>{w.releaseRunning=resolve;});
+      if (method === "read_config") return w.releaseIni
+        ? {ok:true, revision:"ini2", values:{}}
+        : new Promise(resolve=>{w.releaseIni=resolve;});
+      return {ok:false};
+    }
+  : method === "list_all_games" ? async () => w.loseList ? new Promise(resolve=>{w.releaseList=resolve;}) : mockCall(method)()
   : method === "get_optipatcher_status" ? async () => ({installed:false, managed:false})
   : method === "opti_release_status" ? async (target, game, check, owner, folders) => {
       w.checkCalls.push([target,game,check,owner,folders]);
@@ -149,6 +162,25 @@ void import("../src/opti/components/SetupChecklist").then(async ({SetupChecklist
   w.showSetup = () => {
     view = <SetupChecklist detail={detail} appid="3489700" plan={plan} running={false}
       onChanged={()=>{}} onReloadPlan={()=>{}}/>;
+    render();
+  };
+  w.showPending = async () => {
+    const { QuickPanel } = await import("../src/opti/components/QuickPanel");
+    w.mockPending=true;
+    view=<QuickPanel selected={{id:4567,name:"Backup Game"}} runningGame={null}
+      onOpenManager={(...args)=>{w.opened=args;}}/>;
+    render();
+  };
+  w.showPlaying = async (key="initial") => {
+    const { QuickPanel } = await import("../src/opti/components/QuickPanel");
+    w.playReads=[];
+    view=<QuickPanel key={key} runningGame={{appid:3489700,name:"Game",gameid:"3489700"}} onOpenManager={()=>{}}/>;
+    render();
+  };
+  w.showDetail = async () => {
+    const {GameDetail} = await import("../src/opti/components/GameDetail");
+    view=<GameDetail gameName="Game" gamePath="/games/test" appid="3489700"
+      runningGame={null} status={null} onBack={()=>{}}/>;
     render();
   };
   w.showSetup();
@@ -373,6 +405,8 @@ try {
   });
   const removeExternal = async () => {
     await btn("제거").click();
+    const preview = page.getByRole("dialog").getByText("제거 후 시작 옵션",{exact:true}).locator("..");
+    await preview.getByText("~/.lsfg %command% -keep",{exact:true}).waitFor();
     await page.getByRole("dialog").getByRole("button", {name:"제거",exact:true}).click();
     await page.waitForFunction(() => window.changed, null, {timeout:7000});
   };
@@ -505,6 +539,9 @@ try {
   await page.evaluate(() => { window.offline=false; });
   await stable.click();
   await page.getByRole("button", {name:/^버전 전환 · dxgi.dll/}).click();
+  await dialog.getByText("현재 설치",{exact:true}).locator("..").getByText("10.0.1-pre1_20261228_43c528c9",{exact:true}).waitFor();
+  await dialog.getByText("설치 예정",{exact:true}).locator("..").getByText("0.9.5",{exact:true}).waitFor();
+  await dialog.getByText("호환 항목만 유지",{exact:true}).waitFor();
   await dialog.getByRole("button", {name:"버전 전환"}).click();
   await page.getByText("Test install stopped").waitFor();
   assert.deepEqual(await page.evaluate(() => window.installCalls.at(-1).slice(-5)),["stable","","","42","s1"]);
@@ -516,8 +553,10 @@ try {
   await page.getByText("Test install stopped").waitFor();
   await page.evaluate(() => window.showManual("10.0.43",true));
   await page.getByText(/설치 기록의 DLL/).waitFor();
+  await page.getByText("이전 설치",{exact:true}).locator("..").getByText("10.0.43",{exact:true}).waitFor();
+  assert.equal(await page.getByText("현재 설치",{exact:true}).count(),0);
   assert.equal(await nightly.getAttribute("aria-pressed"), "true");
-  await page.getByRole("button", {name:/^설치: d3d12.dll/}).waitFor();
+  await page.getByRole("button", {name:/^재설치: d3d12.dll/}).waitFor();
   const previous = await page.evaluate(() => [window.writes.length,window.installCalls.length]);
   await page.evaluate(() => {
     window.transfer={active_job:"reattach123",active_target:"/games/test/sub"};
@@ -740,6 +779,100 @@ try {
   await page.evaluate(()=>{window.g_AccountID=43;window.showShared(true);});
   await nightly.click();
   assert.equal(await page.getByText("10.0.1-pre1_20261231_22222222",{exact:true}).count(),0);
+  // Registration never became visible. Read back once, ignoring the old
+  // installation reply and never asking Steam to write launch options.
+  const initial=await page.evaluate(()=>{
+    window.g_AccountID=42;
+    window.transfer={};window.holdDownload=true;window.stage="idle";
+    window.showManual(window.latest);
+    return [window.installCalls.length,window.writes.length,window.manualRefresh];
+  });
+  await reinstall.click();
+  await btn("작업 상태 다시 확인").click({timeout:11000});
+  await page.getByText("설치 상태를 다시 확인하세요.",{exact:true}).waitFor();
+  await page.evaluate(()=>window.finishDownload({ok:true}));
+  await page.waitForFunction(()=>[...document.querySelectorAll("button:enabled")].some(n=>n.innerText.startsWith("재설치:")));
+  assert.deepEqual(await page.evaluate(()=>[window.installCalls.length,window.writes.length,window.manualRefresh]),
+    [initial[0]+1,initial[1],initial[2]+1]);
+  await page.clock.install();
+  await page.evaluate(()=>{window.loseList=true;return window.showPending();});
+  await page.waitForFunction(()=>!!window.releaseList);
+  await page.clock.fastForward(30100);
+  await page.getByText("게임 목록을 갱신하지 못했습니다").waitFor();
+  await page.evaluate(()=>window.loseList=false);
+  await btn("새로고침").click();
+  const pending=page.locator('[data-game-path="/games/Backup"]');
+  await pending.getByText(/시작 옵션 복구 대기/).first().waitFor();
+  assert.doesNotMatch(await pending.innerText(),/미설치/);
+  await page.locator("button.game").filter({hasText:"시작 옵션 복구 대기"}).click();
+  assert.deepEqual(await page.evaluate(()=>window.opened),["/games/Backup","Backup Game","4567"]);
+  await btn("보기").click();
+  await page.getByRole("button",{name:/점검 필요.*1/}).click();
+  assert.equal(await page.locator("[data-game-path]").count(),1);
+  await page.getByRole("button",{name:/미설치.*1/}).click();
+  assert.equal(await pending.count(),0);
+  await page.evaluate(()=>{window.loseGame=true;return window.showDetail();});
+  await page.waitForFunction(()=>!!window.releaseGame);
+  await page.clock.fastForward(8100);
+  await btn("게임 정보 다시 읽기").waitFor();
+  await page.evaluate(()=>{
+    window.loseGame=false;
+    window.recoverableGame={...window.recoverableGame, pending_launch:null,
+      install:{installed:false, path:"/games/test", incomplete_install:true, proxy_changed:true,
+        recorded_filename:"dxgi.dll", recorded_version:"0.9.5"}};
+  });
+  await btn("게임 정보 다시 읽기").click();
+  await page.getByText("DLL 변경 감지").waitFor();
+  await page.evaluate(()=>window.releaseGame({install:{installed:true}}));
+  await page.getByText("/games/test/dxgi.dll").waitFor();
+  assert.equal(await page.locator(".optiSubmit").count(),0);
+  // A lost lookup and a lost INI read must both allow a manual retry.
+  const writesBefore = await page.evaluate(()=>window.writes.length);
+  await page.evaluate(()=>window.showPlaying());
+  await page.waitForFunction(()=>!!window.releaseRunning);
+  await page.clock.fastForward(8100);
+  await btn("다시 시도").press("Enter");
+  await page.waitForFunction(()=>!!window.releaseIni);
+  assert.equal(await page.locator(':focus').innerText(),"플레이 중");
+  await page.clock.fastForward(8100);
+  await page.locator("button:focus").filter({hasText:"설정 다시 읽기"}).waitFor();
+  await page.keyboard.press("Enter");
+  await btn("설정 다시 읽기").waitFor({state:"hidden"});
+  await page.locator(".optiQuick select:focus").waitFor();
+  await page.evaluate(()=>{
+    window.releaseRunning({found:false});
+    window.releaseIni({ok:false,error:"Stale INI failure"});
+  });
+  await page.clock.fastForward(100);
+  await page.getByText(/설치됨 · 0.9.5 · dxgi.dll/).waitFor();
+  assert.equal(await page.locator(".optiQuick select:focus").count(),1);
+  assert.doesNotMatch(await page.locator("body").innerText(), /Stale INI failure|설정 다시 읽기|설정 읽는 중/);
+  assert.deepEqual(await page.evaluate(()=>window.playReads),
+    ["find_running_game","find_running_game","read_config","read_config"]);
+  for (const mode of ["manual-move","modal","tab-change"]) {
+    await page.evaluate(key=>{
+      window.releaseRunning=window.releaseIni=null;
+      return window.showPlaying(key);
+    },mode);
+    await page.waitForFunction(()=>!!window.releaseRunning);
+    await page.clock.fastForward(8100);
+    await btn("다시 시도").press("Enter");
+    await page.waitForFunction(()=>!!window.releaseIni);
+    if (mode === "manual-move") await btn("게임").focus();
+    if (mode === "tab-change") await btn("게임").press("Enter");
+    if (mode === "modal") await page.evaluate(()=>{
+      const modal=document.createElement("dialog");
+      modal.textContent="Back";
+      document.body.appendChild(modal);
+      modal.open=true;
+    });
+    await page.clock.fastForward(8100);
+    if (mode === "tab-change") await btn("전체 설정").waitFor();
+    else await btn("설정 다시 읽기").waitFor();
+    assert.equal(await page.locator(":focus").innerText(),mode==="modal" ? "플레이 중" : "게임");
+    if (mode === "modal") await page.locator("dialog").evaluate(el=>el.remove());
+  }
+  assert.equal(await page.evaluate(()=>window.writes.length),writesBefore);
   assert.deepEqual(errors, []);
   console.log(
     "Opti channels, repair, folder recovery, lost replies, job disappearance, stale versions and confirmations, download reattachment, cancel timeout, partial resume/reset, account isolation, launch reads, close/reopen and backup races passed.",

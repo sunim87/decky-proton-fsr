@@ -42,6 +42,53 @@ class OptiIntegration(unittest.IsolatedAsyncioTestCase):
     def snapshot(self):
         return {p: p.read_bytes() for p in self.game.rglob("*") if p.is_file()}
 
+    def test_changed_proxy_not_installed_or_replaced(self):
+        row = {"path": str(self.game), "name": "Test"}
+        proxy = self.game / "dxgi.dll"
+        # An update can install another mod, even one containing the marker.
+        for contents in [b"X", b"OptiScaler changed"]:
+            proxy.write_bytes(contents)
+            original = self.snapshot()
+            info = installer.detect(self.game, include_fsr4=False)
+            self.assertFalse(info["installed"])
+            self.assertTrue(info["proxy_changed"])
+            self.assertEqual(info["recorded_version"], "0.9.5")
+            if len(contents) == 1:
+                self.api._annotate_install(row)
+                self.assertTrue(row["proxy_changed"] and row["needs_attention"])
+                self.assertFalse(row["installed"])
+            with self.assertRaisesRegex(ValueError, "DLL"):
+                installer.install(self.game, self.payload, "dxgi.dll")
+            with self.assertRaisesRegex(ValueError, "DLL"):
+                installer.uninstall(self.game)
+            self.assertEqual(original, self.snapshot())
+
+    def test_pending_launch_requires_attention_after_uninstall(self):
+        installer.record_launch_options(self.game, "%command% -keep")
+        installer.uninstall(self.game, keep_launch=True)
+        row = {"path": str(self.game), "name": "Test"}
+        self.api._annotate_install(row)
+        self.assertTrue(row["needs_attention"])
+        self.assertEqual(row["pending_launch_dir"], str(self.game))
+        self.assertFalse(row["installed"])
+
+    def test_management_list_distinguishes_installed_missing_and_invalid_records(self):
+        row = {"path": str(self.game), "name": "Test"}
+        self.api._annotate_install(row)
+        self.assertEqual(row["installed_version"], "0.9.5")
+        self.assertIsNone(row["recorded_version"])
+        (self.game / "dxgi.dll").unlink()
+        self.api._annotate_install(row)
+        self.assertTrue(row["incomplete_install"])
+        self.assertFalse(row["managed"])
+        self.assertIsNone(row["installed_version"])
+        self.assertEqual(row["recorded_version"], "0.9.5")
+        manifest = installer.read_manifest(self.game)
+        installer._write_manifest(self.game, dict(manifest, filename="bogus.dll"))
+        self.api._annotate_install(row)
+        self.assertTrue(row["incomplete_install"])
+        self.assertIsNone(row["recorded_version"])
+
     async def test_stable_is_offline_and_bad_nightly_keeps_existing_install(self):
         with patch.object(self.api, "ensure_payload", return_value=self.payload) as bundled, \
                 patch.object(nightly, "prepare", side_effect=ValueError(nightly.INVALID)) as fetch:

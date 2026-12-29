@@ -50,13 +50,16 @@ export interface Game {
   scan_failed?: boolean;
   steam_unbound?: boolean;
   incomplete_install?: boolean;
+  proxy_changed?: boolean;
   missing_ini?: boolean;
   invalid_ini?: boolean;
   extra_proxies?: boolean;
-  /** Manifest record, not evidence of which version a running game loaded. */
   pending_launch_dir?: string | null;
   managed?: boolean;
+  /** Manifest record, not evidence of which version a running game loaded. */
   installed_version?: string | null;
+  /** Verified prior record when the installed proxy is missing or replaced. */
+  recorded_version?: string | null;
   search_names?: string[];
   /** Which library it was found in; only set by the flat all-games list. */
   library?: string;
@@ -139,6 +142,7 @@ export interface InstallInfo {
   ini_present: boolean;
   ini_invalid?: boolean;
   incomplete_install?: boolean;
+  proxy_changed?: boolean;
   ini_path: string;
   log_present: boolean;
   log_path: string;

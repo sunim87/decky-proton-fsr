@@ -54,6 +54,7 @@ export function RemovePrompt({
   const [action, setAction] = useState<LaunchAction>(initial?.action ?? "keep");
   const [remember, setRemember] = useState(false);
   const chosen = choices.find((choice) => choice.action === action) ?? initial;
+  const after = chosen?.value ?? launch?.current;
 
   return (
     <ConfirmModal
@@ -133,7 +134,14 @@ export function RemovePrompt({
         </>
       ) : null}
 
-      {!asked ? (
+      {launch?.current != null && after != null && (
+        <div style={{ fontSize: 13, marginTop: 8, overflowWrap: "anywhere", lineHeight: 1.45 }}>
+          <strong>제거 후 시작 옵션</strong>
+          {after === launch.current && <> · {displayText("현재 옵션 유지")}</>}
+          <div><Mono>{after || displayText("시작 옵션 없음")}</Mono></div>
+        </div>
+      )}
+      {!launch && !keepLaunchBackup ? (
         <div style={{ fontSize: "13px", opacity: 0.7, marginTop: "6px" }}>
           이 게임에 복원할 Steam 시작 옵션이 없습니다.
         </div>

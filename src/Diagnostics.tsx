@@ -140,7 +140,7 @@ export function LiveStatus({id}:{id:number}) {
           <div>{data.configured.map(describeSetting).join(" · ") || "감지 안 됨"}</div>
           {new Set(data.configured.filter(v => v.startsWith("모델 "))).size > 1 &&
             <div className="warntext">여러 모델이 감지됐습니다. 시작 옵션의 모델 설정을 확인하세요.</div>}
-          <div className="h liveLabel pos"><Icon name="box" size={15}/>로드 감지</div>
+          <div className="h liveLabel pos"><Icon name="box" size={15}/>실행 중 모듈 감지</div>
           <div>{data.loaded.join(" · ") || "확인 불가"}</div>
           {data.readable < data.matched && <div className="warntext">일부 프로세스 정보 확인 불가</div>}
           <div className="liveNote">모듈 로드만으로 업스케일링과 프레임 생성 작동 여부는 알 수 없습니다.</div>

@@ -7,6 +7,8 @@ import { toaster } from "./locale/toast";
 import { Focusable } from "@decky/ui";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ask, Btn, Icon } from "./components";
+import { CommandText } from "./CommandText";
+import { LaunchChanges } from "./LaunchPreview";
 import {
   library,
   account,
@@ -15,15 +17,17 @@ import {
   canSet,
   matchesApplied,
   read,
+  response,
   running,
+  statusFor,
   type Game,
 } from "./steam";
 import { listAllGames } from "./opti/api";
 import { openManager } from "./opti/navigation";
-import { available, games as eclipseGames, restore } from "./eclipse/Content";
+import { available, games as eclipseGames, restore, useRestoreBlocked } from "./eclipse/Content";
 import { syncLaunch } from "./eclipse/launch";
 import { Settings, RunningApps } from "./overlay/util/settings";
-import { launchLabels } from "./commands";
+import { inspectOptions, launchChanges, launchLabels, type Status } from "./commands";
 
 type Entry = {
   id: string;
@@ -109,12 +113,18 @@ async function collect(previousGames: Game[]) {
     scan(profiles(), 6000),
   ]);
   if (op.status === "fulfilled") {
-    for (const o of op.value)
-      if (o.managed || o.pending_launch_dir) row(o.appid || "path:" + o.path, o.name).opti.push(o);
+    const failed = op.value.filter(o => o.scan_failed).length;
+    if (failed) warnings.push(t("옵티에서 확인할 폴더 읽기 오류") + " · " + failed);
+    for (const o of op.value) {
+      if (o.scan_failed) continue;
+      // A missing proxy is recoverable only when the backend validated its prior install record.
+      if (o.managed || o.pending_launch_dir || (o.incomplete_install && o.recorded_version))
+        row(o.appid || "path:" + o.path, o.name).opti.push(o);
+    }
   } else warnings.push("OptiScaler 확인 실패");
   if (ec.status === "fulfilled") {
     if (!ec.value) warnings.push("이클립스 기록은 단독 플러그인에서 확인하세요.");
-    for (const e of ec.value ?? []) if (e.installed || e.launch_pending) row(e.appid, e.name).eclipse = e;
+    for (const e of ec.value ?? []) if (e.installed || e.launch_pending || e.restore_pending) row(e.appid, e.name).eclipse = e;
   } else warnings.push("이클립스 확인 실패");
   if (hud.status === "fulfilled") {
     if (hud.value.duplicates.size)
@@ -132,25 +142,105 @@ async function collect(previousGames: Game[]) {
         row(id, "Steam · " + id).level = p.index;
   } else warnings.push("오버레이 확인 실패");
   if (owner !== account()) throw Error(conflict);
-  return { owner, warnings, items: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, language())) };
+  const items = [...rows.values()].sort((a, b) =>
+    Number(needsReview(b)) - Number(needsReview(a)) || a.name.localeCompare(b.name, language()));
+  return { owner, warnings, items };
 }
 
-function labels(item: Entry) {
+type OptiEntry = Entry["opti"][number];
+type RecoveryTarget = "combo" | "eclipse" | "overlay" | OptiEntry;
+
+function needsReview(item: Entry) {
+  return !!(item.undo?.pending || item.eclipse?.launch_pending || item.eclipse?.restore_pending ||
+    item.opti.some(o => o.pending_launch_dir || o.incomplete_install || o.needs_attention));
+}
+
+function optiLabel(o: OptiEntry) {
+  if (o.proxy_changed) return "OptiScaler · " + t("DLL 변경 감지");
+  if (o.incomplete_install && o.recorded_version)
+    return t("OptiScaler 설치 기록") + " " + o.recorded_version + " · " + t("설치 불완전");
+  const version = o.installed !== false && !o.incomplete_install && o.installed_version;
+  const name = version ? "OptiScaler " + version : "OptiScaler";
+  if (o.pending_launch_dir) return name + " " + t("· 시작 옵션 복구 대기");
+  const issue = o.incomplete_install ? "설치 불완전" : o.missing_ini ? "INI 누락" : o.invalid_ini ? "INI 읽기 오류"
+    : o.extra_proxies ? "DLL 중복" : o.needs_attention ? "확인 필요" : "";
+  return issue ? name + " · " + t(issue) : name;
+}
+
+function labels(item: Entry, except?: RecoveryTarget) {
   const b = item.undo,
     result: string[] = [];
-  if (b) {
+  if (b && except !== "combo") {
     if (b.pending) result.push("시작 옵션 저장 확인 필요");
     else result.push(...launchLabels(b.before,b.after));
     if (!result.length) result.push("시작 옵션");
   }
-  if (item.opti.length)
-    result.push(item.opti.some((o) => o.pending_launch_dir) ? "OptiScaler 복구 대기" : "OptiScaler");
-  if (item.eclipse) result.push("이클립스");
-  if (item.level !== undefined) result.push("오버레이");
-  return result.join(" · ");
+  for (const o of item.opti) if (o !== except) result.push(optiLabel(o));
+  if (item.eclipse && except !== "eclipse") {
+    result.push(t("이클립스") + (item.eclipse.restore_pending ? " " + t("· 시작 옵션 복구 대기")
+      : item.eclipse.launch_pending ? " · " + t("시작 옵션 미완료") : ""));
+  }
+  if (item.level !== undefined && except !== "overlay") result.push("오버레이");
+  return result.map(t).join(" · ");
 }
 
-export type RestoreCombo = (g: Game, owner: number, current: string, record: NonNullable<ReturnType<typeof backup>>) => Promise<void>;
+function RecoverySummary({ item, target, live }: { item: Entry; target: RecoveryTarget; live?: string }) {
+  const changes = [];
+  const kept = [labels(item, target)];
+  if (target === "combo") {
+    const diff = item.undo && live !== undefined && launchChanges(live, item.undo.before);
+    changes.push(t("조합"));
+    if (diff) {
+      changes.push(...[...diff.added, ...diff.modified, ...diff.removed].map(t));
+      kept.push(...diff.kept.map(t));
+    }
+  } else if (target === "overlay") {
+    changes.push(t("오버레이 · 레벨") + " " + item.level);
+  } else if (target === "eclipse") {
+    changes.push(t("이클립스"));
+    if (!item.eclipse?.restore_pending) changes.push(t("모드 파일"));
+    if (item.eclipse?.launch_required || item.eclipse?.launch_pending || item.eclipse?.restore_pending)
+      changes.push(t("시작 옵션"));
+  } else {
+    changes.push(target.pending_launch_dir ? "OptiScaler · " + t("시작 옵션") : optiLabel(target));
+  }
+  return <div className="launchChanges recoverySummary">
+    <div className="modified"><strong>변경</strong><span translate="no">{changes.join(" · ")}</span></div>
+    <div className="kept"><strong>유지</strong><span translate="no">{kept.filter(Boolean).join(" · ") || t("다른 게임의 설정")}</span></div>
+  </div>;
+}
+
+type RecordEntry = NonNullable<ReturnType<typeof backup>>;
+export type RestoreCombo = (g: Game, owner: number, current: string, record: RecordEntry, status: Status) => Promise<void>;
+
+function RecoveryCommands({ record, live }: { record: RecordEntry; live?: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  return <Focusable ref={root} className="launchPreview" flow-children="vertical"
+    onCancel={open ? event => {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      root.current?.querySelector("button")?.focus();
+    } : undefined}>
+    <LaunchChanges before={live ?? record.after} after={record.before} />
+    {record.pending && !open && <div className="detail warntext">마지막 저장 요청 · 미확인</div>}
+    <Btn cls="line recoveryToggle" expanded={open} onClick={() => setOpen(!open)}>
+      <span className="grow">{open ? "전체 명령어 접기" : "전체 명령어 보기"}</span>
+      <Icon name={open ? "up" : "down"} size={14} />
+    </Btn>
+    {open && <>
+      <div className="detail">{record.pending ? "마지막 저장 요청 · 미확인" : "적용 기록"}</div>
+      <CommandText>{record.after || t("없음")}</CommandText>
+      {live !== undefined && live !== record.after && <>
+        <div className="detail">현재 옵션</div>
+        <CommandText>{live || t("없음")}</CommandText>
+      </>}
+      <div className="detail">조합 복구 후</div>
+      <CommandText>{record.before || t("없음")}</CommandText>
+    </>}
+  </Focusable>;
+}
 
 export function AppliedGames({
   children,
@@ -159,6 +249,7 @@ export function AppliedGames({
   checked,
   checking,
   refresh,
+  setup,
 }: {
   children: ReactNode;
   games: Game[];
@@ -166,22 +257,26 @@ export function AppliedGames({
   checked: string;
   checking: boolean;
   refresh: (review?: Game) => Promise<void>;
+  setup: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null),
     previous = useRef(""),
     lastIndex = useRef(0),
     refreshing = useRef<{ owner: number; button: HTMLElement | null } | null>(null);
-  const [data, setData] = useState<Awaited<ReturnType<typeof collect>>>();
+  const [records, setData] = useState<Awaited<ReturnType<typeof collect>>>();
+  const data = records?.owner === account() ? records : undefined;
+  const [loading, setLoading] = useState(true);
   const [id, select] = useState(""),
     [error, report] = useState(""),
     [recovering, setRecovering] = useState(busy),
     [tick, reload] = useState(0);
   const builds = useBuilds(tick);
-  const [snap, setSnap] = useState<{ row: Entry; value?: string }>();
+  const [snap, setSnap] = useState<{ row: Entry; value?: string; status?: Status }>();
   const item = data?.items.find((i) => i.id === id),
     game = item?.game,
     b = item?.undo,
     e = item?.eclipse;
+  const waitForExit = useRestoreBlocked(e?.appid);
   useEffect(() => {
     const panel = root.current;
     if (!data || !panel) return;
@@ -215,16 +310,19 @@ export function AppliedGames({
   useEffect(() => {
     let current = true;
     report("");
-    setData(undefined);
+    setLoading(true);
     collect(games)
       .then((result) => {
         if (current) {
+          setLoading(false);
           setData(result);
           select((old) => (result.items.some((i) => i.id === old) ? old : ""));
         }
       })
       .catch((err) => {
         if (current) {
+          setLoading(false);
+          setData(undefined);
           select("");
           report(String(err));
         }
@@ -236,14 +334,14 @@ export function AppliedGames({
   useEffect(() => {
     let current = true;
     if (item && game && b)
-      void read(game)
-        .then((s) => {
+      void Promise.all([read(game),statusFor(game.id).catch(() => undefined)])
+        .then(([s,status]) => {
           if (!current) return;
           if (s && !s.disk && data?.owner === account() && reconcile(game, s.value)) {
             reload((v) => v + 1);
             return;
           }
-          setSnap({ row: item, value: s && !s.disk ? s.value : undefined });
+          setSnap({ row: item, value: s && !s.disk ? s.value : undefined, status });
         })
         .catch(() => {
           if (current) setSnap({ row: item });
@@ -253,7 +351,7 @@ export function AppliedGames({
     };
   }, [item]);
   function confirm(label: string, message: ReactNode, action: () => Promise<void>) {
-    if (!item || !data || busy || refreshing.current) return;
+    if (!item || !data || busy || refreshing.current || waiting) return;
     ask(
       item.name + " · " + label,
       <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message}</div>,
@@ -278,9 +376,10 @@ export function AppliedGames({
       true,
     );
   }
-  const safe =
-    data?.owner === account() && game && b && live !== undefined && matchesApplied(b, live) && canSet(game);
-  const loading = !data && !error;
+  const status = snap?.row === item ? snap?.status : undefined;
+  const restoreCheck = b && status ? inspectOptions(b.before, status) : undefined;
+  const safe = data?.owner === account() && game && b && live !== undefined &&
+    matchesApplied(b, live) && canSet(game) && status && !restoreCheck?.restoreBlock;
   const checkingRecords = checking || loading;
   // The DLL check and the records scan can finish in either order. Keep the
   // refresh lock until both finish, even when one of them fails.
@@ -340,7 +439,7 @@ export function AppliedGames({
                 button: button && button.ownerDocument.activeElement === button ? button : null,
               };
               report("");
-              setData(undefined);
+              setLoading(true);
               const review = b && data?.owner === account() ? game : undefined;
               void refresh(review).finally(() => reload((v) => v + 1));
             }}
@@ -362,14 +461,15 @@ export function AppliedGames({
           </div>
         ))}
         {loading && <div className="hint" role="status">적용 기록 확인 중…</div>}
-        {data?.items.length === 0 && <div className="hint">확인된 적용 기록이 없습니다.</div>}
+        {!loading && data?.items.length === 0 && <div className="hint">확인된 적용 기록이 없습니다.</div>}
         {!item ? (
           data?.items.map((i) => (
             <Btn key={i.id} cls="game" onClick={() => select(i.id)}>
-              <Icon name="pad" />
+              <Icon name={needsReview(i) ? "restore" : "pad"} />
               <span className="grow">
                 <span className="gname">{i.name}</span>
-                <span className="detail" data-recovery-id={i.id}>{labels(i)}{builds.changed(i.id) && " · 업데이트 감지"}</span>
+                <span className={needsReview(i) ? "detail warntext" : "detail"} data-recovery-id={i.id}
+                  style={{ overflowWrap: "anywhere" }}>{labels(i)}{builds.changed(i.id) && " · 업데이트 감지"}</span>
               </span>
               <Icon name="right" />
             </Btn>
@@ -382,41 +482,42 @@ export function AppliedGames({
             <div className="heading" translate="no" style={{ overflowWrap: "anywhere" }}>
               {item.name}
             </div>
-            <div className="hint">{labels(item)}</div>
+            <div className="hint" style={{ overflowWrap: "anywhere" }}>{labels(item)}</div>
             {builds.info(item.id)}
             <LiveStatus key={item.id} id={Number(item.id)} />
             {b && (
               <>
                 <div className="rule" />
                 <div className="heading">Steam 시작 옵션</div>
-                <div className="detail">{b.pending ? "마지막 저장 요청 · 미확인" : "적용 기록"}</div>
-                <div className="code">{b.after || t("없음")}</div>
-                <div className="detail">조합 복구 후</div>
-                <div className="code">{b.before || t("없음")}</div>
+                <RecoveryCommands key={item.id} record={b} live={live} />
                 {!safe && (
-                  <div className="hint">
+                  <div className={restoreCheck?.restoreBlock ? "warn" : "hint"}>
                     {!game
                       ? "Steam 라이브러리에서 게임을 찾지 못했습니다."
                       : snap?.row !== item
                         ? "현재 옵션 확인 중…"
                         : live !== undefined && !matchesApplied(b, live)
                           ? "적용 이후 옵션이 변경되어 복구를 중단했습니다."
-                          : "Steam에서 시작 옵션을 확인할 수 없습니다."}
+                          : restoreCheck?.restoreBlock || (!status ? "Decky 백엔드에 연결하지 못했습니다." : "Steam에서 시작 옵션을 확인할 수 없습니다.")}
                   </div>
                 )}
-                {live !== undefined && live !== b.after && (
-                  <div className="code">{t("현재 ·")} {live || t("없음")}</div>
+                {restoreCheck?.missingDll && status?.state === "missing" && (
+                  <Btn cls="primary download" disabled={waiting} onClick={setup}>
+                    <Icon name="get" />공용 DLL 설치
+                  </Btn>
                 )}
                 <Btn
                   cls="red"
                   disabled={!safe || waiting}
                   onClick={() =>
-                    safe &&
+                    safe && status &&
                     confirm(
                       "시작 옵션 복구",
-                      <>조합 탭의 변경을 되돌립니다. 복구할 시작 옵션을 확인하세요.{"\n"}
-                        <span translate="no">{b.before || t("시작 옵션 없음")}</span></>,
-                      () => restoreCombo(game, data!.owner, live!, b),
+                      <><RecoverySummary item={item} target="combo" live={live} />
+                        {!!restoreCheck?.warnings.length && <div className="warn">{restoreCheck.warnings.join(" / ")}</div>}
+                        조합 탭의 변경을 되돌립니다. 복구할 시작 옵션을 확인하세요.{"\n"}
+                        <CommandText>{b.before || t("시작 옵션 없음")}</CommandText></>,
+                      () => restoreCombo(game, data!.owner, live!, b, status),
                     )
                   }
                 >
@@ -427,20 +528,21 @@ export function AppliedGames({
             {item.opti.map((o) => (
               <div className="stack" key={o.path}>
                 <div className="rule" />
-                <div className="heading">
-                  OptiScaler {o.pending_launch_dir ? "· 시작 옵션 복구 대기" : o.installed_version}
-                </div>
+                <div className="heading" style={{ overflowWrap: "anywhere" }}>{optiLabel(o)}</div>
                 <div className="mono">
                   {o.pending_launch_dir || o.install_path || o.path}
                   {o.filename && " · " + o.filename}
                 </div>
+                {!o.incomplete_install && <RecoverySummary item={item} target={o} />}
                 <Btn
-                  disabled={recovering}
-                  onClick={() =>
-                    openManager({ path: o.path, name: o.name, appid: o.appid ?? undefined, recovery: true })
-                  }
+                  disabled={waiting || data?.owner !== account()}
+                  onClick={() => {
+                    if (data?.owner !== account() || busy || refreshing.current) return;
+                    openManager({ path: o.path, name: o.name, appid: o.appid ?? undefined, recovery: true });
+                  }}
                 >
-                  {o.pending_launch_dir ? "시작 옵션 백업 복구 화면 열기" : "제거 및 백업 복원 화면 열기"}
+                  {o.pending_launch_dir ? "시작 옵션 백업 복구 화면 열기" :
+                    o.incomplete_install ? "게임 설정 열기" : "제거 및 백업 복원 화면 열기"}
                 </Btn>
               </div>
             ))}
@@ -451,13 +553,15 @@ export function AppliedGames({
                 <div className="detail">
                   {e.mod_title || e.mod_slug || "모드 파일"} {e.restore_pending && " · 시작 옵션 복구 대기"}
                 </div>
+                {waitForExit && <div className="hint warntext">게임 종료 후 복구 가능</div>}
                 <Btn
                   cls="red"
-                  disabled={waiting}
+                  disabled={waiting || waitForExit}
                   onClick={() =>
                     confirm(
                       "이클립스 복구",
-                      "모드 파일 및 관련 시작 옵션을 백업에서 복구합니다.",
+                      <><RecoverySummary item={item} target="eclipse" />
+                        {e.restore_pending ? "시작 옵션 복구 재시도" : "모드 파일 및 관련 시작 옵션을 백업에서 복구합니다."}</>,
                       async () => {
                         const now = (await eclipseGames()).find((g) => g.appid === e.appid);
                         if (
@@ -479,7 +583,9 @@ export function AppliedGames({
                         };
                         ensureStopped();
                         if (now.installed && !now.restore_pending) {
-                          const r = await restore(e.appid, now.journal_revision);
+                          // A late file restore must not trigger a launch edit after this dialog expires.
+                          const r = await response(restore(e.appid, now.journal_revision), 30000);
+                          if (!r) throw Error("상태 조회가 지연되고 있습니다. 잠시 후 새로고침하세요.");
                           if (!r.ok) throw Error(r.error || "복구 실패");
                         }
                         ensureStopped();
@@ -502,13 +608,19 @@ export function AppliedGames({
                   onClick={() =>
                     confirm(
                       "오버레이 복구",
-                      "이 게임의 개별 레벨 설정을 삭제하고 전역 설정을 따릅니다.",
+                      <><RecoverySummary item={item} target="overlay" />
+                        이 게임의 개별 레벨 설정을 삭제하고 전역 설정을 따릅니다.</>,
                       async () => {
-                        const ok =
-                          (await Settings.clearGame(id, item.level!)) ??
-                          (await call<[string, number], boolean>("overlay_clear_game", id, item.level!));
-                        if (!ok) throw Error(conflict);
-                        const after = await profiles();
+                        let ok: boolean | null | undefined = await Settings.clearGame(id, item.level!);
+                        if (ok === null) {
+                          const runningId = RunningApps.currentId();
+                          if (runningId === undefined || runningId === id || account() !== data!.owner)
+                            throw Error("Steam 계정과 게임 종료 상태를 다시 확인하세요.");
+                          // A missing acknowledgement can still mean the file was updated.
+                          ok = await response(call<[string, number], boolean>("overlay_clear_game", id, item.level!), 8000);
+                        }
+                        if (ok === false || account() !== data!.owner) throw Error(conflict);
+                        const after = await scan(profiles(), 6000);
                         if (after.duplicates.has(id) || after.normalized[id]?.overwrite) throw Error(conflict);
                       },
                     )

@@ -57,6 +57,31 @@ class OverlayTests(unittest.IsolatedAsyncioTestCase):
         await self.p.overlay_enable(False)
         self.assertEqual(self.path.read_text(), raw)
 
+    async def test_editor_checks_missing_replies_and_fences_late_deliveries(self):
+        await self.p.overlay_enable(True)
+        editor, _ = await self.p.get_settings(True)
+        value = {"currentTabRoute": "GPU"}
+        self.assertTrue(await self.p.set_settings(value, [editor, 1]))
+        self.assertTrue(await self.p.overlay_verify("settings", [editor, 1], value))
+        self.assertFalse(await self.p.overlay_verify("settings", [editor, 3], {"currentTabRoute":"CPU"}))
+        self.assertFalse(await self.p.set_settings({"currentTabRoute":"CPU"}, [editor, 3]))
+        self.assertEqual(await self.p.get_settings(), value)
+        self.assertTrue(await self.p.SetOverwriteConfigs(["fps"] * 5, [editor, 2]))
+        self.assertTrue(await self.p.overlay_verify("all", [editor, 2], ["fps"] * 5))
+        self.assertTrue(await self.p.SetOverwriteConfig(1, "gpu_stats", [editor, 5]))
+        self.assertTrue(await self.p.SetOverwriteConfig(2, "cpu_stats", [editor, 4]))
+        self.assertFalse(await self.p.SetOverwriteConfigs(["fps"] * 5, [editor, 4]))
+        self.assertTrue(await self.p.overlay_verify(1, [editor, 5], "gpu_stats"))
+        self.assertFalse(await self.p.overlay_verify(7, [editor, 6], "fps"))
+        self.assertFalse(await self.p.overlay_verify("settings", None, value))
+        other, loaded = await self.p.get_settings(True)
+        self.assertEqual(loaded, value)
+        self.assertFalse(await self.p.SetOverwriteConfig(1, "fps", [editor, 6]))
+        self.assertFalse(await self.p.set_settings({}, [editor, 6]))
+        self.assertTrue(await self.p.set_settings(value, [other, 1]))
+        self.p.hud.file.write_text("{}")
+        self.assertFalse(await self.p.overlay_verify("settings", [other, 1], value))
+
     async def test_unknown(self):
         await self.p.overlay_enable(True)
         self.path.write_text("custom")

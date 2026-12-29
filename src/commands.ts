@@ -506,6 +506,53 @@ function inspectEnv(prefix: Word[]) {
   return {operands, missing};
 }
 
+// Compare only the two commands shown to the user. Arguments, env operands
+// and quoted values are data, never executable names or labels.
+export function launchChanges(before: string, after: string) {
+  function groups(text: string) {
+    const words = tokenize(unwrapZenless(text));
+    const at = words.findIndex(w => w.raw === command);
+    const prefix = at < 0 ? [] : normalizedPrefix(words, at);
+    const {operands} = inspectEnv(prefix);
+    const map = new Map<string,string[]>();
+    const add = (label: string, value: string) => {
+      const values = map.get(label) ?? [];
+      values.push(value);
+      map.set(label, values);
+    };
+    for (const word of prefix) {
+      const key = keyOf(word);
+      const frame = !key && !operands.has(word) && rendererOf(word.value, {makopath:""}, true);
+      const label = operands.has(word) ? "기타 옵션" :
+        frame === "mako" ? "MAKO" : frame === "lsfg" ? "LSFG-VK" :
+        /^(?:PROTON_)?FSR4_MODEL$/.test(key) ? "업스케일러 모델" :
+        /^(?:PROTON_)?FSR4_UPGRADE$/.test(key) ? "FSR 4" :
+        fsrKeys.test(key) ? "버전 표시" : fgKeys.test(key) ? "MLFG" :
+        lsKeys.test(key) ? "LSFG-VK 환경 설정" :
+        key === "WINEDLLOVERRIDES" ? "DLL 우선순위" :
+        key === "SteamDeck" || key.startsWith("PROTON_") || key.startsWith("PROTONFIXES_") ? key : "기타 옵션";
+      add(label,word.raw);
+    }
+    for (const arg of words.slice(at + 1)) add("게임 인수",arg.raw);
+    return map;
+  }
+  try {
+    const old = groups(before), next = groups(after);
+    const result = {added: [] as string[], removed: [] as string[], modified: [] as string[], kept: [] as string[]};
+    for (const label of new Set([...next.keys(), ...old.keys()])) {
+      const a = old.get(label), b = next.get(label);
+      if (!a) result.added.push(label);
+      else if (!b) result.removed.push(label);
+      else if (a.length === b.length && a.every((v,i) => v === b[i])) result.kept.push(label);
+      else result.modified.push(label);
+    }
+    return result;
+  } catch {
+    // Unsupported syntax can still occur in an exact backup restoration.
+    return null;
+  }
+}
+
 // Report only newly added settings in the command prefix. Quoted paths,
 // disabled flags and game arguments must not masquerade as enabled features.
 export function launchLabels(before: string, after: string): string[] {
@@ -539,21 +586,28 @@ export function launchLabels(before: string, after: string): string[] {
 export const rendererFlag = /^--?(?:(?:(?:force|use)-)?(?:dx|d3d|directx)(11|12)|(?:force-)?vulkan)$/i;
 
 export function optionWarnings(source: string, status: Status): string[] {
+  return inspectOptions(source, status).warnings;
+}
+
+// Restoring a recorded command can re-enable a wrapper hidden by a later
+// combination. Inspect the actual destination, never a new merge of the draft.
+export function inspectOptions(source: string, status: Status) {
   const text = unwrapZenless(source);
   const issues = new Set<string>();
   const count = text.toLowerCase().split(command).length - 1;
   if (count > 1) issues.add("%command% 중복");
   let words: Word[];
   try { words = tokenize(text); }
-  catch { return [...issues, "복잡한 셸 구문은 직접 확인하세요."]; }
+  catch { return { warnings: [...issues, "복잡한 셸 구문은 직접 확인하세요."], restoreBlock: "", missingDll: false }; }
   const pivot = words.findIndex(w => w.raw === command);
   if (count && pivot < 0) issues.add("%command% 위치나 따옴표 확인 필요");
   // Steam also accepts plain game arguments without a command placeholder.
-  const prefix = pivot >= 0 ? normalizedPrefix(words,pivot) :
+  const end = pivot < 0 ? words.findIndex(w => w.value === command) : pivot;
+  const prefix = end >= 0 ? normalizedPrefix(words,end) :
     words.length && (keyOf(words[0]) || rendererOf(words[0].value,status,true) || envProgram.test(words[0].value)) ? words : [];
   const seen = new Map<string,string>();
   const dlls = new Map<string,string>();
-  let mako = 0, lsfg = 0, mlfg = false;
+  let mako = 0, lsfg = 0, mlfg = false, missingDll = false;
   const env = inspectEnv(prefix);
   for (const word of prefix) {
     if (env.operands.has(word)) continue;
@@ -567,6 +621,8 @@ export function optionWarnings(source: string, status: Status): string[] {
     }
     const value = embedded?.[2] ?? word.value.slice(key.length + 1);
     const canonical = fsrKeys.test(key) || fgKeys.test(key) ? key.replace(/^PROTON_/, "") : key;
+    if (canonical === "FSR4_UPGRADE" && status.path && value === status.path && status.state !== "installed")
+      missingDll = true;
     if (canonical === "MLFG_UPGRADE" && value === "1") mlfg = true;
     if (seen.has(canonical)) issues.add(canonical + (seen.get(canonical) === value ? " 중복" : " 값 충돌"));
     seen.set(canonical,value);
@@ -585,17 +641,19 @@ export function optionWarnings(source: string, status: Status): string[] {
   if (mako > 1 || lsfg > 1) issues.add("프레임 생성 실행 명령 중복");
   const auto = !!status.lsfgProfile;
   const direct = lsfg || seen.get("LSFGVK_ENV") === "1" || seen.get("ENABLE_LSFG") === "1";
-  if (auto && (seen.get("LSFGVK_ENV") === "1" || seen.get("ENABLE_LSFG") === "1")) issues.add("LSFG-VK 자동 적용과 직접 설정 중복");
+  const duplicateProfile = auto && (seen.get("LSFGVK_ENV") === "1" || seen.get("ENABLE_LSFG") === "1");
+  if (duplicateProfile) issues.add("LSFG-VK 자동 적용과 직접 설정 중복");
   if ((auto || direct) && (seen.get("DISABLE_LSFGVK") === "1" || seen.get("DISABLE_LSFG") === "1" ||
       seen.get("ENABLE_LSFG") === "0"))
     issues.add("LSFG-VK 적용과 비활성 설정이 함께 있습니다.");
-  if (mako && (auto || direct)) issues.add("MAKO와 LSFG-VK 동시 지정");
+  const frameConflict = "MAKO와 LSFG-VK 동시 지정";
+  if (mako && (auto || direct)) issues.add(frameConflict);
   if ((mako || direct || auto) && mlfg)
     issues.add("MLFG와 다른 프레임 생성 동시 지정");
   if (mako && !status.mako) issues.add("MAKO 실행 파일 확인 필요");
   if (lsfg && !status.lsfg) issues.add("LSFG-VK 실행 파일 확인 필요");
   const api = new Set<string>();
-  const args = words.slice(pivot + 1);
+  const args = words.slice(end + 1);
   for (let i = 0; i < args.length; i++) {
     const value = args[i].value;
     if (value === "--") break;
@@ -607,5 +665,14 @@ export function optionWarnings(source: string, status: Status): string[] {
     if (flag) api.add(flag[1] ? "DX" + flag[1] : "Vulkan");
   }
   if (api.size > 1) issues.add([...api].sort().join(" · ") + " 동시 지정");
-  return [...issues];
+  const restoreBlock = missingDll ? "백업에 필요한 공용 DLL을 설치한 뒤 다시 확인하세요."
+    : mako && auto ? "복원하면 MAKO와 LSFG-VK가 겹칩니다. 자동 적용을 해제한 뒤 다시 확인하세요."
+    : duplicateProfile || mako + lsfg > 1 || (mako && direct) || (mlfg && (auto || direct || mako))
+      ? "복원하면 프레임 생성 설정이 겹칩니다. 먼저 중복 설정을 해제하세요."
+    : (mako || mlfg) && status.lsfgProfile == null && !status.lsfgAbsent
+      ? "LSFG-VK 게임 프로필을 확인할 수 없습니다. 중복 적용을 막기 위해 시작 옵션을 다시 읽어 주세요."
+    : "";
+  // Only the automatic-profile alert names both tools. Other blockers still need the diagnosis.
+  const coveredWarning = !missingDll && mako && auto ? frameConflict : undefined;
+  return { warnings: [...issues], restoreBlock, missingDll, coveredWarning };
 }

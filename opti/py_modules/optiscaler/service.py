@@ -380,7 +380,7 @@ class OptiScalerService:
 
         def detect(folder):
             if folder not in inspected:
-                inspected[folder] = installer.detect(folder, include_fsr4=details)
+                inspected[folder] = installer.detect(folder, include_fsr4=details, quick=not details)
             return inspected[folder]
 
         # Most managed installs can be listed without walking the game directory.
@@ -469,8 +469,10 @@ class OptiScalerService:
         extra = installed and bool(info.get("extra_proxies"))
         incomplete = bool(info.get("incomplete_install"))
         game.update(installed=installed, managed=bool(info.get("managed")), installed_version=info.get("version") if installed else None,
-                    incomplete_install=incomplete, missing_ini=missing, extra_proxies=extra,
-                    invalid_ini=invalid, needs_attention=invalid or missing or extra or incomplete,
+                    recorded_version=info.get("recorded_version") if incomplete else None,
+                    incomplete_install=incomplete, proxy_changed=bool(info.get("proxy_changed")),
+                    missing_ini=missing, extra_proxies=extra,
+                    invalid_ini=invalid, needs_attention=invalid or missing or extra or incomplete or bool(pending),
                     filename=info["filename"], install_path=info["path"] if installed else None)
 
     def _game_rows(self, rows, *, complete=False):

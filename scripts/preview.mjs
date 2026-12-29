@@ -270,6 +270,9 @@ try {
   await page.getByText("0단계",{exact:true}).waitFor();
   await levelButton(2).click();
   await page.waitForFunction(()=>document.querySelector(".hudTrack")===null);
+  await page.getByText("공통 편집 · 2단계",{exact:true}).waitFor();
+  assert.equal(await levelButton(2).getAttribute("aria-pressed"),"true");
+  assert.equal(await page.locator(".hudLevels [aria-pressed=true]").count(),1);
   await page.locator(".hudOption").filter({hasText:"Steam 기본 프리셋 사용"}).first().click();
   await page.waitForTimeout(600);
   assert.ok(await page.evaluate(()=>!!window.ovSettings));
@@ -291,8 +294,12 @@ try {
   }
   assert.equal(visited.size,14);
   await title.click();
+  const alphaCount=Number(await page.locator(".hudGrid button").filter({hasText:"투명도"}).locator(".hudCount").innerText());
   await page.locator(".hudGrid").getByText("투명도",{exact:true}).click();
+  const activeCount=page.locator(".hudLabel .hudCount");
+  assert.equal(await activeCount.innerText(),`사용 중 ${alphaCount}개`);
   await page.locator(".hudOption").first().click();
+  assert.equal(await activeCount.innerText(),`사용 중 ${alphaCount+1}개`);
   await page.locator(".hudExpand").first().click();
   const range=page.locator('.hudFields input[type=range]').first();
   await range.focus();
@@ -321,7 +328,10 @@ try {
   await click("저장");
   await page.waitForFunction(text=>window.presets[2].includes(text),longText);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
-  await click(longText);
+  const textPreview=page.locator(".hudTextPreview").filter({hasText:longText});
+  assert.ok(await textPreview.evaluate(el=>el.offsetHeight <= 2*parseFloat(getComputedStyle(el).lineHeight)+2));
+  await page.locator(".hudTextCount").filter({hasText:"700"}).waitFor();
+  await textPreview.click();
   assert.equal(await modalText.inputValue(),longText);
   await modalText.fill("오버레이 테스트");
   await page.evaluate(()=>window.dropRequests=new Set(["set_settings","SetOverwriteConfig"]));
@@ -352,7 +362,7 @@ try {
   await page.waitForFunction(()=>/background_color=[A-F0-9]{6}/.test(window.presets[2]) &&
     !window.presets[2].includes("background_color=020202"));
   const outlineOption=page.locator(".hudOption").filter({hasText:"텍스트 윤곽선 색상"});
-  if (await outlineOption.locator('[role=switch]').getAttribute("aria-checked")==="false") await outlineOption.click();
+  if (await outlineOption.getAttribute("aria-pressed")==="false") await outlineOption.click();
   await outlineOption.evaluate(el=>el.nextElementSibling.click());
   const outline=page.locator('[data-hud-color="text_outline_color-0"]');
   await outline.locator(".hudHex").filter({hasText:"#000000"}).waitFor();
@@ -399,7 +409,10 @@ try {
   await rows.first().waitFor();
   const order=await rows.allInnerTexts();
   assert.ok(order.length>=3);
+  const storedLayout=()=>page.evaluate(()=>[JSON.stringify(window.ovSettings.paramSettings[2]),window.presets[2]]);
+  const beforeMove=await storedLayout();
   await rows.first().click();
+  await page.getByText("A 확정 · B 취소",{exact:true}).waitFor();
   // Reverse direction immediately. The first blur must not cancel the
   // selection after focus has already returned to the first row.
   await page.evaluate(()=>{
@@ -411,7 +424,28 @@ try {
   assert.deepEqual(await rows.allInnerTexts(),order);
   await rows.nth(1).focus();
   assert.deepEqual((await rows.allInnerTexts()).slice(0,2),[order[1],order[0]]);
+  // Give both queued persistence and MangoApp's 200 ms debounce time to fire.
+  await page.waitForTimeout(250);
+  assert.deepEqual(await storedLayout(),beforeMove);
+  await rows.nth(1).press("Escape");
+  await page.waitForFunction(()=>document.activeElement===document.querySelector("[data-reorder]"));
+  assert.deepEqual(await rows.allInnerTexts(),order);
+  assert.deepEqual(await storedLayout(),beforeMove);
+  // Leaving the section discards a move that was never confirmed.
+  await rows.first().click();
+  await rows.nth(1).focus();
+  await page.keyboard.press("e");
+  await rows.first().waitFor({state:"detached"});
+  await page.keyboard.press("q");
+  await page.locator(".hudExpand").first().click();
+  assert.deepEqual(await rows.allInnerTexts(),order);
+  assert.deepEqual(await storedLayout(),beforeMove);
+  await rows.first().click();
+  await rows.nth(1).focus();
   await rows.nth(1).click();
+  await page.waitForFunction(([saved,live])=>JSON.stringify(window.ovSettings.paramSettings[2])!==saved &&
+    window.presets[2]!==live,beforeMove);
+  assert.deepEqual((await rows.allInnerTexts()).slice(0,2),[order[1],order[0]]);
   await click("L1");
   await title.click();
   await page.locator(".hudGrid").getByText("CPU",{exact:true}).click();
@@ -428,6 +462,17 @@ try {
     appid:987,get display_name(){throw Error("reloading game title");}
   });
   await page.getByText("Steam 앱 987",{exact:true}).waitFor();
+  await page.getByText("단계 번호만 게임별로 저장됩니다. 같은 단계를 쓰는 게임은 표시 설정을 공유합니다.",{exact:true}).waitFor();
+  const saveLevel=page.locator(".hudLevels + .line");
+  await saveLevel.click();
+  await page.waitForFunction(()=>window.ovSettings.perAppSetting["987"]?.overwrite);
+  await levelButton(3).click();
+  await page.getByText("공통 편집 · 3단계",{exact:true}).waitFor();
+  await page.waitForFunction(()=>window.ovSettings.perAppSetting["987"]?.index===3);
+  assert.equal(await page.evaluate(()=>window.ovSettings.perAppSetting["0"].index),2);
+  await saveLevel.click();
+  await page.waitForFunction(()=>window.ovSettings.perAppSetting["987"].overwrite===false);
+  await page.getByText("공통 편집 · 2단계",{exact:true}).waitFor();
   await page.evaluate(()=>window.overlayRouter.MainRunningApp={appid:999,display_name:"Test".repeat(80)});
   await page.getByText("Test".repeat(80),{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),320);
@@ -506,6 +551,7 @@ try {
   await page.waitForFunction(()=>[2,3].every(i=>window.changedLevels.includes(i)));
   assert.equal(await page.locator(".hudGrid").count(),0);
   await click("현재 단계 초기화");
+  await page.getByRole("dialog").getByText("3단계를 사용하는 모든 게임의 표시 설정을 기본값으로 되돌립니다.",{exact:true}).waitFor();
   await click("취소");
   await click("현재 단계 초기화");
   await click("초기화");
@@ -933,7 +979,7 @@ try {
     await setProfiles(label === "MAKO" ? [] : [3489700]);
     await page.evaluate(w => { window.options[3489700] = w+" %command% -dx12"; },wrapper);
     await refreshTools();
-    await page.getByText(label+" 적용 중",{exact:true}).waitFor();
+    await page.getByText(label === "MAKO" ? "MAKO 명령 유지" : "LSFG-VK 명령 + 자동 등록",{exact:true}).waitFor();
     await page.locator(".frameManaged").waitFor();
     for (const k of ["LSFG-VK","MAKO","추가 안 함"]) assert.equal(await btn(k).count(),0);
     assert.ok((await page.locator(".code").textContent()).includes(wrapper+" %command% -dx12"));

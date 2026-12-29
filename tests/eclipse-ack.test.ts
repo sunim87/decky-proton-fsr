@@ -1,8 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { syncLaunch } from "../src/eclipse/launch";
+import { Router } from "@decky/ui";
+import { verificationClock } from "../src/steam";
 
 const w=globalThis as any;
+test("Eclipse defers automatic Steam restoration when a game starts during the final read", async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const router=Router as any;
+  const task={appid:"291",task_id:"restore",phase:"restore_launch_pending",owner:32,
+    options:"%command%",allowed:["%command%","%command% -dx12"]};
+  let value=task.allowed[1], writes=0, finishes=0, reads=0, pending=true;
+  w.g_AccountID=32;
+  Object.defineProperty(w,"localStorage",{configurable:true,value:{getItem:()=>null}});
+  w.SteamClient={Apps:{
+    GetAppLaunchOptions:()=>{if (++reads===2) router.MainRunningApp={appid:291};return value;},
+    SetAppLaunchOptions:(_:number,next:string)=>{++writes;value=next;return true;}
+  }};
+  w.backend=(name:string)=>{
+    if(name==="eclipse_launch_task")return pending ? task : null;
+    if(name==="eclipse_finish_launch"){++finishes;pending=false;return {ok:true};}
+    throw Error(name);
+  };
+  try {
+    router.MainRunningApp={};
+    await assert.rejects(syncLaunch(task.appid),/게임 종료/);
+    router.MainRunningApp=null;
+    await assert.rejects(syncLaunch(task.appid),/게임 종료/);
+    assert.equal(reads,2);
+    await assert.rejects(syncLaunch(task.appid,true),/게임 종료/);
+    assert.deepEqual([writes,finishes],[0,0]);
+    router.MainRunningApp={appid:292};
+    await syncLaunch(task.appid);
+    await syncLaunch(task.appid);
+    assert.deepEqual([value,writes,finishes],["%command%",1,1]);
+  } finally {router.MainRunningApp=null;}
+});
 for (const mode of ["finish","fail"]) {
   test("Eclipse releases the game lock when Decky loses " + mode + " acknowledgement", {timeout:12500}, async()=>{
     const task={appid:"291",task_id:"request",phase:"install_launch_pending",owner:32,

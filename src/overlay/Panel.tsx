@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Btn } from "../components";
-import { Content, type OverlayView } from "./index";
+import { canRestoreOverlayFocus, Content, type OverlayView } from "./index";
 export type { OverlayView } from "./index";
 import { Backend, PluginManager, prefStore, Settings } from "./util";
 
@@ -45,6 +45,7 @@ async function retrySave(session: number) {
   try {
     // Serialize the live editor, including edits still waiting for debounce.
     // The backend checks the file again before committing this snapshot.
+    Backend.retryLevels(Settings.toMangoConfigs());
     await Settings.saveSettingsToStorage();
   } finally {
     if (retrying === session) retrying = undefined;
@@ -202,6 +203,7 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
   const [,render]=useState(0);
   const statusCard=useRef<HTMLDivElement>(null);
   const restoreControl=useRef(false);
+  const previousHeader=useRef<Element|null>(null);
   function changeService(request: boolean | "connect") {
     if (busy) return;
     const card=statusCard.current;
@@ -210,6 +212,9 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
   }
   useLayoutEffect(()=>{
     const card=statusCard.current;
+    const previous=previousHeader.current;
+    previousHeader.current=null;
+    if (previous && !previous.isConnected) restoreControl.current=true;
     if (!restoreControl.current || !card) return;
     const doc=card.ownerDocument;
     if (busy) {
@@ -219,7 +224,7 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
       return ()=>{for (const event of events) doc.removeEventListener(event,cancel,true);};
     }
     restoreControl.current=false;
-    if (doc.activeElement!==doc.body) return;
+    if (!canRestoreOverlayFocus(card)) return;
     const panel=card.closest(".hudEditor");
     // The original switch is removed while the editor connects. Prefer
     // the live level, never an action that immediately turns it off again.
@@ -235,6 +240,8 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
       // Record focus before React removes its controls, including level keys.
       const card=statusCard.current;
       const editor=card?.closest(".hudEditor");
+      const focused=card?.ownerDocument.activeElement;
+      previousHeader.current=focused && card?.contains(focused) ? focused : null;
       if (editor && !active && editor.contains(editor.ownerDocument.activeElement))
         restoreControl.current=true;
       render(n=>n+1);
@@ -260,7 +267,7 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
     const focused=doc?.activeElement?.matches(".hudRetrySave");
     await retrySave(session);
     if (focused && doc && panel) doc.defaultView?.requestAnimationFrame(()=>{
-      if (!panel.isConnected || session!==editorSession || doc.activeElement!==doc.body) return;
+      if (session!==editorSession || !canRestoreOverlayFocus(panel)) return;
       // A successful save removes the retry button. Return to the active
       // level instead of the adjacent switch that disables the whole HUD.
       const next=panel.querySelector<HTMLElement>(".hudRetrySave:enabled,.hudLevels .active:enabled,.hudTitle:enabled");
@@ -268,6 +275,7 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
     });
   }
   const warning=connectionError || st.error || startupError || issue ||
+    (Backend.checkingSave ? "오버레이 저장 응답이 늦어 저장 상태를 확인하고 있습니다." : "") ||
     (rejected ? "최근 오버레이 변경 사항을 저장하지 못했습니다." : "");
   const waiting=st.waiting==="runtime"?"Steam 게임 모드 연결을 기다리는 중입니다. 게임을 실행해 보세요.":
     st.waiting==="unknown"?"알 수 없는 설정을 보호하기 위해 적용을 멈췄습니다. Steam 성능 메뉴에서 표시 단계를 바꿔 보세요.":
@@ -275,10 +283,10 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
     "MangoApp 설정을 기다리는 중입니다. Steam에서 오버레이 단계를 바꿔 보세요.";
   const header=ready && !busy && !warning && !saving ? (
     <div className="card main hudHeader" ref={statusCard}>
-      <Btn cls="line" ariaLabel="내장 오버레이 끄기" onClick={()=>changeService(false)}>
+      <Btn cls="line" ariaLabel="내장 오버레이 끄기" pressed={true} onClick={()=>changeService(false)}>
         <span className="grow">성능 오버레이</span>
         <span className="tag">{st.compat ? "호환 모드" : "사용 중"}</span>
-        <span role="switch" aria-checked={true} className="sw on" />
+        <span aria-hidden="true" className="sw on" />
       </Btn>
     </div>
   ) : <div className="card main stack" ref={statusCard}>

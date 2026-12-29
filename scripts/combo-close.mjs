@@ -58,6 +58,82 @@ export async function verifyComboClose(page, errors) {
     await click("복구 실행");
     return values;
   }
+  // The stored Opti wrapper can become incompatible with a newly enabled
+  // automatic LSFG profile. Both restore paths must keep the original backup.
+  for (const fromManage of [false, true]) {
+    await setup();
+    await page.evaluate(([id,key]) => {
+      const args = " -dx12" + " -testoption".repeat(43);
+      const before = "/home/deck/.local/bin/mako-run %command%" + args;
+      const after = "PROTON_FSR4_UPGRADE=1 %command%" + args;
+      localStorage.setItem(key,JSON.stringify({name:"Stellar Blade™",before,after}));
+      window.options[id] = after;
+      window.lsfgConfig = { profile:[{active_in:[String(id)]}] };
+    },[id,undo]);
+    if (fromManage) {
+      await click("관리");
+      await click(/Stellar Blade/);
+      await page.locator(".recoveryToggle").click();
+      const section = page.locator(".launchPreview .code").first();
+      await section.press("ArrowDown");
+      assert.ok(await section.evaluate(n=>n.scrollTop>0 && n.clientHeight<=196));
+      await section.press("Escape");
+      assert.equal(await page.locator(".recoveryToggle").getAttribute("aria-expanded"),"false");
+      assert.equal(await page.locator(".recoveryToggle:focus").count(),1);
+    } else {
+      await click("시작 옵션 다시 읽기");
+      await page.locator(".frameManaged").waitFor();
+      await page.locator(".fsrSettings .title").click();
+    }
+    const restore = fromManage ? button("시작 옵션 원상 복구") : page.locator(".comboRemove");
+    await page.getByText(/복원하면 MAKO/).first().waitFor();
+    if (!fromManage) {
+      assert.equal(await page.locator(".launchIssues").count(),0);
+      assert.equal(await page.locator(".launchCard [role=alert]").filter({hasText:"복원하면 MAKO"}).count(),1);
+      assert.match(await page.locator(".frameManaged").innerText(),/LSFG-VK 자동 등록/);
+    }
+    assert.ok(await restore.isDisabled());
+    await page.evaluate(()=>{window.lsfgConfig={profile:[]};window.delayStatus=true;window.resumeStatus=null;});
+    await page.locator(fromManage ? ".appliedHeading button" : ".launchRead").click();
+    await page.waitForFunction(()=>!!window.resumeStatus);
+    if (fromManage) {
+      assert.equal(await page.locator(".recoveryToggle").count(),1);
+      assert.ok(await restore.isDisabled());
+    }
+    await resume();
+    await restore.click();
+    await page.evaluate(id=>{window.lsfgConfig={profile:[{active_in:[String(id)]}]};window.testToasts=[];},id);
+    await page.getByRole("dialog").getByRole("button",{name:fromManage ? "복구 실행" : "조합 해제"}).click();
+    await page.waitForFunction(()=>window.testToasts.some(s=>s.includes("복원하면 MAKO")));
+    assert.deepEqual((await state()).calls,[]);
+    assert.match((await state()).backup.before,/mako-run/);
+  }
+  console.log("Management scroll and refresh, Combo and Management blocked restores before and after confirmation.");
+  await setup();
+  await page.evaluate(([id,key])=>{
+    const before="PROTON_FSR4_UPGRADE="+window.statusMock.path+" %command%";
+    const after="PROTON_FSR4_UPGRADE=1 %command%";
+    localStorage.setItem(key,JSON.stringify({name:"Stellar Blade™",before,after}));
+    window.options[id]=after;
+  },[id,undo]);
+  await click("관리");
+  await click("공용 DLL 관리");
+  await click("공용 DLL 삭제");
+  await page.getByRole("dialog").getByText(/백업에만 사용.*Stellar Blade/).waitFor();
+  await click("DLL 삭제");
+  await click(/Stellar Blade/);
+  await page.getByText(/백업에 필요한 공용 DLL/).waitFor();
+  assert.ok(await button("시작 옵션 원상 복구").isDisabled());
+  assert.equal((await state()).calls.length,0);
+  await click("공용 DLL 설치");
+  await click(/Stellar Blade/);
+  await click("시작 옵션 원상 복구");
+  await page.evaluate(()=>{window.statusMock.state="missing";window.testToasts=[];});
+  await click("복구 실행");
+  await page.waitForFunction(()=>window.testToasts.some(s=>s.includes("백업에 필요한 공용 DLL")));
+  assert.equal((await state()).calls.length,0);
+  assert.ok((await state()).backup);
+  console.log("Backups depending on a shared DLL survive removal and a second disappearance after confirmation.");
   // A restore started from Management must survive switching straight to Combo.
   const managed = await managedRestore(false);
   await page.waitForFunction(()=>!!window.finishRecovery);
@@ -392,4 +468,51 @@ export async function verifyComboClose(page, errors) {
   assert.deepEqual(await state(), {calls:[], value:before, backup:null});
   assert.deepEqual(errors, []);
   console.log("Closing without confirming never applies launch options.");
+
+  // Removing only the combo must preserve the exact external wrapper, DLL and game arguments.
+  for (const renderer of ["~/.lsfg", "/home/deck/.local/bin/mako-run"]) {
+    await setup();
+    const base = 'WINEDLLOVERRIDES="dxgi=n,b" ' + renderer + ' %command% -dx12';
+    await page.evaluate(s=>window.options[3489700]=s,base);
+    await click("시작 옵션 다시 읽기");
+    await page.locator(".frameManaged").waitFor();
+    await click("게임에 적용");
+    const modal=page.getByRole("dialog");
+    assert.match(await modal.locator(".added").innerText(),/FSR 4/);
+    assert.match(await modal.locator(".kept").innerText(),renderer==="~/.lsfg" ? /LSFG-VK/ : /MAKO/);
+    await click("적용");
+    await button(/원래 시작 옵션 복원/).waitFor();
+    await page.locator(".fsrSettings .title").click();
+    await page.locator(".comboRemove").click();
+    assert.match(await modal.locator(".removed").innerText(),/FSR 4/);
+    await modal.getByRole("button",{name:"취소"}).click();
+    assert.match((await state()).value,/PROTON_FSR4/);
+    await page.locator(".comboRemove").click();
+    await modal.getByRole("button",{name:"조합 해제"}).click();
+    await hide(); await show();
+    await page.locator(".frameManaged").waitFor();
+    const result=await state();
+    assert.equal(result.value,base);
+    assert.equal(result.backup,null);
+    assert.equal(result.calls.length,2);
+  }
+  console.log("Remove combo keeps MAKO / LSFG-VK and Wine overrides after closing the panel.");
+  await setup();
+  await click("버전 표시");
+  const key="decky-fsr:v1:42:app:3489700:prefs";
+  const saved=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  assert.equal((await saved()).hud,true);
+  await page.locator("button.game").first().click();
+  await click("게임 선택 없이 조합");
+  await click("이 조합 가져가기");
+  await click(/Stellar Blade/);
+  await click("취소");
+  assert.equal((await saved()).hud,true);
+  await click(/Stellar Blade/);
+  await click("이 조합 사용");
+  await button("게임에 적용").waitFor();
+  assert.equal((await saved()).hud,false);
+  assert.deepEqual((await state()).calls,[]);
+  assert.deepEqual(errors,[]);
+  console.log("Replacing saved preferences requires explicit approval and never writes Steam.");
 }

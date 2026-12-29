@@ -274,7 +274,8 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
     values,
     fsr4Build,
     fsr4Sdk,
-    loading,
+    // A new target renders once before the initial read effect runs.
+    loading: loading || (!!targetDir && enabled && !edits.seen && !edits.readFailed),
     retrying,
     retry,
     readFailed,

@@ -10,12 +10,12 @@ import manifest from "../plugin.json";
 import pkg from "../package.json";
 import { CommandText, CommandNotes } from "./CommandText";
 import { usePanelNavigation, useRequestFocus } from "./usePanelNavigation";
-import { LaunchPreview } from "./LaunchPreview";
+import { LaunchChanges, LaunchPreview } from "./LaunchPreview";
 import { notifyRecoveryChange } from "./AppliedGames";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options, type GamePicker } from "./panels";
 import {frameStatus,checkComboPreview,comboPlan,commitCombo,confirmCombo,discardCombo,reconcile} from "./layers";
-import { ManualLaunchError, optionWarnings, forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
+import { ManualLaunchError, inspectOptions, optionWarnings, forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   account,
   appPage,
@@ -32,6 +32,7 @@ import {
   prefs,
   read,
   remove,
+  response,
   running,
   savePrefs,
   selectGame,
@@ -43,8 +44,7 @@ import {
 import { OverlayPanel, type OverlayView, initOverlay, stopOverlay } from "./overlay/Panel";
 import { css } from "./theme";
 import { OptiPanel, startOpti } from "./opti";
-import { openManager } from "./opti/navigation";
-import { Content as EclipsePanel, type EclipseView } from "./eclipse/Content";
+import { Content as EclipsePanel, useEclipseTransferCount, type EclipseView } from "./eclipse/Content";
 
 function problem(err: unknown) {
   return err instanceof Error ? err.message : "다시 시도해 주세요.";
@@ -62,6 +62,14 @@ let selectionRevision = 0;
 let selectionKey = "";
 let watchSave: ((key: string) => void) | undefined;
 let dllChange: Promise<Status> | undefined;
+async function changeDll(id:number, erase:boolean) {
+  const write=(erase ? remove : install)(id);
+  const result=await response(write,8000);
+  if (result) return result;
+  // The status read takes the same Python lock as the file change. The AMD
+  // fetch can take 180 seconds. Never send a second install or removal.
+  return Promise.race([write,statusFor(id,erase ? 12000 : 190000)]);
+}
 const writes = new Map<string, Promise<void>>();
 const writeFailures = new Map<string, { undo: boolean; message: string; submitted: boolean }>();
 const recentWrites = new Map<string, {value: string; until: number}>();
@@ -83,7 +91,7 @@ function checkProfile(s: Settings, expected: Status | undefined, fresh: Status) 
 // game is selected on reopen. commitCombo rechecks Steam and the undo record.
 function saveConfirmed(
   game: Game, owner: number, current: string, next: string, record: ReturnType<typeof backup>,
-  apply?: { plan: Plan | undefined; s: Settings; status: Status | undefined; preview: string },
+  status: Status, apply?: { plan: Plan | undefined; s: Settings; preview: string },
 ) {
   const undo = !apply;
   const key = writeKey(owner, game);
@@ -91,14 +99,20 @@ function saveConfirmed(
   writeFailures.delete(key);
   const dispatch = {
     submitted: false,
-    checkStatus: undo ? undefined : (fresh: Status) => {
-      const { s, status, preview } = apply;
+    checkStatus: (fresh: Status) => {
+      if (!apply) {
+        const { restoreBlock } = inspectOptions(next, fresh);
+        if (restoreBlock) throw Error(restoreBlock);
+        if (status.path !== fresh.path) throw Error("설치 경로가 바뀌었습니다. 다시 확인하세요.");
+        return;
+      }
+      const { s, preview } = apply;
       checkProfile(s, status, fresh);
       const missing = blocked(s, fresh);
       if (missing) throw Error(missing);
       const issue = lsfgIssue(s.renderer, fresh);
-      if (issue && issue.message !== (status && lsfgIssue(s.renderer, status)?.message)) throw Error(issue.message);
-      if (!status || parts(s, fresh).standalone !== preview)
+      if (issue && issue.message !== lsfgIssue(s.renderer, status)?.message) throw Error(issue.message);
+      if (parts(s, fresh).standalone !== preview)
         throw Error("설치 경로가 바뀌었습니다. 다시 확인하세요.");
     },
   };
@@ -168,6 +182,7 @@ function Panel() {
   const lang = useLanguage();
   useEffect(() => { void syncLanguage(); }, []);
   const [tab, setTab] = useState(0);
+  const transfers = useEclipseTransferCount(tab === 5);
   const content = useRef<HTMLDivElement>(null);
   const previousTab = useRef(0);
   const reloadCombo = useRef(false);
@@ -431,11 +446,28 @@ function Panel() {
     reloadCombo.current=false;
     if (!g) selectGame(0);
     const draft = g && !game && (carry || !hasPrefs(g)) ? s : undefined;
-    setPicker(undefined);
-    setHistoryPath("");
-    setTab(0);
-    void load(g, true, draft);
-    if (draft) storeSettings(draft,g);
+    const open = () => {
+      setPicker(undefined);
+      setHistoryPath("");
+      setTab(0);
+      void load(g, true, draft);
+      if (draft) storeSettings(draft,g);
+    };
+    if (!g || !draft || !hasPrefs(g)) return open();
+    const saved = JSON.stringify(prefs(g));
+    if (saved === JSON.stringify(draft)) return open();
+    const revision = selectionRevision, serial = gen.current;
+    ask("저장된 조합을 바꿀까요?", <>
+      <div className="gname">{g.name}</div>
+      <p>이 게임에 저장한 조합을 현재 조합으로 바꿉니다. Steam 시작 옵션은 게임에 적용할 때 바뀝니다.</p>
+    </>, "이 조합 사용", () => {
+      if (!content.current || serial !== gen.current || revision !== selectionRevision ||
+          account() !== loadedAccount || lock.current || !hasPrefs(g) || JSON.stringify(prefs(g)) !== saved) {
+        tell("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
+        return;
+      }
+      open();
+    }, true);
   }
   async function work(name: string, task: () => Promise<void>) {
     if (lock.current) return;
@@ -492,7 +524,7 @@ function Panel() {
       void work(erase ? "DLL 삭제 중" : "AMD 드라이버 다운로드 및 DLL 검증 중", async () => {
         if (dllChange || writes.size) throw Error("이미 변경 중입니다.");
         const request = ++statusRequest.current;
-        dllChange = (erase ? remove : install)(id);
+        dllChange = changeDll(id,erase);
         let data: Status;
         try {
           data = await dllChange;
@@ -507,7 +539,8 @@ function Panel() {
     if (!erase) return operation();
     const opened = gen.current;
     const path = st?.path || "";
-    const users = linked(path).sort();
+    const references = () => [linked(path).sort(), linked(path, true).sort()];
+    const [users, backups] = references();
     ask(
       "FSR 4.1.2 DLL을 삭제할까요?",
       <>
@@ -515,6 +548,7 @@ function Panel() {
           {manifest.name}이 설치한 공용 DLL만 삭제합니다. 게임 폴더와 Proton이 관리하는 사본은 유지됩니다.
         </p>
         {users.length > 0 && <div className="warn">적용 기록 · {users.join(", ")}</div>}
+        {backups.length > 0 && <div className="warn">백업에만 사용 · {backups.join(", ")}</div>}
         <p>
           이 경로를 사용하는 게임은 시작 옵션을 먼저 복원하세요. 직접 붙여 넣은 옵션은 목록에 표시되지
           않습니다.
@@ -523,7 +557,7 @@ function Panel() {
       "DLL 삭제",
       () => {
         if (opened !== gen.current || loadedAccount !== account() ||
-            JSON.stringify(users) !== JSON.stringify(linked(path).sort())) {
+            JSON.stringify([users, backups]) !== JSON.stringify(references())) {
           tell("DLL 사용 기록이 바뀌었습니다. 적용한 게임을 다시 확인하세요.");
           return;
         }
@@ -563,11 +597,17 @@ function Panel() {
   const lsfg = st && lsfgIssue(s.renderer, st);
   const merged = plan?.text;
   const warnings = st && current ? optionWarnings(current.value,st) : [];
-  const pending = st && merged ? optionWarnings(merged,st) : [];
+  const canUndo = applied && !current?.disk;
+  const removeCombo = !!(empty && canUndo && prev && current && prev.before !== current.value);
+  const restore = canUndo && st && prev ? inspectOptions(prev.before, st) : undefined;
+  // Legacy backups can supply a MAKO wrapper that is absent from the live Steam command.
+  const backupOnlyMako = removeCombo && st?.externalFrame === "mako" &&
+    restore?.coveredWarning && !warnings.includes(restore.coveredWarning);
+  const pending = removeCombo ? restore?.warnings.filter(w => w !== restore.coveredWarning) ?? []
+    : st && merged ? optionWarnings(merged,st) : [];
   const retained = warnings.filter(w => pending.includes(w));
   const beforeOnly = warnings.filter(w => !pending.includes(w));
   const afterOnly = pending.filter(w => !warnings.includes(w));
-  const canUndo = applied && !current?.disk;
   const unchanged = !!current && merged === current.value;
   async function verifyProfile() {
     const serial = gen.current;
@@ -584,13 +624,15 @@ function Panel() {
   }
   function change(undo = false) {
     const next = undo ? prev?.before : merged;
-    if (!game || !writable || !current || current.disk || next == null || (!undo && requirement)) return;
+    if (!game || !st || !writable || !current || current.disk || next == null ||
+        (undo ? !canUndo || restore?.restoreBlock : !!requirement)) return;
     const opened = gen.current;
     const selection = selectionRevision;
     const preferences = JSON.stringify(prefs(game));
     ask(
       (undo ? "시작 옵션 복원" : "시작 옵션 적용") + " · " + game.name,
       <>
+        <LaunchChanges before={current.value} after={next} />
         <div className="muted">현재 옵션</div>
         <CommandText>{current.value || t("비어 있음")}</CommandText>
         <div className="pos">{undo ? "복원할 원본" : "적용할 옵션"}</div>
@@ -600,6 +642,7 @@ function Panel() {
             <div className="warn">교체되는 기존 항목 · {plan.changes.join(", ")}</div>
           )}
           {!undo && pending.length > 0 && <div className="warn">적용 후 주의 · {pending.join(" / ")}</div>}
+          {undo && !!restore?.warnings.length && <div className="warn">복원할 원본 · {restore.warnings.join(" / ")}</div>}
           {!undo && lsfg && <p className="warn">{lsfg.message}</p>}
           <p>
             {undo ? "복원 후 이 게임의 백업을 지웁니다." : "원래 시작 옵션을 이 기기에 백업합니다."} 다음 게임
@@ -607,14 +650,14 @@ function Panel() {
           </p>
         </CommandNotes>
       </>,
-      undo ? "복원" : "적용",
+      undo ? (removeCombo ? "조합 해제" : "복원") : "적용",
       () =>
         void work(savingLabel, async () => {
           if (selection !== selectionRevision || account() !== loadedAccount ||
               (!undo && JSON.stringify(prefs(game)) !== preferences))
             throw Error("선택한 게임이나 Steam 계정이 바뀌었습니다. 다시 확인하세요.");
-          const saving = saveConfirmed(game, loadedAccount, current.value, next, prev,
-            undo ? undefined : { plan, s, status: st, preview });
+          const saving = saveConfirmed(game, loadedAccount, current.value, next, prev, st,
+            undo ? undefined : { plan, s, preview });
           try {
             await saving;
             if (loadedAccount === account())
@@ -676,6 +719,8 @@ function Panel() {
   } else if (!canCopy && (current === null || current?.disk || (reason && !writable && plan))) {
     reason = "기존 실행 명령어를 확인할 수 없어 복사와 적용을 중지했습니다.";
   }
+  const disabledReason = !game ? "" : reading ? "읽는 중…" : reason || requirement ||
+    (!plan ? "시작 옵션을 다시 읽어 주세요." : unchanged && failure ? failure.message : "");
   async function reread() {
     if (!game || reading || rereading.current || lock.current) return;
     focusAfterRequest("read");
@@ -740,6 +785,7 @@ function Panel() {
         {[0, 4, 5, 2].map(i => (
           <Btn
             key={i}
+            ariaLabel={i === 5 ? t("이클립스") + (transfers ? " · " + t(`다운로드 작업 ${transfers}개`) : "") : undefined}
             pressed={tab === i || (tab === 1 && i === 0)}
             cls={"tab " + (tab === i || (tab === 1 && i === 0) ? "active" : "flat")}
             onClick={() => {
@@ -754,6 +800,7 @@ function Panel() {
             disabled={!!busy}
           >
             {["조합", "게임", "오버레이", "관리", "옵티", "이클립스"][i]}
+            {i === 5 && transfers > 0 && <span className="transferCount" aria-hidden="true">{transfers}</span>}
           </Btn>
         ))}
       </Row>
@@ -776,16 +823,7 @@ function Panel() {
         {busy ? (
           <div className="card heading" role="status">{busy}…</div>
         ) : tab === 5 ? <EclipsePanel key={scope} preferred={game?.id.toString()} view={eclipseView} /> : tab === 4 ? (
-          <>
-            {game && <Btn cls="game" onClick={() => openManager({ appid: String(game.id), name: game.name })}>
-              <span className="tile"><Icon name="pad" size={21} /></span>
-              <span className="grow"><span className="gname">{game.name}</span>
-                <span className="detail">{game.shortcut ? "비 Steam" : "Steam"} · {game.id} · 설정 열기</span>
-              </span>
-              <Icon name="right" size={15} />
-            </Btn>}
-            <OptiPanel />
-          </>
+          <OptiPanel selected={game} />
         ) : tab === 2 ? (<OverlayPanel key={scope} view={overlayView} />) : tab === 1 ? (
           <>
             {carry && (
@@ -808,7 +846,7 @@ function Panel() {
           </>
         ) : tab === 3 ? (
           <Manage library={games}
-            restoreCombo={(g, owner, current, record) => saveConfirmed(g, owner, current, record.before, record)}
+            restoreCombo={(g, owner, current, record, status) => saveConfirmed(g, owner, current, record.before, record, status)}
             status={st}
             setup={() => manage()}
             erase={() => manage(true)}
@@ -819,7 +857,7 @@ function Panel() {
           />
         ) : (
           <>
-            <Btn cls="game" onClick={() => {cancelCopy();setPicker({carry:false});setHistoryPath("");setTab(1);}}>
+            <Btn cls="game" ariaLabel={game ? undefined : "게임 선택"} onClick={() => {cancelCopy();setPicker({carry:false});setHistoryPath("");setTab(1);}}>
               <span className="tile">
                 <Icon name="pad" size={21} />
               </span>
@@ -832,6 +870,10 @@ function Panel() {
                 </span>
               </span>
               {game && builds.changed(String(id)) && <span className="badge buildFlag">업데이트</span>}
+              {game && current && !current.disk && !builds.changed(String(id)) && !reason && !failure && !prev?.pending &&
+                (removeCombo || (!empty && plan)) && <span className={"tag" + (unchanged ? "" : " buildFlag")}>
+                  {unchanged ? "Steam과 일치" : "변경 대기"}
+                </span>}
               <Icon name="right" size={15} />
             </Btn>
             {game && <LiveStatus key={id} id={id} />}
@@ -839,7 +881,9 @@ function Panel() {
               <span>조합을 저장하지 못했습니다. 기기 저장 공간을 확인하세요.</span>
               <Btn cls="mini" onClick={retrySettings}>저장 다시 시도</Btn>
             </div>}
-            <Options key={scope} view={comboView} checkingFrame={checkingFrame} uncertainFrame={uncertainFrame} s={s} status={st} checking={checking} update={update} setup={() => manage()} manage={() => setTab(3)} />
+            <Options key={scope} view={comboView} checkingFrame={checkingFrame} uncertainFrame={uncertainFrame} s={s}
+              status={backupOnlyMako ? {...st, externalFrame:undefined} : st}
+              checking={checking} update={update} setup={() => manage()} manage={() => setTab(3)} />
             <div className="card launchCard">
               {reading && writes.has(scope) && <div role="status" className="hint">{savingLabel}…</div>}
               <LaunchPreview key={scope} view={comboView} reading={reading} raw={empty ? "" : raw} merged={includeExisting} settings={s} externalFrame={st.externalFrame}
@@ -850,7 +894,11 @@ function Panel() {
                 {retained.length > 0 && <div><strong>{unchanged ? "현재 시작 옵션" : "적용 후에도 남는 문제"}</strong> · {retained.join(" / ")}</div>}
                 {afterOnly.length > 0 && <div><strong>적용 예정</strong> · {afterOnly.join(" / ")}</div>}
               </div>}
-              {current?.disk && <div className="warn">{reason}</div>}
+              {removeCombo && prev && current && <>
+                <div className="hint warntext">Steam에는 기존 조합이 남아 있습니다.</div>
+                <LaunchChanges before={current.value} after={prev.before}/>
+              </>}
+              {empty && reason && <div className="warn">{reason}</div>}
               {failure && <div role="alert" className="warn">
                 <strong>{failure.undo ? "복원 확인 필요" : "적용 확인 필요"}</strong> · {failure.message}
                 {failure.submitted && <div>Steam 게임 속성 → 일반 → 시작 옵션을 다시 열어 확인하세요.</div>}
@@ -858,21 +906,10 @@ function Panel() {
                   ? "비어 있다면 전체 명령어를 확인하고 ‘병합 복사’ 후 직접 붙여 넣으세요."
                   : "기존 옵션을 따로 보관하고 ‘조합 복사’로 복사한 명령과 비교하세요. 기존 값을 덮어쓰지 마세요."}</div>}
               </div>}
-              {empty ? (
+              {empty && !removeCombo && !reason && (
                 <div className="hint">
                   {st.externalFrame || st.lsfgProfile ? "FSR을 켜면 시작 옵션을 만들 수 있습니다." : "FSR이나 프레임 생성 도구를 선택하세요."}
                 </div>
-              ) : (
-                <>
-                  {reason && !current?.disk && <div className="warn">{reason}</div>}
-                  {game && !!requirement && (!reason || !!unknownFrame) && (
-                    <div className="hint">
-                      {lsfg?.block && requirement === lsfg.message
-                        ? "LSFG 설정을 확인한 뒤 다시 읽으세요."
-                        : requirement}
-                    </div>
-                  )}
-                </>
               )}
               {game && (
                 <>
@@ -881,8 +918,14 @@ function Panel() {
                     <Icon name="refresh" size={14} />
                     <span className="grow">{current === undefined ? "읽는 중…" : "시작 옵션 다시 읽기"}</span>
                   </Btn>
-                  {canUndo ? (
-                    <Btn cls="line thin" disabled={!writable} onClick={() => change(true)}>
+                  {restore?.restoreBlock && <div role="alert" className="warn">{restore.restoreBlock}</div>}
+                  {restore?.missingDll && st.state === "missing" && (!s.fsr || s.builtin) && (
+                    <Btn cls="primary download" disabled={checking} onClick={() => manage()}>
+                      <Icon name="get" />공용 DLL 설치
+                    </Btn>
+                  )}
+                  {canUndo ? !removeCombo && (
+                    <Btn cls="line thin restoreCombo" disabled={!writable || !!restore?.restoreBlock} onClick={() => change(true)}>
                       <Icon name="restore" size={14} />
                       <span className="grow">원래 시작 옵션 복원</span>
                     </Btn>
@@ -895,8 +938,17 @@ function Panel() {
                 </>
               )}
             </div>
-            {!empty && (
+            {removeCombo ? (
               <Row cls="actions launchDock">
+                <Btn cls="primary comboRemove" disabled={!writable || !!restore?.restoreBlock} onClick={() => change(true)}>
+                  <Icon name="restore" /> 조합 해제
+                </Btn>
+              </Row>
+            ) : !empty && (
+              <Row cls="actions launchDock">
+                {disabledReason && <div className={"dockReason " + (reason ? "warntext" : "muted")} role="status">
+                  {lsfg?.block && disabledReason === lsfg.message ? "LSFG 설정을 확인한 뒤 다시 읽으세요." : disabledReason}
+                </div>}
                 <Btn cls="launchCopy" onClick={() => void copyTo()} disabled={!canCopy || copying}>
                   <Icon name={copied ? "apply" : "copy"} />
                   {copying ? "복사 중…" : copied ? "복사됨" : !raw ? "복사" : includeExisting ? "병합 복사" : "조합 복사"}
@@ -914,7 +966,7 @@ function Panel() {
                   }}
                 >
                   <Icon name={game ? "apply" : "pad"} />
-                  {!game ? "게임 선택" : unchanged ? (failure || (prev?.pending && prev.after === current?.value) ? "저장 확인 필요" : requirement || lsfg ? "설정 확인 필요" : "적용됨") : "게임에 적용"}
+                  {!game ? "이 조합 가져가기" : unchanged ? (failure || (prev?.pending && prev.after === current?.value) ? "저장 확인 필요" : requirement || lsfg ? "설정 확인 필요" : "적용됨") : "게임에 적용"}
                 </Btn>
               </Row>
             )}

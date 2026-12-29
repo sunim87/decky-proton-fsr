@@ -6,6 +6,7 @@ loads — but records a manifest and stashes every displaced file in a visible
 backup folder, so an uninstall can put the game back exactly as it was.
 """
 
+import errno
 import hashlib
 import json
 from contextlib import contextmanager
@@ -133,6 +134,34 @@ def read_manifest(target_dir):
     return value if isinstance(value, dict) else None
 
 
+def _proxy_changed(target, manifest, *, quick=False):
+    """A missing proxy can be repaired. A different file belongs to the user."""
+    name = manifest.get("filename")
+    if name not in PROXY_FILENAMES:
+        return False
+    path = target / name
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        return True
+    if not info.st_size:
+        return False
+    # Skip reading large untouched DLLs in the library. Details and file
+    # operations always verify contents, even if timestamps were preserved.
+    installed = manifest.get("installed_at")
+    if (quick and info.st_size >= MIN_OPTISCALER_SIZE and isinstance(installed, (int, float))
+            and max(info.st_ctime, info.st_mtime) <= installed):
+        return False
+    hashes = manifest.get("payload_sha256", {})
+    if not isinstance(hashes, dict):
+        return True
+    if name in hashes:
+        return sdk_runtime.digest(path) != hashes[name]
+    return not _looks_like_optiscaler(path)
+
+
 def _replacement_manifest(target):
     """Only full replacement/removal can reconcile an omitted proxy.
 
@@ -143,6 +172,8 @@ def _replacement_manifest(target):
     _check_install_record(target, manifest)
     if not manifest or manifest.get("sdk24"):
         return manifest
+    if _proxy_changed(target, manifest):
+        raise ValueError("설치 기록과 DLL이 다릅니다. 파일을 덮어쓰지 않았습니다. 게임 폴더를 확인하세요.")
     proxy = manifest.get("filename")
     files = manifest["files"]
     if not proxy or any(p in files for p in PROXY_FILENAMES):
@@ -310,7 +341,7 @@ def _require_config(path):
     return ini
 
 
-def detect(target_dir, *, include_fsr4=True):
+def detect(target_dir, *, include_fsr4=True, quick=False):
     """Report whether (and how) OptiScaler is installed in a directory."""
     target = Path(target_dir)
     result = {
@@ -376,7 +407,11 @@ def detect(target_dir, *, include_fsr4=True):
     manifest = read_manifest(target)
     if _managed_record(manifest) and manifest.get("filename") in PROXY_FILENAMES:
         name = manifest["filename"]
-        if _nonempty_file(target / name):
+        if _proxy_changed(target, manifest, quick=quick):
+            result["proxy_changed"] = True
+            # Do not reclassify the replacement as an unmanaged installation.
+            present = []
+        elif _nonempty_file(target / name):
             result.update(
                 installed=True,
                 filename=name,
@@ -1292,6 +1327,24 @@ def _copy_bytes(path):
     return path.stat().st_size if path.is_file() else 0
 
 
+def _rollback_move(source, destination):
+    """Retry a briefly busy rollback path without replacing another writer's file."""
+    original = source.lstat()
+    for delay in (0.03, 0.10, None):
+        try:
+            if os.path.lexists(destination):
+                raise FileExistsError(destination)
+            os.replace(source, destination)
+            return
+        except OSError as exc:
+            if delay is None or (exc.errno != errno.EBUSY and getattr(exc, "winerror", None) not in (5, 32, 33)):
+                raise
+            time.sleep(delay)
+            if (not os.path.samestat(original, source.lstat()) or source.parent.resolve() != source.parent
+                    or destination.parent.resolve() != destination.parent):
+                raise
+
+
 def _restore_additions(root, folder, name, managed):
     """Keep concurrent additions absent from both restored trees and the payload."""
     if folder.is_symlink():
@@ -1307,7 +1360,7 @@ def _restore_additions(root, folder, name, managed):
         if dest.parent.resolve() != dest.parent:
             raise OSError("Unexpected link in restored directory")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(item, dest)
+        _rollback_move(item, dest)
 
 
 @contextmanager
@@ -1371,20 +1424,22 @@ def _recoverable_changes(target, names, *, install_bytes=None):
                                     and now.st_size == old.st_size and now.st_mode == old.st_mode):
                                 continue
                         # Never recursively delete a game directory to make room.
-                        os.replace(current, stage / str(index))
+                        _rollback_move(current, stage / str(index))
                         if name.as_posix() in (*PAYLOAD_DIRS, sdk_runtime.ONIMUSHA_SDK_DIR):
                             parked[name] = stage / str(index)
                     if saved.exists():
                         current.parent.mkdir(parents=True, exist_ok=True)
-                        os.replace(saved, current)
-                except OSError:
+                        _rollback_move(saved, current)
+                except OSError as failure:
+                    last_error = failure
                     failed.append(str(name))
             # Check additions only after the active and original folders are both back.
             for name, folder in parked.items():
                 try:
                     if folder.is_dir():
                         _restore_additions(root, folder, name, managed)
-                except (OSError, RuntimeError):
+                except (OSError, RuntimeError) as failure:
+                    last_error = failure
                     failed.append(str(name))
             for parent in sorted(missing_parents, key=lambda path: -len(path.parts)):
                 try:
@@ -1393,7 +1448,7 @@ def _recoverable_changes(target, names, *, install_bytes=None):
                     pass  # May already be gone, or contain unrelated data.
             if failed:
                 cleanup = False
-                raise RuntimeError(f"일부 파일을 복구하지 못했습니다. {', '.join(failed)} · 복구 폴더 {stage}")
+                raise RuntimeError(f"일부 파일을 복구하지 못했습니다. {', '.join(failed)} · 복구 폴더 {stage}") from last_error
             raise
     finally:
         if cleanup:

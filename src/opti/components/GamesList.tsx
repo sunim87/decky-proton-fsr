@@ -1,7 +1,8 @@
 import { language } from "../../locale/language";
+import { readWithin } from "../../readDeadline";
 import { usePins } from "./GamePins";
 import { LIBRARIES_CHANGED } from "./LibraryBrowser";
-import { ColumnLabels, LibraryRow } from "./LibraryRows";
+import { ColumnLabels, LibraryRow, missingIssue, needsAttention } from "./LibraryRows";
 import { DialogButton, Focusable, PanelSection, PanelSectionRow, ButtonItem, TextField, GamepadButton } from "@decky/ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
@@ -75,8 +76,9 @@ const sortOptions = [
   { id: "size", title: "용량순" },
 ];
 
-export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId, detailed = false }: {
+export function GamesList({ onOpenGame, onScan, restoreOnReturn = false, view, runningId, detailed = false }: {
   detailed?: boolean;
+  onScan?: (list: Game[]) => void;
   onOpenGame: (game: Game) => void;
   restoreOnReturn?: boolean;
   view?: MutableRefObject<LibraryView | null>;
@@ -86,6 +88,11 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
   const [games, setGames] = useState<Game[] | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!onScan) return;
+    onScan(error ? [] : games ?? []);
+    return () => onScan([]);
+  }, [onScan, games, error]);
   const [shown, setShown] = useState(restored.current?.shown ?? PAGE_SIZE);
   const [filter, setFilter] = useState(restored.current?.filter ?? "all");
   const [search, setSearch] = useState(restored.current?.search ?? false);
@@ -164,8 +171,8 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
       // out of its subset. Keep the row within reach on return.
       setFilter(value => (
         (value === "pins" && !latestPins.current.has(returning.path))
-        || (value === "missing" && (returning.installed || returning.incomplete_install || returning.scan_failed))
-        || (value === "attention" && !returning.needs_attention)
+        || (value === "missing" && (returning.installed || missingIssue(returning)))
+        || (value === "attention" && !needsAttention(returning))
         || (value === "setup" && !returning.installed)
         || (value === "recent" && lastPlayed(returning.appid) === null)
       ) ? "all" : value);
@@ -200,7 +207,7 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
     setLoading(true);
     setError(false);
     try {
-      const found = await listAllGames();
+      const found = await readWithin(listAllGames(), 30000, "OptiScaler");
       if (request.current !== id) return;
       if (!Array.isArray(found) || found.some(game => typeof game?.path !== "string" ||
           !game.path || typeof game.name !== "string" ||
@@ -266,8 +273,8 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
     const rows = (games ?? []).filter(game => {
       if (storage !== "all" && locationOf(game) !== storage) return false;
       if (filter === "setup" && !game.installed) return false;
-      if (filter === "missing" && (game.installed || game.incomplete_install || game.scan_failed)) return false;
-      if (filter === "attention" && !game.needs_attention) return false;
+      if (filter === "missing" && (game.installed || missingIssue(game))) return false;
+      if (filter === "attention" && !needsAttention(game)) return false;
       if (filter === "pins" && !pins.has(game.path)) return false;
       if (filter === "recent" && played.get(game.path) == null) return false;
       return matchesQuery(game, term);
@@ -420,8 +427,8 @@ export function GamesList({ onOpenGame, restoreOnReturn = false, view, runningId
     { id: "all", title: "전체", badge: scoped.length },
   ];
   const extra = [
-    { id: "missing", title: "미설치", badge: scoped.filter(g => !g.installed && !g.incomplete_install && !g.scan_failed).length },
-    { id: "attention", title: "점검 필요", badge: scoped.filter(g => g.needs_attention).length },
+    { id: "missing", title: "미설치", badge: scoped.filter(g => !g.installed && !missingIssue(g)).length },
+    { id: "attention", title: "점검 필요", badge: scoped.filter(needsAttention).length },
     { id: "pins", title: "고정", badge: scoped.filter(g => pins.has(g.path)).length },
   ];
   const allTabs = tabs.concat(extra);

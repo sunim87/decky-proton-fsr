@@ -41,7 +41,10 @@ class Plugin:
         return await asyncio.to_thread(self.eclipse_manager.downloads.start, slug, appid)
 
     async def eclipse_status(self):
-        return await asyncio.to_thread(self.eclipse_manager.downloads.status)
+        # Progress can still be idle while the file worker starts.
+        busy = self._mods_lock.locked()
+        state = await asyncio.to_thread(self.eclipse_manager.downloads.status)
+        return dict(state, file_busy=busy or self._mods_lock.locked())
 
     async def _change_mod(self, action, *args):
         # A cancelled RPC must not let another installer start during file writes.

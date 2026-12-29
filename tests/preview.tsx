@@ -108,7 +108,7 @@ function profileFor(appid: number, config: LSFGConfig | null) {
 }
 const api = {
   routerHook: {addRoute:(path:string, component:any)=>{w.optiRoute={path,component}},removeRoute:()=>{}},
-  call: async (method:string, arg:any, body:any) => {
+  call: async (method:string, arg:any, body:any, extra:any) => {
     if(w.dropRequests?.delete(method)) throw Error("simulated interrupted edit");
     if(method==="overlay_status"){
       w.statusReads=(w.statusReads||0)+1;
@@ -136,16 +136,38 @@ const api = {
     }
     if(method==="get_steamIndex")return 2;
     if(method==="get_steamChannel")return "main";
-    if(method==="overlay_game_profiles")return structuredClone(w.ovSettings?.perAppSetting||{});
+    if(method==="overlay_game_profiles"){
+      if(w.holdRecovery==="read" && !w.lateRecovery)
+        return new Promise(resolve=>{w.lateRecovery=resolve;});
+      return structuredClone(w.ovSettings?.perAppSetting||{});
+    }
     if(method==="overlay_clear_game"){
+      w.clearCalls=(w.clearCalls||0)+1;
       delete w.ovSettings.perAppSetting[arg];
+      if(w.holdRecovery==="clear")return new Promise(resolve=>{w.lateRecovery=resolve;});
       return true;
     }
-    if(method==="get_settings")return structuredClone(w.ovSettings||{});
+    if(method==="get_settings"){
+      const settings=structuredClone(w.ovSettings||{});
+      if (!arg) return settings;
+      w.editorTicket=String((Number(w.editorTicket)||0)+1);
+      return [w.editorTicket,settings];
+    }
+    if(method==="overlay_verify"){
+      w.overlayChecks=(w.overlayChecks||0)+1;
+      const actual=arg==="settings"?w.ovSettings:arg==="all"?w.presets:w.presets[arg];
+      return body[0]===w.editorTicket && JSON.stringify(actual)===JSON.stringify(extra);
+    }
+    if(["set_settings","SetOverwriteConfig","SetOverwriteConfigs"].includes(method)) {
+      const ticket=method==="SetOverwriteConfig"?extra:body;
+      if(ticket?.[0]!==w.editorTicket || !Number.isSafeInteger(ticket[1]))throw Error("invalid overlay ticket");
+    }
     if(method==="set_settings"){
       if(!w.service)return false;
       if(w.rejectNextSave){w.rejectNextSave=false;return false;}
+      w.settingWrites=(w.settingWrites||0)+1;
       w.ovSettings=JSON.parse(JSON.stringify(arg));
+      if(w.loseNextSave){w.loseNextSave=false;return new Promise(()=>{});}
     }
     if(method==="SetOverwriteConfigs"){w.presets=arg;w.initialized=(w.initialized||0)+1;}
     if(method==="SetOverwriteConfig"){w.presets[arg]=body;(w.changedLevels??=[]).push(arg);}
@@ -188,7 +210,11 @@ const api = {
     }
     if (method === "eclipse_status") return structuredClone(w.testTransfer) ?? {phase:"idle",message:"",percent:0,appid:null};
     if (method === "eclipse_launch_task") return null;
-    if (method === "eclipse_restore") {w.restoreCalls++;return {ok:true};}
+    if (method === "eclipse_restore") {
+      w.restoreCalls++;
+      if(w.holdRecovery==="eclipse")return new Promise(resolve=>{w.lateRecovery=resolve;});
+      return {ok:true};
+    }
     if (method === "eclipse_games" && w.startDuringCheck) {
       w.startDuringCheck=false;
       w.overlayRouter.MainRunningApp={appid:1091500};
@@ -209,6 +235,10 @@ const api = {
     }
     if (method === "install_dll") status.state = "installed";
     if (method === "remove_dll") status.state = "missing";
+    if (w.loseDllReply && (method==="install_dll" || method==="remove_dll")) {
+      w.dllChanges=(w.dllChanges||0)+1;
+      return new Promise(resolve=>{w.lateDll=resolve;});
+    }
     if (method === "get_status" && w.delayStatus) {
       w.delayStatus=false;
       const snapshot=structuredClone({...status,lsfgProfile});

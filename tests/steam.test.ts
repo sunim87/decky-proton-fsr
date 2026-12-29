@@ -362,6 +362,16 @@ test("malformed backup rows cannot hide a valid shared DLL reference", async () 
   assert.deepEqual(linked(path), [game.name]);
 });
 
+test("shared DLL removal distinguishes backup-only references across accounts", () => {
+  const before = "PROTON_FSR4_UPGRADE="+path+" %command%";
+  const after = "PROTON_FSR4_UPGRADE=1 %command%";
+  map.set("decky-fsr:v1:15:app:10:undo",JSON.stringify({name:game.name,before,after}));
+  map.set("decky-fsr:v1:16:app:11:undo",JSON.stringify({name:"private",before,after}));
+  map.set("decky-fsr:v1:15:app:12:undo",JSON.stringify({name:"Active",before,after:before}));
+  assert.deepEqual(linked(path),["Active"]);
+  assert.deepEqual(linked(path,true).sort(),[game.name,"다른 Steam 계정"].sort());
+});
+
 test("preference save failures are reported to the panel", () => {
   Object.defineProperty(globalThis, "localStorage", {
     value: { ...disk, setItem() { throw Error("quota"); } }, configurable: true,

@@ -6,9 +6,9 @@ import { settings, type Status, type Settings } from "./commands";
 const requestStatus = callable<[number], Status>("get_status");
 // Track overlapping status requests only for the duration of a save.
 const checkingProfile = new Map<number, number>();
-export async function statusFor(id:number){
+export async function statusFor(id:number, timeout=12000){
   if (checkingProfile.has(id)) checkingProfile.set(id, checkingProfile.get(id)! + 1);
-  const result=await response(requestStatus(id),12000);
+  const result=await response(requestStatus(id),timeout);
   if(!result)throw Error("상태 조회가 지연되고 있습니다. 잠시 후 새로고침하세요.");
   return result;
 }
@@ -427,13 +427,14 @@ type Backup = { name: string; before: string; after: string; pending?: boolean; 
 export function matchesApplied(b: Backup, value: string) {
   return value === b.after || (b.pending === true && value === b.previousAfter);
 }
-export function usesDll(b: Backup | null, path: string): boolean {
+export function usesDll(b: Backup | null, path: string, backupOnly = false): boolean {
   if (!b || !path) return false;
   // Also match the shell-escaped spelling generated for homes such as O'Neil.
   const escaped = path.replace(/'/g, "'\\''");
   const contains = (value?: string) =>
     typeof value === "string" && (value.includes(path) || value.includes(escaped));
-  return contains(b.after) || (b.pending === true && contains(b.previousAfter ?? b.before));
+  const applied = contains(b.after) || (b.pending === true && contains(b.previousAfter ?? b.before));
+  return backupOnly ? !applied && contains(b.before) : applied;
 }
 const unknown = "session-" + Date.now().toString(36);
 const ns = () => "decky-fsr:v1:" + (account() || unknown) + ":";
@@ -508,7 +509,7 @@ export function backedGames():Game[] {
   }
   return result;
 }
-export function linked(path: string): string[] {
+export function linked(path: string, backupOnly = false): string[] {
   const games: string[] = [];
   if (!path) return games;
   try {
@@ -516,7 +517,7 @@ export function linked(path: string): string[] {
       const k = localStorage.key(i);
       if (!k?.startsWith("decky-fsr:v1:") || !k.endsWith(":undo")) continue;
       const b = load<Backup>(k);
-      if (b && usesDll(b, path))
+      if (b && usesDll(b, path, backupOnly))
         games.push(k.startsWith(ns()) ? (typeof b.name === "string" ? b.name : "알 수 없는 게임") : "다른 Steam 계정");
     }
   } catch {}

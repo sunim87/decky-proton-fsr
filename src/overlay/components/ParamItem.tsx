@@ -104,7 +104,8 @@ const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: 
           </PanelSectionRow>
         </>
       );
-    case ParamPatchType.textInput:
+    case ParamPatchType.textInput: {
+      const length = Array.from(String(selectedValue)).length;
       return (
         <>
           <PanelSectionRow>
@@ -119,7 +120,7 @@ const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: 
                 showModal(
                   <TextInputModal
                     paramName={paramName}
-                    maxLength={16000-Array.from(Settings.toMangoConfig(level)).length+Array.from(String(selectedValue)).length}
+                    maxLength={16000-Array.from(Settings.toMangoConfig(level)).length+length}
                     strTitle={patch.args?.[0] ?? Config.paramList[paramName].toggle.label}
                     strDescription={patch.args?.[1]}
                     defaultValue={selectedValue}
@@ -131,14 +132,16 @@ const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: 
                 );
               }}
             >
-              <span translate="no" style={{display:"block",maxWidth:"min(190px, 100%)",whiteSpace:"pre-wrap",overflowWrap:"anywhere",lineHeight:1.35}}>
+              <span translate="no" className="hudTextPreview">
                 {selectedValue}
               </span>
+              {length > 16 && <span className="hudTextCount">글자 수 {length}</span>}
             </ButtonItem>
             </Focusable>
           </PanelSectionRow>
         </>
       );
+    }
     case ParamPatchType.resortableList:
       switch(patch.args[0]){
         case(ResortType.paramOrder):

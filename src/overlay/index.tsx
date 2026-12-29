@@ -15,13 +15,26 @@ export type OverlayView = {
   };
 };
 
+export function canRestoreOverlayFocus(root:Element) {
+  const doc=root.ownerDocument;
+  return root.isConnected && doc.activeElement===doc.body &&
+    !Array.from(doc.querySelectorAll('[role="dialog"],[aria-modal="true"],dialog[open]'))
+      .some(dialog=>!dialog.contains(root) && dialog.getClientRects().length);
+}
+
 export function Content({children,view}:{children:ReactNode;view?:OverlayView}) {
   const [, refresh] = useState(0);
   const [route, select] = useState(Settings.getCurrentTabRoute());
   const [open, expand] = useState(false);
   const pager = useRef<HTMLDivElement>(null);
+  const previousField = useRef<Element|null>(null);
   useEffect(()=>{
-    const update = ()=>refresh(n=>n+1);
+    const update = ()=>{
+      const editor=pager.current?.closest(".hudEditor");
+      const focused=editor?.ownerDocument.activeElement;
+      previousField.current=focused && editor?.contains(focused) ? focused : null;
+      refresh(n=>n+1);
+    };
     const bus = Settings.settingChangeEventBus;
     const unsubscribe = RunningApps.listenActiveChange(update);
     const groups = Object.values(ParamGroup);
@@ -33,7 +46,12 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
   },[]);
   const level = Settings.getSettingsIndex();
   const target = Settings.getSettings(level);
-  const groups = Object.values(ParamGroup).filter(g=>Settings.getGroupVisible(level,g));
+  const counts = new Map<ParamGroup,number>();
+  for (const {group,name} of Object.values(Config.paramList)) {
+    if (Settings.getParamVisible(level,name))
+      counts.set(group,(counts.get(group) ?? 0) + Number(Settings.getParamWork(level,name)));
+  }
+  const groups = Object.values(ParamGroup).filter(g=>counts.has(g));
   const pos = Math.max(0,groups.findIndex(g=>g===route));
   const group = groups[pos];
   // Keep only expanded controls in the parent panel. The actual settings
@@ -47,6 +65,16 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
   useLayoutEffect(() => {
     if (view) view.fields = { target, app, group, expanded };
   }, [view, target, app, group, expanded]);
+  useLayoutEffect(()=>{
+    // A game switch or a Steam level change remounts the keyed fields.
+    const previous=previousField.current;
+    previousField.current=null;
+    const editor=pager.current?.closest<HTMLElement>(".hudEditor");
+    if (!previous || previous.isConnected || !editor || !canRestoreOverlayFocus(editor)) return;
+    const target=editor.querySelector<HTMLElement>(".hudLevels .active:enabled,.hudTitle:enabled,.hudOption:enabled");
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:"nearest"});
+  });
   useEffect(()=>expand(false),[level,group,groups.length]);
   const hidden = Settings.getParamWork(level,ParamName.no_display);
   function focusTitle() {
@@ -102,7 +130,8 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
     <MangoIndex/>
     {group && <div className="card stack hudCard" onFocusCapture={event=>revealField(event.target)}>
       <div ref={pager} className="hudPager">
-        <div className="h hudLabel"><span className="grow">편집 항목</span>
+        <div className="h hudLabel"><span className="grow">{`공통 편집 · ${level}단계`}</span>
+          <span className="hudCount" aria-live="polite">{`사용 중 ${counts.get(group)}개`}</span>
           <span>{pos+1} / {groups.length}</span>
         </div>
         <Row>
@@ -123,14 +152,17 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
         "‘Steam 기본 프리셋 사용’을 끄면 세부 항목을 편집할 수 있습니다."}</div>}
       {open && groups.length>1 && <div className="stack hudGrid">
         {groups.map((g,i)=>i%2===0 && <Row key={g}>{groups.slice(i,i+2).map(entry=>
-          <Btn key={entry} cls={entry===group?"active":""} onClick={()=>choose(entry)}>{labels[entry]||entry}</Btn>)}</Row>)}
+          <Btn key={entry} pressed={entry===group} cls={entry===group?"active":""} onClick={()=>choose(entry)}>
+            <span>{labels[entry]||entry}</span>
+            <span className="hudCount" aria-label={`사용 중 ${counts.get(entry)}개`}>{counts.get(entry)}</span>
+          </Btn>)}</Row>)}
       </div>}
       <div className="hudFields" key={app+":"+level+":"+group}><PanelSection>
         {Object.values(Config.paramList).filter(p=>p.group===group).map(p=>
           <ParamItem key={p.name} paramData={p} expanded={expanded}/>)}
       </PanelSection></div>
     </div>}
-    <Btn cls="flat" onClick={()=>ask("현재 단계를 초기화할까요?", "선택한 단계의 설정만 기본값으로 되돌립니다.", "초기화", ()=>{
+    <Btn cls="flat" onClick={()=>ask("현재 단계를 초기화할까요?", `${level}단계를 사용하는 모든 게임의 표시 설정을 기본값으로 되돌립니다.`, "초기화", ()=>{
       if(Settings.canEdit(level,target))
         Settings.resetAllParamDefault();
     },true)}><Icon name="restore" size={14}/>현재 단계 초기화</Btn>

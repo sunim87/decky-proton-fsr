@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { frameEdit, launchLabels, profileWarning, optionWarnings, combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
+import { frameEdit, launchChanges, launchLabels, profileWarning, optionWarnings, inspectOptions, combine, defaults, forProfile, lsfgIssue, parts, settings, type Settings, type Status } from "../src/commands";
 
 const deck: Status = {
   ok: true,
@@ -16,6 +16,52 @@ const deck: Status = {
   protons: [],
 };
 const upgrade = "PROTON_FSR4_UPGRADE=" + deck.path;
+test("restoring actual MAKO and LSFG options checks conflicts without treating arguments as wrappers", () => {
+  const profile = {...deck, lsfgProfile:true};
+  assert.match(inspectOptions(deck.makopath+" %command%",profile).restoreBlock,/MAKO.*LSFG/);
+  assert.match(inspectOptions('mako-run "%command%"',profile).restoreBlock,/MAKO/);
+  assert.match(inspectOptions("MLFG_UPGRADE=1 %command%",profile).restoreBlock,/프레임 생성/);
+  assert.match(inspectOptions("~/.lsfg mako-run %command%",deck).restoreBlock,/프레임 생성/);
+  assert.match(inspectOptions("mako-run %command%",{...deck,lsfgProfile:null}).restoreBlock,/프로필/);
+  assert.equal(inspectOptions("~/.lsfg %command%",profile).restoreBlock,"");
+  assert.equal(inspectOptions("mako-run %command%",deck).restoreBlock,"");
+  assert.equal(inspectOptions("env --chdir mako-run %command% --title mako-run",profile).restoreBlock,"");
+});
+test("only a specific MAKO auto-profile alert covers the duplicate warning", () => {
+  const profile = {...deck,lsfgProfile:true};
+  const warning = "MAKO와 LSFG-VK 동시 지정";
+  const restored = inspectOptions("mako-run %command% -dx11 -dx12",profile);
+  assert.equal(restored.coveredWarning,warning);
+  assert.deepEqual(restored.warnings,[warning,"DX11 · DX12 동시 지정"]);
+  assert.equal(inspectOptions("mako-run ~/.lsfg %command%",deck).coveredWarning,undefined);
+  const missing = inspectOptions(upgrade+" mako-run %command%",{...profile,state:"missing"});
+  assert.equal(missing.coveredWarning,undefined);
+  assert.deepEqual(missing.warnings,[warning]);
+});
+test("only an exact missing shared DLL reference blocks restoration", () => {
+  const missing: Status = {...deck, state:"missing"};
+  assert.equal(inspectOptions(upgrade+" %command%",deck).restoreBlock,"");
+  assert.match(inspectOptions(upgrade+" %command%",missing).restoreBlock,/공용 DLL/);
+  assert.match(inspectOptions('FSR4_UPGRADE="'+deck.path+'" %command%',missing).restoreBlock,/공용 DLL/);
+  assert.equal(inspectOptions(upgrade+".user %command%",missing).restoreBlock,"");
+  assert.equal(inspectOptions("%command% --title "+upgrade,missing).restoreBlock,"");
+});
+test("compare actual launch prefixes and preserve mod and external wrapper labels", () => {
+  const original = 'WINEDLLOVERRIDES="dxgi=n,b" ~/.lsfg %command% -title "MAKO"';
+  const target = upgrade + " PROTON_FSR4_MODEL=int8_lite " + original;
+  const kept = ["DLL 우선순위", "LSFG-VK", "게임 인수"];
+  assert.deepEqual(launchChanges(original,target), {
+    added:["FSR 4","업스케일러 모델"], removed:[], modified:[], kept,
+  });
+  assert.deepEqual(launchChanges(target,original), {
+    added:[], removed:["FSR 4","업스케일러 모델"], modified:[], kept,
+  });
+  assert.deepEqual(launchChanges(target, target.replace("int8_lite","int8"))?.modified, ["업스케일러 모델"]);
+  assert.deepEqual(launchChanges("-dx12", "env -C ~/.lsfg mako-run %command% -dx12"), {
+    added:["기타 옵션","MAKO"], removed:[], modified:[], kept:["게임 인수"],
+  });
+  assert.equal(launchChanges('bad="open',target),null);
+});
 test("Decky LSFG checks its wrapper, layer, configured DLL and per-game profile independently", () => {
   const registered = { ...deck, lsfgProfile: true };
   assert.equal(lsfgIssue("lsfg", registered), undefined);

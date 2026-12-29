@@ -6,7 +6,7 @@ const colorTrack = ':is(.SliderTrack,[class*="gamepadslider_SliderTrack_"]' +
   (track ? ',[class~="' + CSS.escape(track) + '"]' : '') + ')';
 
 export const css = `
-.dfsr{color:#f1f6fc;font:normal 14px/1.4 "Motiva Sans","Noto Sans CJK KR","Malgun Gothic",sans-serif;letter-spacing:-.12px;text-align:left;padding:0 10px 22px;--mint:#61e4d5;--dim:#a4b9c9;--border:#ffffff15;--base:#101d29;--blue:#7fd9f7}
+.dfsr{color:#f1f6fc;font:normal 14px/1.4 "Motiva Sans","Noto Sans CJK KR","Malgun Gothic",sans-serif;letter-spacing:-.12px;text-align:left;padding:0 10px 22px;--mint:#61e4d5;--dim:#b7cbd9;--border:#ffffff19;--base:#101d29;--blue:#7fd9f7;--alert:#ffcf8d;--error:#ffbdc2}
 .dfsr *{box-sizing:border-box}
 .dfsr .h,.dfsr .b{display:flex;align-items:center;gap:7px}
 .dfsr .h>*{min-width:0}
@@ -17,6 +17,8 @@ export const css = `
 .dfsr .b>svg,.dfsr .h>svg{flex-shrink:0}
 .dfsr .b.primary{background:linear-gradient(105deg,#0b776e,#0e647e)!important;border-color:#70f7e03d!important;color:white!important}
 .dfsr .b.red{background:#572836!important;color:#ffbdc2!important}
+.dfsr .b.primary.comboRemove,.dfsr .b.line.restoreCombo{background:#572836!important;color:var(--error)!important}
+.dfsr .b.primary.download,.dfsr .eclipse-qam .b.download{background:#185583!important;color:#eefaff!important;border-color:#508abd!important}
 .dfsr .b.tab,.dfsr .b.flat{background:transparent!important;color:var(--dim)!important}
 .dfsr .b.tab{height:39px;padding:0 3px!important;flex:1}
 .dfsr .tabs{background:#0c1620;border-radius:9px;padding:3px;gap:3px;margin-bottom:10px}
@@ -24,6 +26,11 @@ export const css = `
 .dfsr>.tabs .tab:nth-child(n+3){flex:1.35}
 .dfsr .b.active{background:#1a4050!important;color:#92f4eb!important;border-color:#67dfec33!important}
 .dfsr .b:not(:disabled):is(:hover,:focus,:focus-visible,.gpfocus,.gpfocuswithin){background:#d0fafb!important;color:#062532!important;border-color:#d0fafb!important;outline:none!important;box-shadow:0 0 0 2px #5ddbe766!important;position:relative;z-index:1}
+.dfsr :is(.tabs,.seg,.hudGrid,.eclipse-qam) .b.active{box-shadow:inset 0 -3px var(--mint)!important}
+.dfsr .b:not(:disabled):is(:focus-visible,.gpfocus,.gpfocuswithin){outline:2px solid #ddfaff!important;outline-offset:1px}
+.dfsr .b.active:not(:disabled):is(:hover,:focus,:focus-visible,.gpfocus,.gpfocuswithin){box-shadow:inset 0 -3px #076967!important}
+.dfsr>.tabs .tab:has(.transferCount){position:relative;gap:3px;flex-grow:1.8}
+.dfsr .transferCount{display:inline-grid;place-items:center;flex:none;border-radius:12px;min-width:15px;height:15px;background:#81e9df;color:#07352f;font-size:11px;line-height:1;font-variant-numeric:tabular-nums}
 .dfsr .b:is(:hover,:focus,.gpfocus,.gpfocuswithin) :is(.muted,.detail,.tag,.key,.hint,.pos,.badge){color:#103949!important}
 .dfsr .b:is(:hover,:focus,.gpfocus,.gpfocuswithin) .tag{background:#0d68621a}
 .dfsr .card{background:var(--base);border:1px solid var(--border);border-radius:10px;padding:7px 9px;min-width:0}
@@ -44,13 +51,15 @@ export const css = `
 .dfsr.optiPage .optiWide [data-game-path] button:not(:focus,.gpfocus,:hover){background:#101d29!important}
 .dfsr.optiPage .optiInstall{background:linear-gradient(110deg,#10293a,#10212f);border:1px solid #558e9f54;border-radius:12px;margin:8px 14px 14px;padding:6px}
 .dfsr.optiPage .b.optiSubmit{font-size:15px!important;min-height:44px;margin-top:6px!important}
+.dfsr.optiPage button:has(.optiRepair):not(:disabled,:focus,.gpfocus,:hover){background:#0c706c!important;color:#fff!important}
 .dfsr :is(.optiTools,.optiQuick) button:not(.b),.dfsr.optiPage button:not(.b){border-radius:7px!important;box-shadow:none!important}
 .dfsr .optiTools button:not(.b),.dfsr.optiPage [data-back],.dfsr .optiQuick button:not(.b){background:#273b4b!important;color:#edf6ff!important}
 .dfsr.optiPage button:not(.b,:disabled):is(:focus,.gpfocus,:hover),.dfsr .optiQuick button:not(.b,:disabled):is(:focus,.gpfocus,:hover){background:#d0fafb!important;color:#062532!important;outline:2px solid #5ddbe766}
-.dfsr .b.game{background:#1b2c3c!important;padding:8px 10px!important;min-height:48px;gap:10px;border-color:#ffffff0d!important}
+.dfsr .b.game{background:#1b2c3c!important;padding:8px 10px!important;min-height:48px;height:auto!important;gap:8px;border-color:#ffffff14!important}
+.dfsr .b.game .tag{max-width:42%;text-align:center;white-space:normal;overflow-wrap:anywhere}
 .dfsr .gname{white-space:normal;overflow-wrap:anywhere;min-width:0;font-size:14px;display:block;font-weight:600}
 .dfsr .grow{flex:1;min-width:0;text-align:left}
-.dfsr .detail,.dfsr .muted,.dfsr .hint{font-size:12px;color:var(--dim);line-height:1.5;font-weight:400}
+.dfsr .detail,.dfsr .muted,.dfsr .hint{font-size:12.5px;color:var(--dim);line-height:1.5;font-weight:400}
 .dfsr .detail{display:block}
 .dfsr .buildVersion{overflow-wrap:anywhere;color:#abc9dc;font-variant-numeric:tabular-nums}
 .dfsr .modelChoice{display:grid;grid-template-columns:7.2em minmax(0,1fr);align-items:center;gap:8px;padding:6px 0;word-break:keep-all}
@@ -103,8 +112,22 @@ export const css = `
 .dfsr .frameChecking .hint{margin:6px 3px 2px}
 .dfsr .frameChecking .seg .b{opacity:.65;cursor:default}
 .dfsr .frameManaged .hint{margin:2px 3px 3px}
-.dfsr .frameManaged .heading{gap:5px}
+.dfsr .frameManaged .heading{gap:5px;flex-wrap:wrap}
+.dfsr .frameManaged .heading .grow{flex:1 0 max-content;max-width:calc(100% - 24px)}
 .dfsr .frameManaged .tag.buildFlag{color:#ffcf8d}
+.dfsr[lang] .frameManaged .heading .tag{white-space:normal;max-width:100%;text-align:center;overflow-wrap:anywhere;text-wrap:balance}
+.dfsr .launchChanges{display:grid;gap:4px;background:#0a1722;padding:8px 10px;margin:5px 0 9px;border-radius:8px;font-size:12.5px;line-height:1.45}
+.dfsr .launchChanges>div{display:flex;gap:8px;justify-content:space-between;align-items:baseline}
+.dfsr .launchChanges strong{color:var(--dim);flex:none}
+.dfsr .launchChanges span{min-width:0;text-align:right;text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.dfsr[lang=ko] :is(.hint,.dockReason,.commandNotes,.frameManaged .tag){word-break:keep-all;overflow-wrap:anywhere;text-wrap:pretty}
+.dfsr .launchChanges .added strong{color:var(--mint)}
+.dfsr .launchChanges .modified strong{color:var(--alert)}
+.dfsr .launchChanges .removed strong{color:var(--error)}
+.dfsr .launchDock:has(.dockReason){flex-wrap:wrap;row-gap:5px}
+.dfsr .dockReason{flex:0 0 100%;font-size:12.5px;overflow-wrap:anywhere;line-height:1.4}
+.dfsr .dockReason.muted{color:#c0d5df}
+.dfsr .launchDock .dockReason+.launchCopy{flex:1}
 .dfsr .launchDock{position:sticky;bottom:0;z-index:3;isolation:isolate;gap:8px;
   background:#101e2a;border-top:1px solid #9ed7ec33;padding:8px 10px;margin:0 -10px;
   box-shadow:0 -5px 12px #08131e42}
@@ -115,6 +138,7 @@ export const css = `
 .dfsr .launchDock .b{padding:5px 6px!important;line-height:1.34!important;min-height:40px;height:auto!important}
 .dfsr:has(.launchDock){padding-bottom:0}
 .dfsr:has(.launchDock) .hiddenFocus{scroll-margin-bottom:80px}
+.dfsr:has(.dockReason) .hiddenFocus{scroll-margin-bottom:140px}
 .dfsr .launchDock .hiddenFocus{scroll-margin-block:6px}
 .dfsr .hudEditor .card.main.stack{gap:5px}
 .dfsr .hudEditor .hudHeader{padding:4px 8px}
@@ -131,7 +155,8 @@ export const css = `
 .dfsr .small{font-size:11px;font-weight:500}
 .dfsr .buildFlag{flex:none;padding:3px 6px;font-size:11px;color:#ffcf8d;background:#55371985;border-radius:5px}
 .dfsr .card.liveCard{padding:2px 5px}
-.dfsr .b.liveToggle{min-height:33px;padding:0 5px!important;color:var(--mint)!important}
+.dfsr .b.liveToggle{min-height:33px;padding:4px 5px!important;color:var(--mint)!important;gap:4px;height:auto!important}
+.dfsr .liveToggle .grow{word-break:keep-all;text-wrap:balance;overflow-wrap:anywhere}
 .dfsr .liveToggle:not(:hover,:focus,:focus-visible,.gpfocus,.gpfocuswithin) .grow{color:#f1f6fc}
 .dfsr .liveToggle .pos{font-size:11px}
 .dfsr .liveLabel{font-weight:600;margin:7px 0 2px}
@@ -145,7 +170,7 @@ export const css = `
 .dfsr .b.hudExpand{min-height:30px;font-size:12px!important;background:#203746!important;color:var(--blue)!important}
 .dfsr .hudOption .detail{margin-top:3px;white-space:normal}
 .dfsr .hudLevels{margin:0}
-.dfsr .hudLevels + .line .detail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dfsr .hudLevels + .line .detail{white-space:normal;overflow-wrap:anywhere}
 .dfsr .hudLabel{font-size:12px;color:var(--dim);font-weight:600;margin:2px 0 7px;font-variant-numeric:tabular-nums}
 .dfsr .hudPager{scroll-margin-block:28px}
 .dfsr .b.hudKey{width:42px;flex:none;min-height:31px;border-radius:11px 11px 5px 5px!important;border-bottom:3px solid #496479!important}
@@ -163,7 +188,7 @@ export const css = `
 .dfsr .hudColorPreview{display:flex;align-items:center;gap:7px;background:#0a1621;border:1px solid var(--border);border-radius:7px;padding:7px 8px}
 .dfsr .hudSwatch{display:block;flex:none;width:20px;height:20px;border-radius:5px;border:1px solid #d6e9f4;box-shadow:inset 0 0 0 1px #121c2680}
 .dfsr .hudHex{color:#f1f6fc;font:600 13px/1.3 "Cascadia Code",monospace;letter-spacing:.1px}
-.dfsr .hudColorHint{margin-left:auto;color:var(--dim);font-size:11px;line-height:1.35;word-break:keep-all}
+.dfsr .hudColorHint{margin-left:auto;color:var(--dim);font-size:12px;line-height:1.35;word-break:keep-all}
 .dfsr .hudColorLabel{display:flex;flex:1;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:500;line-height:18px}
 .dfsr .hudColorLabel>span{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .dfsr .hudColor [data-hud-channel="hue"]{--hud-ramp:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)}

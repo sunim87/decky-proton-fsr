@@ -17,7 +17,7 @@ import { useGameRestart } from "../hooks/useRunningGame";
 import { useLiveStatus } from "../hooks/useLiveStatus";
 import type { GameDetail as GameDetailData, PayloadStatus, RunningGame } from "../types";
 import { BasicPanel } from "./BasicPanel";
-import { Centered, Pill } from "./Common";
+import { Centered, Notice, Pill } from "./Common";
 import { ConfigTab } from "./ConfigTab";
 import { DetailHeader, ModeSwitch } from "./DetailHeader";
 import { InstallPanel } from "./InstallPanel";
@@ -369,7 +369,19 @@ function GameDetailView({
       title: "설치",
       content: (
         <TabBody key={setupView}>
-          {setupView === "checklist" ? (
+          {detail.install.proxy_changed ? (
+            <PanelSection>
+              <PanelSectionRow>
+                <Notice tone="warn" title="DLL 변경 감지">
+                  설치 기록과 DLL이 다릅니다. 파일을 덮어쓰지 않았습니다. 게임 폴더를 확인하세요.
+                  <div translate="no" style={{overflowWrap:"anywhere"}}>{[detail.install.path, detail.install.recorded_filename].filter(Boolean).join("/")}</div>
+                </Notice>
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem layout="below" disabled={loading} onClick={() => void load()}>게임 정보 다시 읽기</ButtonItem>
+              </PanelSectionRow>
+            </PanelSection>
+          ) : setupView === "checklist" ? (
             <SetupChecklist recoveryMode={recovery}
               releaseChoice={releaseChoice}
               detail={detail}
@@ -535,7 +547,9 @@ function GameDetailView({
         onBack={onBack}
         badges={
           <>
-            {needsRepair || detail.install.incomplete_install ? (
+            {detail.pending_launch ? (
+              <Pill color="#84521d">시작 옵션 복구 대기</Pill>
+            ) : needsRepair || detail.install.incomplete_install ? (
               <Pill color="#84521d">점검 필요</Pill>
             ) : installed ? (
               <Pill color="#2f6b3f">{detail.install.filename}</Pill>

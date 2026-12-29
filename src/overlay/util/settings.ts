@@ -78,7 +78,8 @@ export class RunningApps {
   // An unavailable Steam router is different from an explicit game exit.
   static currentId(): string | undefined {
     try {
-      const app=Router?.MainRunningApp;
+      if (!Router) return undefined;
+      const app=Router.MainRunningApp;
       if (app == null) return DEFAULT_APP;
       const id: unknown = app.appid;
       const normalized=this.normalizeId(id);

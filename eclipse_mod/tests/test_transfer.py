@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from eclipse_mod import transfer
+from eclipse_mod.eclipse import EclipseManager
 
 
 class Response(io.BytesIO):
@@ -19,6 +20,15 @@ class Response(io.BytesIO):
 
 
 class TransferTests(unittest.TestCase):
+    def test_install_release_is_visible_only_for_the_matching_download(self):
+        self.manager.progress = dict(appid="42", phase="download", received=870)
+        self.manager.install_marker = dict(appid="42", slug="second")
+        self.assertEqual(EclipseManager.status(self.manager)["slug"], "second")
+        self.manager.install_marker["appid"] = "73"
+        self.assertNotIn("slug", EclipseManager.status(self.manager))
+        self.manager.progress.update(phase="done", appid="73")
+        self.assertNotIn("slug", EclipseManager.status(self.manager))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

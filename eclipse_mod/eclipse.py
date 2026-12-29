@@ -301,7 +301,11 @@ class EclipseManager:
             with transfer.lock:
                 if not transfer.closed and self.progress.get("token") == transfer.token:
                     transfer.report()
-        return dict(self.progress)
+        progress = dict(self.progress)
+        marker = getattr(self, "install_marker", None)
+        if marker and progress.get("phase") == "download" and marker.get("appid") == progress.get("appid"):
+            progress["slug"] = marker.get("slug")
+        return progress
 
     def update(self, phase, message, percent=None, appid=None):
         progress = dict(phase=phase, message=message,

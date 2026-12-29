@@ -34,7 +34,7 @@ function controlKey(node: HTMLElement) {
   if (node.matches(".launchToggle")) return "command";
   if (node.matches(".hudTitle")) return "overlay-section";
   if (node.matches(".appliedHeading .mini")) return "refresh-records";
-  if (node.closest(".launchDock")) return node.matches(".primary") ? "apply" : "copy";
+  if (node.closest(".launchDock")) return node.matches(".comboRemove") ? "remove-combo" : node.matches(".primary") ? "apply" : "copy";
   // Counters and progress change independently of the control they label.
   const label = node.getAttribute("aria-label") || node.querySelector(".gname")?.textContent ||
     node.firstChild?.textContent || node.textContent || "";

@@ -4,8 +4,9 @@ import { ManagerPage } from "./components/ManagerPage";
 import { QuickPanel } from "./components/QuickPanel";
 import { ROUTE, openManager } from "./navigation";
 import { useRunningGame } from "./hooks/useRunningGame";
+import type { Game } from "../steam";
 
-export function OptiPanel() {
+export function OptiPanel({ selected }: { selected?: Game | null }) {
   const runningGame = useRunningGame();
 
   // Deep-link straight to a game when the panel already knows which one, so
@@ -13,7 +14,7 @@ export function OptiPanel() {
   const open = (gamePath?: string, gameName?: string, appid?: string) =>
     openManager({ path: gamePath, name: gameName, appid });
 
-  return <QuickPanel runningGame={runningGame} onOpenManager={open} />;
+  return <QuickPanel selected={selected} runningGame={runningGame} onOpenManager={open} />;
 }
 
 export function startOpti() {

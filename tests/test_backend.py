@@ -110,6 +110,16 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.multiple(main, SIZE=len(self.bin),
                                          SHA256=hashlib.sha256(self.bin).hexdigest()))
 
+    async def test_eclipse_status_distinguishes_idle_from_an_unreported_file_write(self):
+        self.backend._mods_lock = asyncio.Lock()
+        with patch.object(main.Plugin, "eclipse_manager") as manager:
+            state = {"phase": "idle", "jobs": []}
+            manager.downloads.status.return_value = state
+            async with self.backend._mods_lock:
+                self.assertTrue((await self.backend.eclipse_status())["file_busy"])
+            self.assertFalse((await self.backend.eclipse_status())["file_busy"])
+            self.assertNotIn("file_busy", state)
+
     async def test_lifecycle(self):
         before = await self.backend.get_status()
         self.assertEqual(before["state"], "missing")

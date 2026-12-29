@@ -62,8 +62,10 @@ export function NowPlaying({
     return (
       <PanelSection {...{translate:"no"}} title={runningGame.name}>
         <PanelSectionRow>
-          <Notice tone={detail?.install.incomplete_install ? "warn" : "info"}>
-            {detail?.install.incomplete_install
+          <Notice tone={detail?.install.incomplete_install || detail?.pending_launch ? "warn" : "info"}>
+            {detail?.pending_launch ? "시작 옵션 복구 대기" :
+              detail?.install.proxy_changed ? "설치 기록과 DLL이 다릅니다. 파일을 덮어쓰지 않았습니다. 게임 폴더를 확인하세요." :
+              detail?.install.incomplete_install
               ? "설치 기록은 있지만 OptiScaler 파일을 찾지 못했습니다. 게임 종료 후 설치 위치를 확인하세요."
               : detail ? "이 게임에 아직 OptiScaler가 설치되지 않았습니다."
               : "설치된 Steam 게임으로 확인되지 않아 폴더를 찾지 못했습니다."}

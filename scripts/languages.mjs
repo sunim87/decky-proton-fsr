@@ -95,6 +95,7 @@ export async function verifyLanguages(page, errors) {
     const original=await page.locator(".code").first().textContent();
     assert.match(original,/PROTON_FSR4_MODEL=int8_lite/);
     await shot(code,"combo");
+    assert.equal(await page.locator(".fsrSettings button.title").getAttribute("aria-pressed"),"true");
     const toggle=page.locator(".launchToggle");
     assert.equal(await toggle.getAttribute("aria-expanded"),"false");
     await toggle.click();
@@ -147,9 +148,9 @@ export async function verifyLanguages(page, errors) {
     await page.evaluate(()=>{
       window.testEclipseTitle="Cyberpunk2077"+"PhantomLiberty".repeat(5);
       window.testTransfer={phase:"idle",message:"",percent:0,jobs:[
-        {appid:"1091500",token:"qa1",phase:"download",speed:2097152,workers:8,retries:2,percent:45,message:"다운로드 중",eta:null},
+        {appid:"1091500",token:"qa1",slug:"cyberpunk-2077-2",received:10485760,phase:"download",speed:2097152,workers:8,retries:2,percent:45,message:"다운로드 중",eta:null},
         {appid:"3489700",token:"qa2",phase:"download",speed:1048576,workers:4,retries:0,percent:60,message:"다운로드 중",eta:3727},
-        {appid:"12345",token:"qa3",phase:"download",paused:true,percent:70,message:"일시정지됨"},
+        {appid:"12345",token:"qa3",phase:"download",paused:true,percent:70,message:"일시정지 · 70.0 / 100.0 MiB"},
       ]};
     });
     await tabs.nth(2).click();
@@ -166,12 +167,25 @@ export async function verifyLanguages(page, errors) {
     const edges=await page.locator(".transferPercent").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().right));
     assert.ok(Math.max(...edges)-Math.min(...edges)<1);
     await shot(code,"downloads-compact");
+    const singleLine = async selector => {
+      for (const el of await page.locator(selector).all()) {
+        assert.ok(await el.evaluate(e=>e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight)+8),
+          code+" wrapped "+selector+" "+await el.innerText());
+      }
+    };
+    await singleLine(".eclipse-qam .meta .stateTag");
     await transferToggle.click();
     assert.equal(await transferToggle.getAttribute("aria-expanded"),"true");
     await page.locator(".transferDetails").first().waitFor();
+    const pausedCard=page.locator(".card").filter({has:page.locator('[data-transfer-token="qa3"]')}).last();
+    const pausedLabel={ko:"일시정지됨",en:"Paused",ja:"一時停止中","zh-cn":"已暂停","zh-tw":"已暫停"}[code];
+    assert.equal(await pausedCard.getByRole("status").innerText(),pausedLabel+" · 70.0 / 100.0 MiB");
+    assert.equal((await pausedCard.innerText()).split(pausedLabel).length,2);
+    assert.equal(await page.locator(".transferHint").count(),1);
     assert.deepEqual(await transferColors(),expectedColors);
     await shot(code,"downloads");
     await page.locator(".transferDetails button").nth(1).click();
+    assert.match(await page.getByRole("dialog").innerText(),/Cyberpunk2077[\s\S]*10\.0 MiB/);
     await shot(code,"cancel-download",page.getByRole("dialog"));
     await page.locator(".controls button").first().click();
     await page.evaluate(()=>{window.testTransfer=null;window.testEclipseTitle=null;});
@@ -242,11 +256,13 @@ export async function verifyLanguages(page, errors) {
     });
     await page.getByText("Cyberpunk 2077",{exact:true}).first().click();
     await page.locator(".recoveryBack").waitFor();
+    assert.ok(await page.locator(".dfsr .red").first().isDisabled());
     assert.equal(await languageButton.count(),0);
     await shot(code,"recovery");
     await page.locator(".liveToggle").first().click();
     await page.locator(".liveNote").waitFor();
     await shot(code,"live");
+    await singleLine(".liveToggle .grow");
     await page.evaluate(()=>{window.overlayRouter.MainRunningApp=null;});
     await page.locator(".recoveryBack").click();
     await page.locator(".langPicker button").click();
@@ -277,6 +293,7 @@ export async function verifyLanguages(page, errors) {
     await page.locator(".dfsr .code").filter({hasText:"~/.lsfg"}).first().waitFor({state:"attached"});
     await page.locator(".buildFlag").first().waitFor();
     await shot(code,"selected");
+    await singleLine(".frameManaged .heading .grow, .frameManaged .heading .tag");
     assert.equal(await page.locator(".frameManaged button").count(),0);
     await toggle.click();
     assert.match(await page.locator(".launchCard .code").innerText(),/~\/\.lsfg %command%/);
@@ -319,7 +336,7 @@ export async function verifyLanguages(page, errors) {
       window.options[3489700]="flatpak run game ~/.lsfg %command%";
     });
     await reload.click();
-    await page.locator(".launchCard .warn").first().waitFor();
+    await page.locator(".launchDock .dockReason.warntext").waitFor();
     await page.locator(".frameManaged").waitFor();
     assert.equal(await page.locator(".launchDock button:enabled").count(),0);
     await shot(code,"blocked");
@@ -376,6 +393,22 @@ export async function verifyLanguages(page, errors) {
     await shot(code,"save-retry");
     await page.locator(".prefsFailure button").click();
     await page.locator(".prefsFailure").waitFor({state:"detached"});
+    // Preview a reversible combo without changing the mocked Steam client.
+    await page.evaluate(()=>{
+      const before='WINEDLLOVERRIDES="dxgi=n,b" ~/.lsfg %command% -dx12';
+      const after='PROTON_FSR4_UPGRADE=1 PROTON_FSR4_MODEL=int8_lite '+before;
+      localStorage.setItem("decky-fsr:v1:42:app:3489700:undo",JSON.stringify({name:"Stellar Blade™",before,after}));
+      window.options[3489700]=after;
+    });
+    await reload.click();
+    await page.locator(".restoreCombo").waitFor();
+    await page.locator(".fsrSettings .title").click();
+    await page.locator(".comboRemove").waitFor();
+    await shot(code,"remove-combo");
+    await page.locator(".comboRemove").click();
+    await shot(code,"remove-confirm",page.getByRole("dialog"));
+    await page.locator(".controls button").first().click();
+    await page.evaluate(()=>localStorage.removeItem("decky-fsr:v1:42:app:3489700:undo"));
     await gear.click();
     const dll=page.locator(".card.main button[aria-expanded]").last();
     await dll.waitFor();

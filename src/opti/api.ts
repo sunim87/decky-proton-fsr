@@ -1,4 +1,5 @@
 import { callable } from "@decky/api";
+import { readWithin } from "../readDeadline";
 import type {
   AutoPlanResult,
   CompatibilityCatalog,
@@ -70,14 +71,17 @@ export const removeCustomLibrary = callable<[path: string], ActionResult>(
 );
 
 export const listGames = callable<[libraryPath: string, source: string], Game[]>("list_games");
-export const getGame = callable<[gamePath: string, name?: string], GameDetail>("get_game");
+const readGame = callable<[gamePath: string, name?: string], GameDetail>("get_game");
+export const getGame = (...args: Parameters<typeof readGame>) => readWithin(readGame(...args), 8000, "OptiScaler");
 /* `shortcut` carries what the Steam client said about a non-Steam entry, which
    is the only place a shortcut's install folder can come from. Call it through
    `resolveGame` in shortcuts.ts rather than directly. */
-export const findRunningGame = callable<
+const readRunningGame = callable<
   [appid: string, shortcut?: { exe?: string; start_dir?: string; name?: string }],
   { found: boolean; appid?: string; name?: string; path?: string; detail?: GameDetail }
 >("find_running_game");
+export const findRunningGame = (...args: Parameters<typeof readRunningGame>) =>
+  readWithin(readRunningGame(...args), 8000, "OptiScaler");
 export const getFsr4Info = callable<
   [targetDir: string],
   { status: Fsr4Status; sources: Fsr4Source[]; gpu: GpuInfo }
@@ -214,7 +218,8 @@ export const uninstall = callable<[
   "uninstall"
 );
 
-export const readConfig = callable<[targetDir: string], ConfigResult>("read_config");
+const readIni = callable<[targetDir: string], ConfigResult>("read_config");
+export const readConfig = (targetDir: string) => readWithin(readIni(targetDir), 8000, "OptiScaler");
 export const writeConfig = callable<[targetDir: string, changes: OptionChange[], expected?: ConfigPreview], WriteConfigResult>(
   "write_config"
 );
