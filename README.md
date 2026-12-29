@@ -369,6 +369,6 @@ npm run verify
 
 `npm run package`는 빌드와 자동 테스트를 실행하고 `dist/`에 설치 ZIP과 SHA-256 체크섬을 만듭니다. 기본 검사는 모의 다운로드를 사용합니다. 공용 FSR DLL의 실제 다운로드와 임시 폴더에서의 설치·삭제까지 확인하려면 빌드 후 `python scripts/package_plugin.py --live`를 실행하세요.
 
-`npm run verify`는 패키지를 만든 뒤 로컬 Chrome 또는 Chromium으로 모의 Steam 및 Decky 화면과 동작을 점검합니다. 화면에서 생성한 오버레이 설정을 설치 ZIP에 포함된 백엔드에 전달해 5단계 설정 저장과 복원도 확인합니다. 필요하면 브라우저 경로를 `CHROME_PATH`로 지정합니다. 게임별 성능, 모든 GPU에서의 모델 실행, 실제 기기에서의 플러그인 로딩은 이 테스트 범위에 포함되지 않습니다.
+`npm run verify`는 패키지를 만든 뒤 로컬 Chrome 또는 Chromium으로 모의 Steam 및 Decky 화면과 동작을 점검합니다. 화면에서 생성한 오버레이 설정을 설치 ZIP에 포함된 백엔드에 전달해 5단계 설정 저장과 복원도 확인합니다. 필요하면 브라우저 경로를 `CHROME_PATH`로 지정합니다. 모든 GPU에서의 모델 실행과 실제 기기에서의 플러그인 로딩은 이 테스트 범위에 포함되지 않습니다.
 
 `npm run preview:languages`는 빌드한 플러그인에서 다섯 언어의 자동 감지, 직접 선택, 다시 열기, 시작 명령어 보존과 글자 잘림을 검사합니다. 기본 패널 너비는 320px이며 환경 변수 `DFSR_PREVIEW_WIDTH`로 바꿀 수 있습니다.
