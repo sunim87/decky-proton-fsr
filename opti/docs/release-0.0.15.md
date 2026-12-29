@@ -1,28 +1,31 @@
-# Decky OptiScaler 한국어판 v0.0.15
+# Decky OptiScaler Korean edition v0.0.15
 
-## 변경사항
+**English** · [한국어](release-0.0.15.ko.md)
 
-- OptiScaler 본체를 v10 개발 빌드에서 공식 안정판 0.9.4로 변경했습니다.
-- SDK 2.4 로더와 FSR 4.1.2 INT8 Lite 전용 시험 업스케일러를 기본 포함합니다. 사이버펑크에서 확인한 구성을 기반으로 하며, 모든 게임의 동작과 성능을 보장하지 않습니다.
-- 기본 업스케일러 표시 이름은 ‘FSR 4.1.2 INT8 Lite’입니다. 0.9.4의 fsr31/fsr31_12 백엔드 및 설정값을 사용하며 v10 전용 모델 키를 쓰지 않습니다.
-- 0.9.4에 맞는 고급 옵션 288개의 한국어 표시와 저장값을 적용했습니다.
-- 최신 위키 720행(중복 제외 718개 제목), 상세 페이지 199개를 내장했습니다. 신규 Remothered: Red Nun's Legacy, SCP: Project Pneuma Demo, Persona 3 Reload를 반영하고 엘든 링 ERSS-FG의 지원 파일명 안내를 갱신했습니다.
-- Persona 3 Reload는 P3R Enhanced 외부 모드가 필요하다는 수동 설치 안내를 추가했습니다. 모드나 FPS 제한 해제 설정을 자동 적용하지 않습니다.
-- FSR 4 지원 및 Unreal Engine 관련 최신 위키 원문도 포함합니다. 위키 최신 커밋: 288adff191d3f849390c5980853ea73471ccc394.
-- v10 설치를 재설치하면 기존 관리 파일을 게임 폴더의 decky-before-v15-*.zip으로 보관하고, 라이브러리 경로를 0.9.4 방식으로 전환합니다. 사용자 원본 파일 백업과 Steam 실행 옵션 기록은 유지합니다.
+## Changes
 
-## 사용 방법
+- Switched from the OptiScaler v10 development build to the official stable 0.9.4 release.
+- Bundled the SDK 2.4 loader and an experimental FSR 4.1.2 INT8 Lite–only upscaler by default. This configuration was checked in Cyberpunk 2077. Compatibility and performance can vary by game.
+- Standardized the default upscaler name on **FSR 4.1.2 INT8 Lite**. The plugin uses the `fsr31` and `fsr31_12` backends and settings from 0.9.4, omitting v10-only model keys.
+- Updated Korean labels and saved values for all 288 advanced options in 0.9.4.
+- Bundled 720 wiki rows covering 718 distinct titles and 199 detail pages. Added Remothered: Red Nun’s Legacy, SCP: Project Pneuma Demo, and Persona 3 Reload. Updated supported filenames for Elden Ring ERSS-FG.
+- Added manual installation instructions for Persona 3 Reload, which requires the external P3R Enhanced mod. Users must install the mod and change the FPS cap themselves.
+- Included the FSR 4 compatibility and Unreal Engine wiki sources at commit `288adff191d3f849390c5980853ea73471ccc394`.
+- When reinstalling over v10, the plugin saves managed files to `decky-before-v15-*.zip` in the game folder and switches library paths to the 0.9.4 layout. Original file backups and Steam launch option records are preserved.
 
-Decky 개발자 메뉴에서 설치 ZIP을 선택하세요. 플러그인 업데이트만으로 게임 폴더를 바꾸지 않습니다. 일반 게임은 게임을 종료한 뒤 플러그인에서 재설치하면 0.9.4 + Lite 구성이 반영됩니다. 다른 DLL 교체 프로그램과 함께 사용할 경우 기존 구성과 충돌할 수 있으므로 게임별 설치 상태를 확인하세요.
+## Installation
 
-## 이전 버전과 달라지는 기능
+Select the installation ZIP in Decky’s developer menu. Updating the plugin alone leaves game folders unchanged. For most games, exit the game and reinstall through the plugin to apply the 0.9.4 and Lite configuration. If you use other DLL replacement tools, review each game’s installation for conflicts.
 
-- 실시간 제어 모듈의 0.9.4 내부 상태 오프셋 일부가 맞지 않는 것을 확인하여, 이번 버전에서는 해당 모듈과 실행 중 설정 변경을 비활성화했습니다. 설정은 저장 후 게임을 재시작해야 적용됩니다. 게임 로그를 이용한 진단은 유지합니다.
-- 도그마 2의 기존 v10/RDNA 2 전용 구성을 보존합니다. 이 게임은 0.9.4/Lite로 자동 재설치·설정 초기화하지 않으며 안내 메시지를 표시합니다. 이전에 저장한 SteamDeck=0 실행 옵션은 유지됩니다. 도그마 2의 0.9.4 전환은 별도 호환성 확인이 필요합니다.
+## Differences from earlier releases
 
-## DLL 출처
+- Some offsets used by the live control module did not match the internal state of 0.9.4. This release disables that module and in-game settings changes. Save your changes and restart the game to apply them. Game log diagnostics remain available.
+- Dragon’s Dogma 2 retains its dedicated v10 configuration for RDNA 2. The plugin displays a notice and skips automatic reinstallation with 0.9.4 and Lite or a settings reset. Any existing `SteamDeck=0` launch option remains in place. Switching this game to 0.9.4 requires a separate compatibility check.
 
-OptiScaler 0.9.4는 지정 저장소 danielcamilo1/decky-optiscaler의 번들 및 공식 0.9.4 배포와 같은 해시를 사용합니다.
-FSR 4.1.2 INT8 Lite 업스케일러는 공식 SDK 2.4의 수정되지 않은 서명 DLL이 아니라, 다른 FSR 4 모델을 제외하고 Lite만 선택하도록 수정한 로컬 시험 DLL입니다. 원본/변경 파일 해시와 변경 기록은 sdk24/manifest.json 및 sdk24/lite-patch-manifest.json에 있습니다. AMD 고지와 라이선스는 licenses/에 포함합니다.
+## DLL sources
 
-원본 플러그인과 OptiScaler 개발팀은 이 한국어판과 관계가 없습니다. 원본 프로젝트 안내는 README.upstream.md, 저작권과 라이선스는 LICENSE 및 THIRD_PARTY_NOTICES.md를 참고하세요.
+The OptiScaler 0.9.4 hash matches the bundle from `danielcamilo1/decky-optiscaler` and the official 0.9.4 release.
+
+The FSR 4.1.2 INT8 Lite upscaler is a locally modified experimental DLL that excludes other FSR 4 models. AMD’s original SDK 2.4 signature does not cover this modified file. The release records original and modified hashes and changes in `sdk24/manifest.json` and `sdk24/lite-patch-manifest.json`. The `licenses/` directory contains AMD’s notices and licenses.
+
+This Korean edition is independent of the original plugin and OptiScaler development teams. See `README.upstream.md` for the original project and `LICENSE` and `THIRD_PARTY_NOTICES.md` for copyright and license information.

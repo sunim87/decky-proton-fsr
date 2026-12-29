@@ -1,51 +1,53 @@
-# 성능 오버레이 사용법
+# Performance overlay
 
-Decky Proton FSR은 Steam 게임 모드의 MangoApp을 사용합니다. FSR을 켜지 않아도 성능을 표시할 수 있습니다. 내장 오버레이는 처음 설치할 때 꺼져 있습니다.
+**English** · [한국어](OVERLAY.ko.md)
 
-## MangoPeel Neo에서 옮기기
+Decky Proton FSR uses MangoApp in Steam Gaming Mode. The overlay works with FSR on or off. It starts disabled on a fresh installation.
 
-기존 플러그인을 쓰지 않는다면 바로 다음 단계로 넘어가세요.
+## If you already use MangoPeel Neo
 
-1. 기존 설정 파일 `~/homebrew/settings/mangopeel_neo/config.json`을 백업합니다.
-2. Decky Proton FSR의 **오버레이 → 기존 설정 복사**를 누릅니다. 복사할 설정을 읽을 수 있고 아직 자체 설정이 없을 때만 버튼이 표시됩니다.
-3. 복사가 끝나면 기존 MangoPeel Neo 플러그인을 제거합니다. 기존 설정 파일은 보관하세요. 두 플러그인이 동시에 적용되지 않도록 기존 플러그인이 설치돼 있는 동안 내장 기능은 잠깁니다.
+Skip to [overlay levels](#overlay-levels-and-per-game-settings) if you don't use MangoPeel Neo.
 
-## 표시 단계와 게임별 저장
+1. Back up `~/homebrew/settings/mangopeel_neo/config.json`.
+2. In Decky Proton FSR, select **Overlay → Copy existing settings**. This button appears when the plugin can read your existing settings and hasn't saved its own yet.
+3. Once the copy finishes, uninstall MangoPeel Neo and keep its settings file. Decky Proton FSR keeps the built-in overlay locked while the other plugin is installed to prevent both from applying settings at once.
 
-1. **오버레이 → 내장 오버레이 켜기**를 누릅니다. Steam 성능 메뉴 또는 플러그인에서 1~4단계를 선택하세요. 0단계는 기본적으로 숨김입니다.
-2. **프리셋 → Steam 기본 프리셋 사용**을 끕니다. 0단계에서 세부 항목이 보이지 않으면 **HUD 숨기기**도 끕니다.
-3. **L1·R1**으로 14개 편집 항목을 넘기거나 가운데 항목 이름을 눌러 목록을 엽니다. 항목 옆 숫자는 켜 둔 옵션 수입니다. **세부 설정 열기**에서 값을 조절하세요.
-4. 게임 실행 중 **이 게임에 단계 저장**을 켜고 원하는 단계를 고릅니다. 게임별로 기억하는 것은 단계 번호입니다. 같은 단계를 쓰는 게임은 표시 항목과 배치를 공유합니다.
+## Overlay levels and per-game settings
 
-예를 들어 1단계에는 FPS만, 2단계에는 CPU와 GPU 온도도 표시하도록 편집할 수 있습니다. 게임마다 원하는 단계를 지정하면 게임을 전환할 때 해당 설정을 불러옵니다.
+1. Select **Overlay → Enable built-in overlay**. Choose level 1–4 in Steam's Performance menu or in the plugin. Level 0 hides the overlay by default.
+2. Turn off **Presets → Use Steam presets**. If the controls are hidden at level 0, turn off **Hide HUD** as well.
+3. Use **L1** and **R1** to cycle through the 14 categories, or select the category name in the middle to open the list. The number next to each category counts enabled options. Select **Show details** to edit them.
+4. While a game is running, enable **Save level for this game** and choose a level. Each game stores its **level number**. Games assigned to the same level share the metrics and layout.
 
-표시 순서를 바꾸려면 **A**로 항목을 선택하고 방향키로 이동하세요. **A**를 다시 누르면 저장하고 **B**를 누르면 취소합니다.
+For example, you can show only FPS at level 1 and add CPU and GPU temperatures at level 2. Assign each game to the level you want. The overlay switches levels when you switch games.
 
-## 글자와 색상
+To reorder items, press **A** to select one and move it with the D-pad. Press **A** again to save or **B** to cancel.
 
-- **글꼴 → 텍스트 윤곽선 두께**를 켜면 **색상 → 텍스트 윤곽선 색상**을 설정할 수 있습니다.
-- 검정은 명도 0%, 흰색은 명도 100%입니다. 색상이 잘 보이지 않으면 명도를 50% 근처로 옮기고 채도를 높인 다음 색상 막대를 조절합니다. 위쪽 견본과 색상 코드로 실제 선택값을 확인하세요.
-- **현재 단계 초기화**는 선택한 단계만 기본값으로 되돌립니다. 이 단계를 공유하는 게임에도 반영됩니다.
+## Text and colors
 
-## 끄기와 복원
+- Enable **Font → Text Outline Thickness** to adjust **Colors → Text Outline Color**.
+- At 0% lightness, every hue looks black. At 100%, every hue looks white. If you can't see the color change, set lightness near 50%, increase saturation, then move the hue slider. Check the swatch and color code above it.
+- **Reset current level** restores the selected level's defaults. This affects all games that share that level.
 
-**내장 오버레이 끄기**를 누르면 현재 단계의 Steam 설정으로 복원합니다. 편집 내용은 `~/homebrew/settings/Decky Proton FSR/overlay.json`에 남습니다. 다른 도구에서 수정한 설정이나 손상된 복구 기록은 덮어쓰지 않습니다.
+## Disable the overlay and restore Steam settings
 
-## 연결이 늦어질 때
+Select **Disable built-in overlay** to restore Steam's settings for the current level. Your edits remain in `~/homebrew/settings/Decky Proton FSR/overlay.json`. The plugin leaves settings changed by another tool and damaged recovery records untouched.
 
-| 표시 | 확인할 내용 |
-|---|---|
-| 대기 중 | 게임 모드에서 게임을 실행하고 Steam 성능 메뉴의 표시 단계를 1~4 중 하나로 바꿔 보세요. Steam이 성능 설정을 불러오면 자동으로 다시 연결합니다. |
-| 호환 모드로 연결 | Steam에서 1~4단계를 선택했는데 MangoApp에 초기 숨김 값만 남은 경우에 나타납니다. 누르면 이번 세션 동안 Steam 표시 단계를 따릅니다. 연결되면 **호환 모드**로 표시되고 정상 설정을 감지하면 일반 모드로 돌아갑니다. |
-| 확인 필요 | 기존 오버레이 플러그인의 설치 여부를 읽을 수 없어 적용을 일시 중지한 상태입니다. Decky 플러그인 폴더의 읽기 권한을 확인하세요. |
-| 외부 관리 | 기존 MangoPeel 설치 여부를 확인하세요. 설정 복사를 먼저 마친 뒤 사용할 플러그인 하나만 남기세요. |
-| 사용 중 | 설정 파일에 연결된 상태입니다. 게임 내 센서 표시 여부는 기기와 운영체제에 따라 달라집니다. |
+## Connection and saving
 
-Steam 성능 설정에 연결되기 전에도 Steam이 기록한 단계를 읽을 수 있으면 편집할 수 있습니다. 플러그인에서 단계를 바꾸거나 게임별로 저장하려면 연결이 완료돼야 합니다.
+| Status or action | What to check |
+| --- | --- |
+| Waiting | Start a game in Gaming Mode and choose level 1–4 in Steam's Performance menu. The plugin reconnects when Steam loads the settings. |
+| Connect in compatibility mode | This appears if Steam has selected level 1–4 but MangoApp still reports the initial hidden state. Select it to follow Steam's level for this session. The status changes to **Compatibility**. Normal operation resumes when the plugin detects the usual settings. |
+| Check required | The plugin paused the overlay because it couldn't check for another overlay plugin. Check read permissions on the Decky plugins folder. |
+| External | Check whether MangoPeel is installed. Finish copying any settings you want to keep, then leave only one overlay plugin installed. |
+| Active | The configuration file is connected. The sensors available in a game depend on the device and operating system. |
 
-- **오버레이 다시 연결**이 표시되면 해당 버튼을 누르세요. Steam이 단계 변경을 거절하면 마지막으로 확인한 단계가 유지됩니다. 연결 후 원하는 단계를 다시 선택하세요.
-- 저장 응답이 늦으면 플러그인이 저장된 값을 다시 확인합니다. 저장 실패 안내가 남아 있으면 **저장 다시 시도**를 누르세요.
+You can edit a level before the connection is ready if the plugin can read the level Steam recorded. Wait for the connection to finish before switching levels in the plugin or saving a level for a game.
 
-## 검증 범위
+- If **Reconnect overlay** appears, select it. If Steam rejects a level change, the plugin keeps the last confirmed level. Select the desired level again after reconnecting.
+- If saving takes longer than expected, the plugin checks the saved values. Select **Retry save** if the error persists.
 
-SteamOS 3.10.3을 사용하는 스팀덱 OLED와 리전고2에서 v0.1.10 설치 후 오버레이 2단계가 작동하는 것을 확인했습니다. 앞서 스팀덱 OLED의 SteamOS 3.9.10에서는 색상 편집 화면도 확인했습니다. SteamOS 3.8은 모의 환경에서 설정 형식과 연결 복구를 점검했습니다. 표시 가능한 센서는 기기와 운영체제에 따라 다릅니다.
+## Verification
+
+After installing v0.1.10, we confirmed that level 2 worked on a Steam Deck OLED and a Legion Go 2 running SteamOS 3.10.3. Earlier checks on a Steam Deck OLED running SteamOS 3.9.10 also covered the color editor. The SteamOS 3.8 checks used a simulated environment to test the settings format and reconnection. Sensor availability varies by device and operating system.

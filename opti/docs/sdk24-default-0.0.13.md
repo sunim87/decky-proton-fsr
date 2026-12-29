@@ -1,32 +1,33 @@
-# v0.0.13 — 공식 SDK 2.4 기본 적용
+# v0.0.13 · Official SDK 2.4 by default
 
-v0.0.12 위키 갱신판의 게임 목록 717행, 상세 페이지 198개와 OptiPatcher 갱신을 유지합니다.
+**English** · [한국어](sdk24-default-0.0.13.ko.md)
 
-시험판에서 검증한 AMD 서명 SDK 2.4 loader 2.3.0.4555 및 upscaler 4.1.2.4555를 기본 제공하며, 기본 설치/재설치에 INT8 Lite 모델(Fsr4Model=3), INT8 경로(Fsr4GpuSupport=4), SDK 직접 로드를 적용합니다. 별도 시험판 적용 버튼이 필요하지 않습니다. 프레임 생성은 자동 활성화하지 않습니다.
+This release retains the 717 catalog rows, 198 detail pages, and OptiPatcher update from the v0.0.12 wiki refresh.
 
-기존 DLL 캐시를 재사용하지 않으며, 두 DLL의 크기와 SHA-256을 확인합니다. 기본 빌드 복원은 loader/upscaler 및 관련 설정을 함께 복원하고 실패 시 되돌립니다. 기존 시험판이 적용된 게임은 검증된 시험판 백업을 먼저 복원한 다음 새 기본값으로 재설치합니다. 백업이 손상된 경우 중단합니다. 사용자가 따로 선택한 커뮤니티 빌드는 재설치 시 유지됩니다.
+It bundles the AMD-signed SDK 2.4 loader 2.3.0.4555 and upscaler 4.1.2.4555 verified in the experimental release. Fresh installations and reinstalls use the INT8 Lite model (`Fsr4Model=3`), the INT8 path (`Fsr4GpuSupport=4`), and direct SDK loading by default. This removes the need for a separate button to apply the trial build. Frame generation stays off unless enabled separately.
 
-공식 지원 확장 대상은 RX 6000 및 일부 APU입니다. Steam Deck은 명시된 공식 지원 대상이 아니며 실제 FSR 4 활성화/성능은 게임 로그로 확인해야 합니다. FSR 3 대체 실행이나 끊김 개선을 보장하지 않습니다.
+The plugin bypasses the old DLL cache and checks the size and SHA-256 hash of both DLLs. Restoring the default build restores the loader, upscaler, and related settings together and rolls back if the operation fails. For games using the experimental release, the plugin first restores the verified backup from that release, then reinstalls with the new defaults. A damaged backup stops the operation. Reinstallation preserves a community build you selected separately.
 
-출처: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0
-원본 DLL 및 해시는 sdk24/manifest.json, 라이선스는 licenses/AMD-FSR-SDK-2.4-* 파일에 포함되어 있습니다.
+The official support expansion covers RX 6000 GPUs and selected APUs. Steam Deck is absent from the explicit support list. Check the game log for FSR 4 activation and performance. This release cannot guarantee an FSR 3 fallback or reduced stuttering.
 
-## 최종 수정 사항
+See the [FidelityFX SDK 2.4 release](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/releases/tag/v2.4.0). The `sdk24/manifest.json` file lists the original DLLs and their hashes. The license files are under `licenses/AMD-FSR-SDK-2.4-*`.
 
-- 업스케일러 강제 지정 이름을 `FSR 4.1.2 INT8 Lite`로 통일했습니다.
-- DLL 경로 대소문자 비교 오류로 기본 Lite 설정이 `FSR 3.X/4`로 표시되던 문제를 수정했습니다.
-- 스팀덱 스텔라 블레이드 실행 상태에서 공식 SDK의 `4.1.2`가 선택된 것을 확인했습니다. 드라이버의 `4.1.2 *`는 별도 목록이며 현재 선택되지 않았습니다. INT8 Lite 강제 설정과 컨텍스트 생성 성공도 확인했습니다. 모델 내부 실행을 별도로 추적하거나 다른 게임의 성능까지 검증한 것은 아닙니다.
+## Final fixes
 
-## 드래곤즈 도그마 2 전용 설정
+- Standardized the forced upscaler name on `FSR 4.1.2 INT8 Lite`.
+- Fixed a case-sensitive DLL path comparison that displayed the default Lite configuration as `FSR 3.X/4`.
+- In Stellar Blade on Steam Deck, we confirmed that the official SDK’s `4.1.2` entry was selected. The driver’s `4.1.2 *` entry was listed separately and remained unselected. We also confirmed the forced INT8 Lite settings and successful context creation. These checks did not trace internal model execution or measure performance in other games.
 
-DD2.exe가 있는 게임 폴더에만 FSR 4.1.2의 RDNA 2용 INT8 모델(Fsr4Model=2)을 적용합니다. 다른 게임의 INT8 Lite 기본값(Fsr4Model=3)은 유지합니다. 프레임 생성은 플러그인에서 끄며, 설치 시 기존 게임 config.ini의 FSR3_FrameGeneraion 키가 있으면 OFF로 저장하고 원본은 config.ini.before-decky-dd2-profile에 보관합니다. 다른 게임 그래픽 설정은 유지합니다.
+## Dragon’s Dogma 2 profile
 
-도그마 2 전용 구성에는 RestoreComputeSignature=true 및 RestoreGraphicSignature=true도 포함됩니다. 두 옵션만으로는 증상이 해결되지 않았으나, 프레임 생성을 끈 상태에서 모델을 RDNA 2 INT8로 변경한 뒤 사용자가 깜박임 해소를 확인했습니다. 각 옵션의 독립적인 효과나 모든 구간의 성능을 입증한 것은 아닙니다.
+Only game folders containing `DD2.exe` use the FSR 4.1.2 INT8 model for RDNA 2 (`Fsr4Model=2`). Other games retain the default INT8 Lite model (`Fsr4Model=3`). The plugin turns off frame generation. During installation, if the existing game `config.ini` contains the key `FSR3_FrameGeneraion`, the plugin saves the original as `config.ini.before-decky-dd2-profile` and sets that key to `OFF`. Other graphics settings remain intact.
 
-설치·재설치, 기본 빌드 복원, 설정 초기화 및 위키 자동 설정에서도 게임 전용 모델을 유지합니다. 업스케일러 항목에는 ‘FSR 4.1.2 INT8 RDNA 2 — 도그마 2’로 표시됩니다. 게임 내 FSR 3 프레임 생성은 다시 켜지 말고 사용하세요.
+This profile also includes `RestoreComputeSignature=true` and `RestoreGraphicSignature=true`. These two settings alone did not resolve the flickering. With frame generation off, the user reported that switching to the RDNA 2 INT8 model stopped the flickering. The tests did not isolate each setting’s effect or establish performance throughout the game.
 
-## 도그마 2 그래픽 설정 유지
+Installation, reinstallation, restoring the default build, resetting settings, and applying the wiki defaults all retain the game-specific model. The upscaler appears as **FSR 4.1.2 INT8 RDNA 2 — Dragon’s Dogma 2**. Keep the in-game FSR 3 frame generation setting turned off.
 
-도그마 2 자동 설치 계획의 Steam 실행 옵션에 SteamDeck=0을 추가했습니다. 해당 기기에서 자동 최적화 메시지와 ‘퍼포먼스 중시’ 프리셋 초기화가 멈추고 그래픽 설정이 유지되는 것을 사용자가 확인했습니다. FSR 4.1.2 RDNA 2 INT8(model=2) 및 프레임 생성 꺼짐 구성은 유지합니다.
+## Keep Dragon’s Dogma 2 graphics settings
 
-실행 옵션 병합 시 SteamDeck=0은 %command% 앞에 배치하고 기존 SteamDeck 값만 교체합니다. 사용자 실행 래퍼, 게임 인수, DLL 오버라이드는 유지하며 반복 적용 시 중복되지 않습니다. 다른 게임에 자동 추가하지 않습니다. 플러그인 업데이트 후에는 도그마 2의 시작 옵션 적용 단계도 실행해야 하며, 현재 연결된 스팀덱에는 이미 이 옵션이 저장되어 있습니다.
+The automatic installation plan for Dragon’s Dogma 2 adds `SteamDeck=0` to Steam launch options. On the test device, the user confirmed that the automatic optimization message stopped appearing, the preset stopped reverting to performance priority, and the graphics settings persisted. FSR 4.1.2 RDNA 2 INT8 (`model=2`) remains selected and frame generation remains off.
+
+When merging launch options, the plugin puts `SteamDeck=0` before `%command%` and replaces only an existing `SteamDeck` value. It preserves custom launch wrappers, game arguments, and DLL overrides, and avoids duplicates on repeated applications. This release adds the option automatically only for Dragon’s Dogma 2. After updating the plugin, run the launch options step for Dragon’s Dogma 2 as well. The test Steam Deck already had the option saved.

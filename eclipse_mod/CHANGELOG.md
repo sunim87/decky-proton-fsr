@@ -1,69 +1,71 @@
-# 변경 내역
+# Decky Eclipse · Standalone changelog
+
+**English** · [한국어](CHANGELOG.ko.md)
 
 ## v0.2.8 — 2026-12-14
 
-- 처음 열 때 배포 목록과 검증된 설치 규칙을 자동으로 갱신합니다. 동봉 목록에서 주소가 바뀐 게임 5종도 업데이트했습니다.
-- 니드 포 스피드 히트는 보안 경고로 새 설치를 보류했습니다. 기존 설치분의 복구는 유지합니다.
-- 사이버펑크 2077과 던워커에서 배포본을 직접 선택할 수 있습니다. 빌드 정보가 다른 경우 안내합니다.
-- Steam AppID와 필수 경로 확인을 강화하고, 일부 게임 정보나 캐시가 손상돼도 다른 게임을 표시합니다.
-- 게임 업데이트 도중 파일 교체를 중단하고, 빌드가 바뀐 게임에 이전 원본을 덮어쓰지 않습니다. 비 Steam 게임의 배포 정보가 없어져도 설치 기록으로 복구할 수 있습니다.
-- 복구된 파일을 검사하고 작업이 끝나면 해당 백업을 정리합니다. 복사 중 중단된 작업의 임시 파일도 구분합니다.
-- 시작 옵션 저장을 다시 확인하고 계정 혼동, 중복 환경 변수, 복구와 자동 설정의 충돌을 방지합니다. 다른 게임의 미완료 작업이 새 설치를 막지 않습니다.
+- Added automatic refresh of the release catalog and verified install rules on first open. Updated the bundled download URLs for five games.
+- Put new installations of Need for Speed Heat on hold after a security warning. Existing installations can still be restored.
+- Added a release selector for Cyberpunk 2077 and The Blood of Dawnwalker, with a warning when builds differ.
+- Strengthened checks for Steam App IDs and required paths. Corrupt game data or cache entries no longer hide other games.
+- Stopped file replacement during game updates and prevented older originals from overwriting files after a build change. Non-Steam games can be restored from the install record even if the release disappears from the catalog.
+- Added verification of restored files and cleanup of the corresponding backups on completion. The plugin also identifies temporary files from interrupted copies.
+- Added a second check after saving launch options. Prevented Steam account mix-ups, duplicate environment variables, and conflicts between restoration and automatic setup. Unfinished work for another game no longer blocks a new installation.
 
 ## v0.2.7 — 2026-11-10
 
-- 배포 사이트의 새 서드파티 분류를 인식하도록 수정했습니다. 검증된 사이버펑크 2077 2.5 포트와 더 위쳐 3를 새로고침 후에도 자동 설치할 수 있습니다.
+- Recognized the distribution site’s new third-party category. The verified Cyberpunk 2077 2.5 port and The Witcher 3 remain eligible for automatic installation after a refresh.
 
 ## v0.2.6 — 2026-11-09
 
-- 새로고침할 때 GitHub의 검증된 설치 규칙을 함께 받아옵니다.
-- 규칙이 없거나 배포 파일 정보와 일치하지 않으면 검증 대기로 표시합니다. 갱신 실패 시 마지막으로 확인한 규칙을 사용합니다.
+- Added verified install rules from GitHub to the catalog refresh.
+- Added the **Awaiting verification** status for releases with missing or mismatched rules. If a refresh fails, the plugin uses the last verified rules.
 
 ## v0.2.5 — 2026-11-06
 
-- 스텔라 블레이드 1.4.1 물 표면 수정 ZIP을 반영했습니다.
-- 사이버펑크 2077 2.5 비공식 포트와 더 위쳐 3 Steam DX12 5.0.16을 추가했습니다.
-- 확인한 기타 모드 배포본만 자동 설치하며, 기존 백업으로 원상 복구할 수 있습니다.
-- Steam Deck의 테스트 폴더에서 세 배포본의 다운로드·설치·복구를 확인했습니다. 사이버펑크 2077 2.5는 실제 게임 폴더에서도 설치·복구를 완료했으며, 대상 7개 경로의 파일 내용과 존재 여부가 테스트 전과 일치했습니다.
+- Updated the Stellar Blade 1.4.1 ZIP with the water surface fix.
+- Added the unofficial Cyberpunk 2077 2.5 port and The Witcher 3 for Steam DX12 version 5.0.16.
+- Enabled automatic installation for verified releases in the other mods category. Existing backups remain available for restoration.
+- Verified downloads, installation, and restoration for all three releases in test folders on Steam Deck. The Cyberpunk 2077 2.5 port also passed installation and restoration in the actual game folder. All seven target paths matched their original contents and file presence after restoration.
 
 ## v0.2.4 — 2026-10-25
 
-- 빌드가 다른 게임도 모드 설치 버튼을 활성화했습니다.
-- 설치 전에 `설치된 게임 버전과 모드 지원 버전이 다릅니다. 설치하시겠습니까?` 팝업과 두 버전을 표시합니다.
-- **예**를 선택한 요청만 빌드 불일치 설치를 허용합니다. **아니오** 또는 창 닫기는 다운로드·파일 변경 없이 취소합니다.
-- 주황색 `빌드 다름` 표시, 원본 백업, 원상 복구를 유지합니다.
+- Enabled the install button when the game build differs from the target build.
+- Added a confirmation dialog showing both versions and asking “This mod targets another game build. Install anyway?”
+- Required **Yes** to proceed with that installation. Selecting **No** or closing the dialog cancels without downloading or changing files.
+- Kept the orange **Build mismatch** indicator, original file backups, and restore option.
 
 ## v0.2.3 — 2026-10-25
 
-- 게임 목록과 설정 화면의 상태를 녹색 `지원`, 주황색 `빌드 다름`, 빨간색 `지원안함`으로 표시합니다.
-- 빌드 불일치 게임은 지원 개수와 별도로 집계합니다.
-- 비 Steam 게임이나 빌드 정보가 없는 배포본은 빌드 불일치로 단정하지 않습니다.
+- Added color-coded status indicators to the game list and settings screen. Green means **Supported**, orange means **Build mismatch**, and red means **Unsupported**.
+- Counted games with a build mismatch separately from supported games.
+- Avoided reporting a mismatch for non-Steam games or releases without build information.
 
 ## v0.2.2 — 2026-10-25
 
-- Proton, Steam Linux Runtime, Steamworks 재배포 패키지, ProtonPlus 등 실행·관리 도구를 게임 목록에서 제외합니다.
-- `compatibilitytool.vdf`를 가진 사용자 호환성 도구도 제외합니다.
-- 이름에 Proton이 포함된 실제 게임은 단어만으로 제외하지 않습니다.
+- Excluded tools such as Proton, Steam Linux Runtime, Steamworks Common Redistributables, and ProtonPlus from the game list.
+- Excluded custom compatibility tools containing `compatibilitytool.vdf`.
+- Kept games whose titles happen to contain the word “Proton.”
 
 ## v0.2.1 — 2026-10-25
 
-- Decky 내장 Python에서 발생한 `CERTIFICATE_VERIFY_FAILED` 오류를 수정했습니다.
-- SteamOS 시스템 CA 저장소를 명시적으로 읽고 certifi 공개 CA 묶음을 동봉합니다.
-- 인증서 검증과 호스트 이름 검증을 유지합니다.
+- Fixed `CERTIFICATE_VERIFY_FAILED` in Decky’s embedded Python.
+- Added explicit loading of the SteamOS system CA store and bundled certifi’s public CA certificates.
+- Kept certificate and hostname verification enabled.
 
 ## v0.2.0 — 2026-10-25
 
-- 58개 게임 전체의 자동 다운로드·압축 해제·백업·설치·복구 규칙을 추가했습니다.
-- Steam Deck 프리셋 선택, 필요한 시작 옵션, Proton DLL, 제외 파일, 추가 압축 파일을 처리합니다.
-- Starfield 필수 추가 텍스처 설치를 지원합니다.
-- 대용량 구간 다운로드·재시도, SHA-256 검사, 실패 복구와 재시작 후 복구 기록을 지원합니다.
-- 실제 배포 파일로 58개 게임의 테스트 폴더 설치·복구를 검사했습니다.
+- Added automatic download, extraction, backup, installation, and restore rules for all 58 games.
+- Added handling for Steam Deck presets, required launch options, Proton DLLs, excluded files, and additional archives.
+- Added support for Starfield’s required extra textures.
+- Added chunked downloads and retries for large files, SHA-256 checks, rollback on failure, and recovery records that survive restarts.
+- Tested installation and restoration in test folders using the actual archives for all 58 games.
 
 ## v0.1.1 — 2026-10-25
 
-- 설치된 게임 목록과 게임별 설치·복구 화면, 색상 상태, 전체 진행률과 작업 내용을 추가했습니다.
+- Added the installed games list, per-game install and restore screens, color-coded status indicators, overall progress, and task details.
 
 ## v0.1.0 — 2026-10-25
 
-- 독립 Decky Eclipse 플러그인의 첫 버전입니다.
-- 배포 목록 58개 조회와 Expedition 33의 지정 빌드 자동 설치·복구를 제공했습니다.
+- Released the first standalone Decky Eclipse plugin.
+- Listed 58 releases and supported automatic installation and restoration for the specified build of Expedition 33.

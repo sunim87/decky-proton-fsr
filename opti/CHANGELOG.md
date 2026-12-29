@@ -1,91 +1,96 @@
 # Changelog
 
+**English** · [한국어](CHANGELOG.ko.md)
+
+This is the release history of the standalone Decky OptiScaler plugin. For the integrated version, see the [Opti guide](README.md) and [Decky Proton FSR releases](https://github.com/sunim87/decky-proton-fsr/releases).
+
 ## 0.0.27 · 2026-12-20
 
-### 게임 목록과 조작
-- 게임명, 한글 별칭, Steam 앱 ID 검색과 즐겨찾기 고정, 카드·목록 보기, 저장소별 필터, 이름·최근 플레이·용량 정렬을 추가했습니다.
-- 게임 설정에서 돌아오면 검색어와 필터, 선택했던 게임을 유지합니다. D패드로 아래쪽 이동이 안 되거나 목록 끝으로 선택이 튀는 문제를 고쳤습니다.
-- 실행 상태와 설치 상태를 구분합니다. DLL 중복이나 누락, 설정 파일 오류가 있으면 ‘점검 필요’로 표시합니다.
+### Game list and controls
 
-### 설정과 프로필
-- 게임별 화질·FPS 프로필 A/B를 저장하고 이름을 지정하거나 삭제할 수 있습니다. 복원 전에 두 프로필과 현재 설정의 차이를 비교할 수 있습니다.
-- 고급 설정 289개를 한글 이름·INI 키·선택지로 검색할 수 있습니다. ‘변경만 보기’, 항목별 자동값 복원, 섹션 초기화 미리보기도 추가했습니다.
-- 탭 이동, 패널 닫기, 게임 시작·종료 때 입력하던 FPS 제한값이 사라지거나 다른 게임에 저장되는 문제를 수정했습니다.
-- 여러 설정 파일을 합쳤을 때 다른 모드의 같은 이름 항목이 변경되는 문제를 고쳤습니다. 한글 주석과 원래 인코딩, 줄바꿈을 보존합니다.
+- Added search by game title, Korean alias, or Steam App ID. You can pin favorites, switch between cards and a list, filter by storage device, and sort by name, last played, or size.
+- Returning from a game's settings preserves the search query, filters, and selection. Fixed D-pad navigation getting stuck or jumping to the end of the list.
+- Running and installation status are now separate. Duplicate or missing DLLs and configuration file errors trigger **Needs review**.
 
-### 호환성과 게임별 설정
-- 내장 위키가 725개에서 726개 게임으로, 연결된 상세 문서가 204개에서 206개로 늘었습니다. Silver Palace를 추가하고 Infinity Nikki 상세 정보를 복구했습니다.
-- 설치하지 않은 게임도 ‘호환성’ 탭에서 권장 DLL, 특수 설치 경로, 필수 구성과 주의사항을 확인할 수 있습니다. 한글 검색어를 등록한 게임은 87개입니다.
-- 원작·후속작·리마스터·체험판을 구분하고, 판본이나 설치 위치가 불분명하면 자동 선택을 보류합니다. 특수 경로 12개의 폴더와 필요한 실행 파일을 다시 확인합니다.
-- OptiPatcher 0.42의 팬텀 블레이드 제로 Reflex 호환 수정본을 반영했습니다. Need for Speed Unbound와 Wild Hearts의 Linux용 DLL, Palworld와 일부 Unity 게임의 시작 옵션을 조정했습니다.
-- Atlas Fallen: Reign Of Sand, Gears of War: Reloaded, EA Sports WRC, Minecraft RTX는 자동 설치를 막고 이유를 표시합니다. 수동 설정은 열 수 있습니다.
+### Settings and profiles
 
-### 설치·복원과 Steam 시작 옵션
-- 위키 설정만 다시 적용할 때는 DLL을 재설치하지 않습니다. 기존 설정 유지 시 같은 런타임을 재설치해도 INI와 선택한 FSR 4 빌드를 보존합니다.
-- 재설치·제거 전에 사용자가 교체한 관리 파일을 확인합니다. 변경이 확인된 파일은 decky-modified-files 폴더에 따로 보관하고, 원본 백업과 설치 기록이 맞지 않으면 변경을 중단합니다.
-- 게임 업데이트로 실행 파일이 이동해도 기존 설치 위치와 시작 옵션 백업을 찾도록 개선했습니다. 다른 모드의 DLL, 스크립트, 라이선스 파일도 보호합니다.
-- 게임 실행 인수, gamescope와 환경 변수, 다른 DLL 재정의 값을 보존합니다. Steam이 시작 옵션 복원을 거부하면 백업을 남겨 ‘설치 안내’에서 비교하고 다시 복원할 수 있습니다.
+- Save, name, or delete A/B profiles for each game's image quality and FPS limit. Compare the two profiles with each other and with the current settings before restoring one.
+- Search 289 advanced settings by Korean label, INI key, or option value. Added a **Changes only** filter, the ability to return individual settings to automatic values, and a preview of section resets.
+- Fixed an issue where switching tabs, closing the panel, or starting or exiting a game could discard an FPS limit being edited or save it to the wrong game.
+- Fixed edits affecting a setting with the same name in a different mod when multiple configuration files were combined. Preserved Korean comments, original encoding, and line endings.
 
-### FSR 4와 진단
-- FSR 4.1.2 INT8 Lite 표시 전에 실제 DLL과 설정 경로를 확인합니다. RDNA 3·3.5에서 기존 Lite 선택이 풀리는 문제를 수정했습니다.
-- 플러그인이 관리하는 SDK 파일 6개를 검사하고 손상 시 확인을 거쳐 복원할 수 있습니다. REFramework와 OptiPatcher의 파일 설치 여부와 로딩 설정을 구분합니다.
-- 진단 화면에서 설정과 마지막 실행 로그, 업스케일러 로드·초기화·실패 기록을 구분합니다. 이전 실행의 오류와 프레임 생성 상태가 새 실행에 섞이지 않도록 했습니다.
-- 진단 요약은 게임 이름, 경로, 시작 옵션, 로그 원문을 제외하고 복사할 수 있습니다.
+### Compatibility and game-specific settings
+
+- Expanded the bundled wiki from 725 to 726 games and from 204 to 206 linked detail pages. Added Silver Palace and recovered the Infinity Nikki details.
+- The **Compatibility** tab now shows recommended DLLs, custom installation paths, prerequisites, and warnings for games you haven't installed. Added Korean search terms for 87 games.
+- Distinguished original games, sequels, remasters, and demos. Automatic selection pauses when the edition or installation location is unclear. The plugin rechecks folders and required executables for the 12 special installation paths.
+- Included the OptiPatcher 0.42 Reflex compatibility fix for Phantom Blade Zero. Adjusted Linux DLL choices for Need for Speed Unbound and Wild Hearts, and launch options for Palworld and several Unity games.
+- Disabled automatic installation for Atlas Fallen: Reign of Sand, Gears of War: Reloaded, EA Sports WRC, and Minecraft RTX. Each entry explains why, and manual settings remain available.
+
+### Installation, recovery, and Steam launch options
+
+- Reapplying wiki settings leaves DLLs in place. When you choose to keep settings, reinstalling the same runtime preserves the INI and the selected FSR 4 build.
+- Before reinstalling or uninstalling, the plugin checks whether you replaced any files it manages. It saves modified files separately in `decky-modified-files` and stops if the original backup and installation record disagree.
+- Improved detection of the original installation folder and launch option backup after a game update moves the executable. Protected DLLs, scripts, and license files from other mods.
+- Preserved game arguments, gamescope options, environment variables, and other DLL overrides. If Steam rejects a launch option restore, the plugin keeps the backup so you can compare and retry from the setup guide.
+
+### FSR 4 and diagnostics
+
+- The plugin checks the DLL and configured path before displaying FSR 4.1.2 INT8 Lite. Fixed an issue that cleared an existing Lite selection on RDNA 3 and 3.5.
+- Added checks for all six SDK files managed by the plugin. You can confirm a repair if a file is damaged. For REFramework and OptiPatcher, the plugin shows separately whether the files are present and whether loading is enabled.
+- Diagnostics distinguish saved settings from the latest session log and list upscaler loading, initialization, and failures separately. Errors and frame generation status from previous sessions no longer carry over.
+- You can copy a diagnostic summary that omits game names, file paths, launch options, and raw logs.
 
 ## 0.0.26 · 2026-12-14
 
-- 공식 위키 7a0d3d5의 726행에서 내용이 같은 Smalland 행 하나를 제외하고 게임 725개와 상세 문서 204개를 반영했습니다. Horizon Zero Dawn 원작과 리마스터의 자동 선택을 구분했습니다.
-- Slitterhead에 FSR3 입력용 OptiPatcher를 지정하고 Dawn of War IV의 DLSS 스푸핑을 설정했습니다. Guns of Eschaton 정식 명칭과 Darktide의 FSR3.1 표기를 반영했습니다.
-- Path of Exile 2의 세 가지 입력과 XeFG·HUDFix 조건, 명일방주 엔드필드의 Nvngx FG 파일 백업·교체 조건을 안내합니다. Doom The Dark Ages의 프레임 생성 비권장 문구를 올바르게 처리합니다.
-- 레드 데드 리뎀션 2는 DX12 기본 설정을 유지합니다. Windows에서 보고된 시작 오류의 조건부 해결책을 표시합니다.
-- 공식 OptiPatcher 0.42 f012ad9를 동봉하고 설치·업데이트·해제 시 파일 소유권과 백업을 확인합니다. 기존 수동 설치 파일을 보존하고 설정 초기화 시 관리 중인 ASI 로딩을 유지합니다.
-- OptiScaler 0.9.5와 SDK 2.4, FSR 4.1.2 INT8 Lite 기본값을 유지합니다. 게임에 설치한 FSR DLL 및 압축 해제 캐시 검증을 강화하고 손상된 설치 기록이 있을 때 제거를 중단합니다.
-- 34개 섹션의 289개 설정을 대조해 라이브러리 경로 15개를 다시 표시합니다. GPU 제조사 ID와 프레임 시간 입력 값을 공식 코드에 맞췄습니다.
-- 위키 설정 저장 실패가 성공으로 표시되는 문제를 수정했습니다. INI의 주석과 줄바꿈을 보존하고, Steam 실행 옵션을 병합할 때 기존 인자와 다른 DLL 설정을 유지합니다.
-- GitHub 개발 브랜치 c8603e5의 변경사항을 검토했습니다. v10 전용 기능과 실시간 제어 ASI는 안정판 패키지에서 제외합니다.
+- Synced 725 games and 204 detail pages from the 726 rows of the official wiki at `7a0d3d5`, excluding one duplicate Smalland row. Automatic selection now distinguishes Horizon Zero Dawn from its remaster.
+- Selected OptiPatcher for FSR 3 input in Slitterhead and configured DLSS spoofing for Dawn of War IV. Updated the official Guns of Eschaton title and the FSR 3.1 label for Darktide.
+- Documented the three input methods and XeFG and HUDFix requirements for Path of Exile 2, plus when to back up and replace Nvngx FG files in Arknights: Endfield. Fixed how the plugin handles advice against using frame generation in DOOM: The Dark Ages.
+- Kept DX12 as the default for Red Dead Redemption 2. Added a conditional workaround for startup errors reported on Windows.
+- Bundled official OptiPatcher 0.42 build `f012ad9`. Installation, updates, and removal now check file ownership and backups. Preserved manually installed files and kept managed ASI loading enabled when resetting settings.
+- Kept OptiScaler 0.9.5, SDK 2.4, and FSR 4.1.2 INT8 Lite as defaults. Strengthened checks on installed FSR DLLs and the extraction cache. Removal stops if the installation record is corrupt.
+- Checked 289 settings across 34 sections and restored the display of 15 library paths. Aligned GPU vendor IDs and frame time inputs with the official code.
+- Fixed failed wiki settings saves appearing as successful. Preserved INI comments and line endings, existing Steam launch arguments, and other DLL overrides during merges.
+- Reviewed the upstream development branch at `c8603e5`. The stable package excludes v10-only features and the live control ASI.
 
 ## 0.0.24 · 2026-12-09
 
-- OptiScaler 위키 0014103의 호환성 항목 724개와 상세 문서 203개를 반영했습니다.
-- Rayman Legends Retold의 FSR 입력 비활성화와 DXGI 스푸핑 해제를 반영하고, Satisfactory에 DX12 시작 옵션을 연결했습니다.
-- 레드 데드 리뎀션 2의 기본 DX12 설치에서 Vulkan의 OptiPatcher 절차를 분리했습니다. 연운의 외부 ASI 및 NieR Automata의 필수 모드는 설치 화면에 안내합니다.
-- 공식 GitHub 개발 브랜치 a50c3d8의 변경사항을 대조했습니다. 개발판의 코드 수정은 안정판 0.9.5 DLL에 포함되지 않습니다.
+- Synced 724 compatibility entries and 203 detail pages from OptiScaler wiki revision `0014103`.
+- Disabled FSR input and DXGI spoofing for Rayman Legends Retold and added the DX12 launch option for Satisfactory.
+- Separated the Vulkan OptiPatcher steps from the default DX12 installation for Red Dead Redemption 2. Added installation notes about the external ASI for Where Winds Meet and the required mod for NieR: Automata.
+- Reviewed changes in the upstream GitHub development branch at `a50c3d8`. The stable 0.9.5 DLL excludes the development changes.
 
+## 0.0.23 final · 2026-11-28
 
-## 0.0.23 최종판 · 2026-11-28
-
-- 게임 목록 복귀 시 선택한 게임 행의 포커스를 복원하고 설정 탭의 D패드 탐색을 개선했습니다.
-- 위키 지정 설치 경로 12개를 적용했습니다. 기존 설치를 제거한 뒤 자동 재설치할 때 위키 경로를 우선하며, 다른 폴더에 설치가 남아 있으면 올바른 경로를 안내합니다.
-
-- 공식 위키 723개 항목·201개 상세 페이지와 공식 OptiScaler 0.9.5 Quirks 및 최신 개발 브랜치 GameConfigs를 대조했습니다.
-- 위키 목록 계층을 보존해 조건부 설정이 다른 항목에 영향을 주는 문제를 수정했습니다. Avowed·Banishers는 Engine.ini 작업 없이 충돌하는 입력을 다시 켜지 않습니다.
-- Frostpunk 2·Liminalcore의 옛 입력 옵션을 현재 키로 적용합니다. GTX 전용 FF7 Rebirth 옵션은 수동 확인으로 안내합니다.
-- 007 First Light·Space Engineers 2 등의 누락된 설정을 반영합니다. 검은 신화 오공의 표 형식 오류를 복구해 FG 입력을 읽습니다.
-- REFramework 게임은 OptiScaler Insert·REFramework Home 배정을 유지합니다.
-- 위키의 알려진 문제·FG 입력·설치 안내 필드 표시를 수정하고, 수동 확인할 설정을 기본 설치 화면에 표시합니다.
-
+- Restored focus to the selected game when returning to the list and improved D-pad navigation in the settings tab.
+- Added 12 installation paths specified by the wiki. Automatic reinstallation after removal prefers the wiki path. If another installation remains in a different folder, the plugin points you to the correct location.
+- Compared 723 official wiki entries and 201 detail pages against the OptiScaler 0.9.5 Quirks and development branch GameConfigs.
+- Preserved the wiki's nested lists so conditional settings no longer affect unrelated entries. Avowed and Banishers keep conflicting inputs disabled unless the required `Engine.ini` edits are in place.
+- Mapped legacy input options for Frostpunk 2 and Liminalcore to current keys. Flagged GTX-only options for Final Fantasy VII Rebirth for manual review.
+- Restored missing settings for 007 First Light, Space Engineers 2, and other games. Fixed parsing of a malformed table in Black Myth: Wukong to recover frame generation inputs.
+- Kept **Insert** for OptiScaler and **Home** for REFramework in games that use both.
+- Fixed the display of known issues, frame generation inputs, and installation instructions from the wiki. Added settings requiring manual review to the main installation screen.
 
 ## 0.0.22 · 2026-11-28
 
-- 공식 위키 12eac118의 게임 목록 723개와 상세 페이지 201개를 반영했습니다. NieR Automata 및 최신 귀무자·몬스터 헌터 와일즈·프라그마타 등의 안내를 갱신했습니다.
-- 팬텀 블레이드 제로, 위쳐 3, DCS World, Bus Simulator 21, Empire of the Ants, Marvel’s Midnight Suns, Zenless Zone Zero의 위키 지정 설치 폴더에 실행 파일이 있으면 해당 경로를 우선합니다.
-- 기존 설치가 있는 폴더는 삭제·복구를 위해 계속 표시합니다. 조건부 설정과 외부 모드는 위키 안내를 확인할 수 있습니다.
-
+- Synced 723 games and 201 detail pages from official wiki revision `12eac118`. Updated guidance for NieR: Automata, Onimusha: Way of the Sword, Monster Hunter Wilds, Pragmata, and other games.
+- Prioritized the wiki's installation folder when it contains the game executable for Phantom Blade Zero, The Witcher 3, DCS World, Bus Simulator 21, Empire of the Ants, Marvel’s Midnight Suns, and Zenless Zone Zero.
+- Folders with existing installations remain visible for removal and recovery. You can check the wiki notes for conditional settings and external mods.
 
 ## 0.0.21 · 2026-11-23
 
-- 공식 위키의 11월 18일 스냅샷에서 목록 항목 722개와 상세 페이지 200개를 다시 확인했습니다. 자동 설정에 사용되는 모든 INI 키와 값이 플러그인 스키마 검사를 통과했습니다. 93개 항목의 조건부 설정과 외부 작업은 수동 확인으로 분류됩니다.
-- 사이버펑크 2077에서 DLSS 프레임 생성 입력은 유지하고 출력을 끄도록 설치 및 설정 초기화 기본값을 조정했습니다. 스팀덱 테스트에서 반복 프레임 카운트 경고는 0건이었고 FSR 4.1.2가 초기화됐습니다. 시작 시 기록되는 오류 7줄은 남았습니다.
-- 로그 요약은 최근 로그에서 센 경고와 오류를 따로 표시합니다. 상세 목록은 최근 25건을 표시합니다.
+- Rechecked 722 entries and 200 detail pages from the November 18 official wiki snapshot. All INI keys and values used for automatic configuration passed schema validation. Flagged conditional settings and external steps in 93 entries for manual review.
+- Changed installation and reset defaults for Cyberpunk 2077 to keep DLSS frame generation input enabled and disable output. On Steam Deck, FSR 4.1.2 initialized and repeated frame count warnings dropped to zero. Seven startup error lines remained in the log.
+- The log summary shows separate warning and error counts from the latest log. The detail view shows the latest 25 entries.
 
 ## 0.0.20 · 2026-11-23
 
-- 귀무자에서 게임 원본 FidelityFX DLL을 보존하고 공식 SDK 2.4를 별도 폴더에 설치합니다. REFramework와 FSR 4.1.2 INT8 Lite 조합을 적용했습니다.
-- 스팀덱에서 삭제·재설치 두 차례 후 원본 DLL 해시와 FSR 4.1.2 Lite 업스케일링 동작을 확인했습니다.
+- Preserved the original FidelityFX DLLs for Onimusha: Way of the Sword and installed the official SDK 2.4 in a separate folder. Configured REFramework together with FSR 4.1.2 INT8 Lite.
+- Verified the original DLL hashes and FSR 4.1.2 Lite upscaling after two uninstall and reinstall cycles on Steam Deck.
 
 ## 0.0.19
 
-- OptiScaler 0.9.5 공식 배포본과 FidelityFX SDK 2.4를 포함합니다. FSR 4.1.2 INT8 Lite를 기본값으로 사용하고, 공식 SDK의 프레임 생성 버전은 4.0.2입니다.
+- Bundled the official OptiScaler 0.9.5 release and FidelityFX SDK 2.4. FSR 4.1.2 INT8 Lite is the default. The official SDK includes frame generation version 4.0.2.
 
 ## [0.0.12] - 2026-10-30
 

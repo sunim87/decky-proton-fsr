@@ -1,17 +1,19 @@
-# Decky OptiScaler 한국어판 v0.0.27 점검 범위
+# Decky OptiScaler Korean edition v0.0.27 · Verification scope
 
-플러그인 버전은 v0.0.27입니다. OptiScaler 0.9.5, OptiPatcher 0.42 (4acc9a6), SDK 2.4와 FSR 4.1.2 INT8 Lite 기본값을 사용합니다.
+**English** · [한국어](verification-0.0.27.ko.md)
 
-## 설치 파일과 버전
+The plugin version was v0.0.27. Its defaults were OptiScaler 0.9.5, OptiPatcher 0.42 (`4acc9a6`), SDK 2.4, and FSR 4.1.2 INT8 Lite.
 
-- package.json에 기록한 번호를 배포 ZIP 이름, 플러그인 정보 화면 및 진단 요약에 사용합니다.
-- 배포 ZIP의 프런트엔드, Python 백엔드, 기본 설정, 실행 파일 및 라이선스가 최종 검증본과 동일한지 확인합니다.
-- 게임 설정에 사용하는 OptiScaler 버전과 Decky 플러그인 버전은 각각 관리합니다.
+## Package and version checks
 
-## 확인한 기능
+- The ZIP filename, plugin information screen, and diagnostic summary use the version from `package.json`.
+- The frontend, Python backend, default settings, executables, and licenses in the distribution ZIP had to match the final verified build.
+- The plugin tracks its own version separately from the OptiScaler version used for each game.
 
-- 게임별 경로와 위키 추천, 프록시 전환, Steam 실행 옵션 백업·복원, 다른 모드 파일 보존
-- 게임 시작·종료 및 탭 이동 시 FPS 입력값 저장, A/B 프로필, 여러 INI를 합친 파일의 섹션과 주석 보존
-- 실행별 로그 진단, SDK 파일 복원, 구버전 OptiPatcher와 사용자가 교체한 파일 구분
+## Features checked
 
-PC의 임시 폴더와 모의 화면에서 파일 및 설정 처리 동작을 확인했습니다. 실제 게임 성능과 기기별 게임패드 조작은 별도로 확인해야 합니다.
+- Per-game paths and wiki recommendations, proxy switching, Steam launch option backup and restoration, and preservation of other mods’ files.
+- Saving FPS inputs when the game starts or stops and when switching tabs, A/B profiles, and preservation of sections and comments in merged INI files.
+- Per-session log diagnostics, SDK file restoration, and distinguishing older OptiPatcher builds from files replaced by the user.
+
+File and settings checks used temporary folders and a simulated UI on a PC. In-game performance and physical controls on each device require separate checks.

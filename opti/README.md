@@ -1,54 +1,54 @@
-# Decky Proton FSR · 옵티
+# Decky Proton FSR · Opti
 
-[Decky Proton FSR 설치 안내](../README.md) · [위키 대조 기록](docs/wiki-audit.md) · [OptiPatcher 출처와 해시](docs/optipatcher-provenance.json)
+**English** · [한국어](README.ko.md)
 
-## 버전과 호환성 확인
+[Install Decky Proton FSR](../README.md) · [Wiki review](docs/wiki-audit.md) · [OptiPatcher source and checksum](docs/optipatcher-provenance.json)
 
-게임을 종료한 뒤 **옵티 → 게임 목록**에서 게임을 선택하세요. 자동 설치와 수동 설치 화면에서 **현재 설치**와 **설치 예정**을 비교할 수 있습니다.
+## Choose a version and check compatibility
 
-- 처음 설치할 때는 **0.9.5 · 내장**이 선택됩니다. v10에서 내장판으로 돌아가려면 0.9.5를 선택해 재설치하세요.
-- **v10 · 최신 개발판 → 업데이트 확인**은 [공식 Nightly](https://github.com/optiscaler/OptiScaler-nightly/releases)에서 빌드와 용량을 조회합니다. 설치를 시작할 때 선택한 배포본을 내려받고 크기와 SHA-256을 확인합니다.
-- **전체 설정 → 설정 → 호환성 목록 → 다시 다운로드**는 게임별 호환성 정보를 갱신합니다. 설치하지 않은 게임도 호환성 목록에서 찾아볼 수 있습니다. 목록을 갱신해도 게임에 설치한 DLL은 그대로 유지됩니다.
+Close the game, then select it under **Opti → Games**. Both the automatic and manual installers show **Installed** and **To install** so you can compare versions before making changes.
 
-## 게임 관리와 설정 비교
+- **0.9.5 · Bundled** is the default for a new installation. To switch back from v10, select 0.9.5 and reinstall.
+- **v10 · Latest nightly → Check for updates** shows the build and download size from the [official nightly releases](https://github.com/optiscaler/OptiScaler-nightly/releases). When you start installation, the plugin downloads the selected build and checks its size and SHA-256 checksum.
+- **Full settings → Settings → Compatibility list → Download again** refreshes game compatibility information. You can look up games you haven't installed. Refreshing the list leaves installed DLLs unchanged.
 
-- 게임 설정 상단의 별 버튼으로 게임을 고정합니다. 빠른 패널의 ‘게임 → 보기’에서 미설치, 점검 필요, 고정 필터와 정렬을 선택할 수 있습니다. 전체 관리 화면은 설치 기록과 저장 위치를 함께 보여 줍니다.
-- 게임을 종료한 뒤 ‘기본 → 설정’이나 ‘고급 → 화질’에서 화질·FPS 프로필 A/B를 저장하고 두 설정의 차이를 확인한 다음 적용할 수 있습니다. 게임에 OptiScaler를 재설치하면 새 프로필로 시작합니다.
-- 고급 설정의 ‘설정 검색 → 전체 탭’에서 한글 이름, INI 키, 선택지로 검색하세요. 섹션을 초기화하기 전에 바뀔 값이 표시됩니다.
-- ‘설치 → 로그’에서는 초기화 여부, 업스케일러 변경 기록, 오류와 경고를 확인할 수 있습니다. ‘상세 · 설정값’은 로그와 저장된 INI를 구분합니다.
-- [사용법과 GitHub 프로젝트 8곳 비교](docs/related-projects-0.0.27.md)
+## Manage games and compare settings
 
-## 검색과 게임별 설정
+- Select the star at the top of a game's settings to pin it. In the Quick Access panel, use **Games → View** to sort games or filter for pinned games, missing installations, or games that need review. The full view shows installation records and storage locations together.
+- Close the game and open **Basic → Settings** or **Advanced → Image quality** to save A/B profiles for image quality and FPS limits. Compare the settings before applying a profile. Reinstalling OptiScaler for that game starts a fresh set of profiles.
+- In advanced settings, use **Search settings → All tabs** to search by label, INI key, or option value. Before you reset a section, you can preview which values will change.
+- Open **Install → Logs** to check initialization, upscaler changes, errors, and warnings. **Details · Values** distinguishes values reported in the log from those saved in the INI file.
+- [Usage notes and comparison with eight GitHub projects](docs/related-projects-0.0.27.md)
 
-- 게임 목록에서 게임 이름, 한글 별칭, Steam 앱 ID로 검색할 수 있습니다. ‘설치됨’은 게임 폴더에 설치 파일이 있다는 뜻입니다. ‘점검 필요’가 보이면 해당 게임의 설정 화면에서 INI 파일이나 중복 DLL을 확인하세요.
-- 기본 설정에서 업스케일러를 먼저 표시합니다. 고급 설정에서는 현재 탭의 한글 항목명과 INI 키를 검색하고 ‘변경만 보기’로 직접 지정된 값을 모아서 볼 수 있습니다.
-- ‘위키 설정 다시 적용’은 설정 파일만 갱신합니다. DLL과 패치 파일을 교체하려면 게임을 종료한 뒤 수동 설치 화면의 재설치 또는 OptiPatcher 업데이트를 사용하세요.
-- 팬텀 블레이드 제로의 Reflex 변경에 대응한 OptiPatcher 0.45 빌드 d92deb3을 포함했습니다. 기존에 사용하던 게임 폴더에는 자동으로 복사되지 않습니다.
-- [위키 대조 보고서](docs/wiki-audit.md)에 설치할 때 주의할 게임과 확인 범위를 정리했습니다.
+## Find games and review their settings
 
-## 설치와 설정
+- Search by game title, Korean alias, or Steam App ID. **Installed** means the game folder contains installation files. If you see **Needs review**, open the game's settings and check the INI file and any duplicate DLLs.
+- Basic settings show the upscaler first. In advanced settings, search the current tab by label or INI key. **Changes only** shows values you've set explicitly.
+- **Reapply wiki settings** updates the configuration file only. To replace DLLs or patch files, close the game and reinstall from the manual installer or update OptiPatcher.
+- The plugin bundles OptiPatcher 0.45, build `d92deb3`, which handles the Reflex changes in Phantom Blade Zero. Existing game installations keep their current files until you update them.
+- The [wiki review](docs/wiki-audit.md) lists game-specific cautions and describes what we checked.
 
-- **Steam 시작 옵션 설정**을 켜면 드래곤즈 도그마 2를 포함해 선택한 게임에 `SteamDeck=0`과 필요한 DLL 규칙을 병합합니다. 기존 MAKO·LSFG-VK 실행기와 다른 옵션은 적용 전 미리보기에서 확인하세요. 이 단계를 끄면 Steam 시작 옵션은 직접 설정해야 합니다.
-- 플러그인만 갱신하면 게임 폴더와 설정은 그대로 유지됩니다. 수동 설치에서 **기존 OptiScaler.ini 유지**를 켜면 호환되는 설정을 새 버전 형식으로 옮깁니다.
-- 플러그인으로 설치한 0.9.5와 v10 사이를 전환할 때는 기존 파일을 게임 폴더에 ZIP으로 백업합니다. v10에서 다른 v10 빌드로 업데이트할 때는 이 백업이 생성되지 않습니다.
-- OptiScaler 0.9.5 공식 배포본과 FidelityFX SDK 2.4(FSR 4.1.2, FSR-FG 4.0.2)를 포함합니다.
-- 귀무자에서는 REFramework와 함께 사용하고, 게임 원본 FidelityFX DLL을 보존한 채 별도 폴더에서 FSR 4.1.2 Lite 라이브러리를 읽습니다.
-- 사이버펑크 2077에서는 Steam Deck 기본 설정으로 DLSS 프레임 생성 입력을 유지하고 출력을 끕니다. 게임 실행 중 반복됐던 프레임 카운트 경고를 줄이기 위한 설정입니다.
-- 로그 요약에 경고와 오류 건수를 구분해 표시합니다. 상세 목록에서 최근 25건을 볼 수 있습니다.
-- v0.1.10의 [위키 자료](defaults/wiki-snapshot.json)에는 게임 809개와 상세 문서 206개가 있습니다. 게임에 따라 자동 설치가 제한되거나 추가 작업이 필요합니다.
-- REFramework 설치 시 Home 키와 닫힌 메뉴 상태를 저장하고, OptiScaler Insert 키를 적용합니다.
-- 실시간 설정 변경은 비활성화 상태입니다. 설정 저장 후 게임을 재시작하세요.
+## Installation and launch options
 
-## 다운로드와 설치 상태
+- **Set Steam launch options** merges `SteamDeck=0` and any required DLL overrides into the selected game's launch options. This also applies to Dragon's Dogma 2. Review any existing MAKO or LSFG-VK commands and other options in the preview. If you skip this step, set the required launch options in Steam yourself.
+- Updating the plugin leaves game files and settings unchanged. During manual installation, **Keep OptiScaler.ini** transfers compatible settings to the new version's format.
+- When switching between 0.9.5 and v10 installations managed by the plugin, it saves the existing files in a ZIP in the game folder. Updating from one v10 build to another skips this backup.
+- The plugin includes the official OptiScaler 0.9.5 release and FidelityFX SDK 2.4 with FSR 4.1.2 and FSR-FG 4.0.2.
+- Onimusha: Way of the Sword uses REFramework and loads FSR 4.1.2 Lite libraries from a separate folder to preserve the game's original FidelityFX DLLs.
+- For Cyberpunk 2077, the Steam Deck defaults keep DLSS frame generation input enabled and turn off output to reduce repeated frame count warnings.
+- The log summary counts warnings and errors separately. The detailed list shows the latest 25 entries.
+- The [wiki snapshot](defaults/wiki-snapshot.json) bundled with v0.1.10 covers 809 games and 206 detail pages. Some games have restrictions on automatic installation or require extra steps.
+- Installing REFramework sets its menu key to **Home** and keeps the menu closed on startup. OptiScaler uses **Insert**.
+- Live settings changes are disabled. Save your changes and restart the game.
 
-- 진행 중인 다운로드는 같은 계정에서 게임 설치 화면을 다시 열어 확인할 수 있습니다. 중단된 v10 파일은 계정과 설치 폴더별로 보관하며 **이어받기 및 설치**를 누르면 최신 배포 정보와 대조합니다. 설치에 성공하면 임시 파일을 정리합니다.
-- 설치 응답이 늦으면 **작업 상태 다시 확인**으로 진행 상태를 조회하세요. 설치 화면을 닫았다가 다시 열었다면 파일 설치가 끝난 뒤 Steam 시작 옵션도 확인하세요.
-- 다른 화면에서 설치가 바뀌면 이전 화면의 작업을 중단합니다. 새로고침 후 설치된 버전과 경로를 확인하고 다시 선택하세요.
-- 수동 설치가 끝나면 선택한 폴더를 저장하고 기존 위키 자동 설정은 유지합니다. 설치 도중 폴더 선택이 변경된 경우 새 선택을 덮어쓰지 않습니다.
+## Download and installation status
 
-## 이전 버전과 출처
+- Reopen the game's installation screen with the same account to check an active download. The plugin keeps partial v10 downloads by account and installation folder. **Resume and install** checks the saved file against the latest release information. The plugin cleans up temporary files after a successful installation.
+- If the installer is slow to respond, select **Check job status**. If you closed and reopened the installer, check Steam's launch options once the files are in place.
+- If the installation changes in another window, the older window stops its operation. Refresh, check the installed version and path, then select the action again.
+- Manual installation saves the selected folder and keeps your existing automatic wiki settings. If you select a different folder while installation is in progress, the plugin keeps your newer selection.
 
-- [독립형 한국어판 변경 이력](CHANGELOG.md) · [v0.0.27 점검 범위](docs/verification-0.0.27.md)
-- [원본 프로젝트 안내](README.upstream.md) · [라이선스](LICENSE) · [구성 요소별 고지](THIRD_PARTY_NOTICES.md)
+## Previous versions and credits
 
-
+- [Standalone Korean edition changelog](CHANGELOG.md) · [v0.0.27 verification notes](docs/verification-0.0.27.md)
+- [Upstream project](README.upstream.md) · [License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

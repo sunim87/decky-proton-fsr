@@ -167,16 +167,18 @@ def build(*, live=False):
         "dist/index.js": js,
         "main.py": (PROJECT / "main.py").read_bytes(),
         "fetch_driver.py": (PROJECT / "fetch_driver.py").read_bytes(),
-        "README.md": re.sub(
-            r"<!-- screenshots:start -->.*?<!-- screenshots:end -->\n*",
-            "", (PROJECT / "README.md").read_text("utf-8"), flags=re.DOTALL,
-        ).encode(),
-        "THIRD_PARTY.md": (PROJECT / "THIRD_PARTY.md").read_bytes(),
         "licenses/MangoPeel-BSD-3-Clause.txt": (PROJECT / "src/overlay/LICENSE").read_bytes(),
         "licenses/RemixIcon-Apache-2.0.txt": (PROJECT / "src/overlay/RemixIcon-Apache-2.0.txt").read_bytes(),
         "licenses/decky-LGPL-2.1.txt": (PROJECT / "node_modules/@decky/api/LICENSE").read_bytes(),
     }
-    files["OVERLAY.md"] = (PROJECT / "OVERLAY.md").read_bytes()
+    for suffix in (".md", ".ko.md"):
+        readme = "README" + suffix
+        files[readme] = re.sub(
+            r"<!-- screenshots:start -->.*?<!-- screenshots:end -->\n*",
+            "", (PROJECT / readme).read_text("utf-8"), flags=re.DOTALL,
+        ).encode()
+        for guide in ("OVERLAY", "THIRD_PARTY"):
+            files[guide + suffix] = (PROJECT / (guide + suffix)).read_bytes()
     for path in sorted((PROJECT / "eclipse_mod").rglob("*")):
         if path.is_file() and not {"tests","__pycache__"}.intersection(path.parts) and path.suffix != ".pyc":
             files[path.relative_to(PROJECT).as_posix()] = path.read_bytes()

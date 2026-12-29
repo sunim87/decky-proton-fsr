@@ -1,414 +1,419 @@
 # Decky Proton FSR
 
-SteamOS 게임 모드에서 **FSR 4.1.2와 프레임 생성, OptiScaler, 이클립스 모드, 성능 오버레이**를 게임별로 설정하는 다국어 Decky 플러그인입니다. 여러 기능을 함께 쓸 때는 Steam 시작 옵션을 병합하고, 관리 화면에서 적용 내역을 확인하거나 필요한 항목만 복구할 수 있습니다.
+**English** · [한국어](README.ko.md)
 
-**[v0.1.10 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip.sha256) · [릴리스 설명](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.10)
+Set up **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from Steam’s Quick Access menu. Decky Proton FSR merges launch options across features, shows what will change, and lets you undo individual changes.
 
-| 원하는 작업 | 시작 위치 |
+**[Download v0.1.10 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.10)
+
+<!-- screenshots:start -->
+| Combo · FSR and MAKO | Eclipse · Downloads | Overlay · CPU |
+| :---: | :---: | :---: |
+| ![Stellar Blade with INT8 Lite and MAKO selected](docs/screenshots/v0.1.10/en/mako.png) | ![One active download and one paused download](docs/screenshots/v0.1.10/en/transfer.png) | ![CPU metrics for overlay level 2](docs/screenshots/v0.1.10/en/overlay-cpu.png) |
+
+Screenshots show v0.1.10 with sample games and settings in a simulated Steam and Decky environment.
+<!-- screenshots:end -->
+
+| What you want to do | Where to start |
 | --- | --- |
-| 표시 언어 변경 | [톱니바퀴 → 언어](#language) |
-| 게임 업데이트, 시작 옵션 충돌, 실행 중인 게임 상태 확인 | [게임 진단](#diagnostics) |
-| FSR 모델 선택, MAKO·LSFG-VK 설정 | [조합](#combo) |
-| OptiScaler 0.9.5 설치, v10 업데이트와 이어받기 | [옵티](#opti) |
-| 최적화 모드 다운로드 및 설치 | [이클립스](#eclipse) |
-| FPS·전력·온도 표시와 게임별 단계 저장 | [오버레이](#overlay) |
-| 공용 DLL 설치, 게임별 적용 내역 확인 및 복구 | [오른쪽 위 톱니바퀴](#manage) |
+| Change the plugin language | [Gear → Language](#language) |
+| Check game updates, launch conflicts, or a running game | [Diagnostics](#diagnostics) |
+| Pick an FSR model or set up MAKO or LSFG-VK | [Combo](#combo) |
+| Install OptiScaler 0.9.5, update v10, or resume a download | [Opti](#opti) |
+| Download and install optimization mods | [Eclipse](#eclipse) |
+| Display FPS, power, and temperatures or save a level per game | [Overlay](#overlay) |
+| Install the shared DLL, review changes, or restore a game | [Manage](#manage) |
 
-## 설치와 업데이트
+## Install or update
 
-1. [Decky Loader](https://decky.xyz/)가 설치된 기기에 위의 **Decky-Proton-FSR-v0.1.10.zip**을 저장하세요. ZIP은 압축을 풀지 않습니다. GitHub의 **Source code**는 개발용입니다.
-2. Decky 설정에서 **일반 → 개발자 모드**를 켜고 **개발자 → Install Plugin from ZIP File**에서 ZIP을 선택하세요.
-3. 빠른 접근 메뉴에서 **Decky Proton FSR**을 엽니다. 상단에는 네 개의 탭이 있고, 제목 오른쪽 **톱니바퀴**를 누르면 관리 화면이 열립니다.
+1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.10.zip** above and leave it zipped. The GitHub **Source code** archives are for development.
+2. Open Decky settings. Enable **General → Developer Mode**, then choose **Developer → Install Plugin from ZIP File** and select the downloaded ZIP.
+3. In Gaming Mode, open **Quick Access → Decky Proton FSR**. The four tabs are at the top. The gear in the upper right opens **Manage**.
 
-기존 사용자는 진행 중인 모드 다운로드를 마치거나 일시정지하고 새 ZIP을 설치하세요. 게임별 설정과 복구 백업을 유지하려면 기존 플러그인의 설정 폴더를 삭제하지 마세요.
+When updating, let active mod downloads finish or pause them first. Keep the plugin’s settings folder to retain game profiles and recovery backups.
 
-## v0.1.10 주요 변경 사항
+## What changed in v0.1.10
 
-- **[조합](#combo)**에서 Steam에 저장된 값과 현재 조합이 일치하는지 바로 볼 수 있습니다. **조합 해제** 전에는 제거할 옵션과 유지할 옵션을 비교합니다. 복구 시 MAKO와 LSFG-VK가 겹치거나 필요한 공용 DLL이 없으면 백업을 보존합니다.
-- **[옵티](#opti)**에서 현재 설치와 설치 예정 버전을 비교하고 DLL 누락·변경과 시작 옵션 복구 대기를 구분할 수 있습니다. v10 설치 응답이 늦으면 **작업 상태 다시 확인**으로 진행 상황을 조회하세요.
-- **[이클립스](#eclipse)**에서 여러 모드를 받을 때 게임별 진행률과 조작 버튼이 유지됩니다. 목록으로 돌아갔다가 다시 열어도 다운로드 중인 배포본과 지원 버전이 표시됩니다.
-- **[오버레이](#overlay)**에서 편집 항목별로 켜 둔 옵션 수를 확인하고 표시 순서를 바꿀 수 있습니다. Steam이 단계 변경을 거절하면 기존 단계를 유지하고 다시 선택하도록 안내합니다.
-- **[관리](#manage)**에서 확인이나 복구가 필요한 게임을 먼저 보여 줍니다. **전체 명령어 보기**로 현재 값과 복구할 값을 대조하고, 방향키로 긴 명령어를 읽은 뒤 B로 접을 수 있습니다.
+- **[Combo](#combo)** shows whether your selection matches Steam. Before removing a combo, review the options that will be removed and kept. If restoring would combine MAKO with LSFG-VK or require a missing shared DLL, the plugin keeps your backup.
+- **[Opti](#opti)** compares installed and selected versions, distinguishes missing or changed DLLs from pending launch option restores, and lets you check a delayed v10 installation without restarting it.
+- **[Eclipse](#eclipse)** keeps per-game progress and controls visible during concurrent downloads. Reopening a game shows the release being downloaded and its supported game version.
+- **[Overlay](#overlay)** shows how many options are active in each category and lets you reorder items. If Steam rejects a level change, the last confirmed level stays selected.
+- **[Manage](#manage)** lists games that need attention first. Open **Show full command** to compare the saved and proposed commands. Scroll with the D-pad and press **B** to collapse.
 
-[이전 버전부터의 전체 변경 내역 보기](https://github.com/sunim87/decky-proton-fsr/releases)
+[Browse all releases](https://github.com/sunim87/decky-proton-fsr/releases)
 
 <a id="language"></a>
-## 표시 언어
+## Language
 
-**한국어 · English · 日本語 · 简体中文 · 繁體中文**을 지원합니다. 기본값인 **Steam 자동**은 게임 모드의 Steam 표시 언어를 따릅니다. 지원하지 않는 언어에서는 영어로 표시합니다.
+The interface supports **English, 한국어, 日本語, 简体中文, and 繁體中文**. The default, **Steam (Auto)**, follows Steam’s display language in Gaming Mode. Other languages fall back to English.
 
-1. 오른쪽 위 **톱니바퀴**를 누르고 적용한 게임 목록 아래, 공용 DLL 카드 바로 위의 **언어**를 엽니다.
-2. 원하는 언어를 선택하면 바로 바뀝니다. 선택한 언어는 기기에 저장되며 Steam의 표시 언어는 그대로 유지됩니다.
-3. 다시 Steam 언어를 따르려면 목록 맨 위의 **Steam 자동**을 선택하세요. B나 톱니바퀴를 누르면 관리 화면을 열었던 탭으로 돌아갑니다. 게임을 고르던 중이라면 검색어, 필터, 펼친 목록과 선택 위치를 유지합니다. Steam 계정이 바뀌면 검색어와 필터가 초기화됩니다.
+1. Open the **gear** and choose **Language**, below **Configured games** and above the shared DLL card.
+2. Choose a language. The change takes effect immediately and is saved on this device. Steam’s own language stays the same.
+3. Choose **Steam (Auto)** to follow Steam again. Press **B** or the gear to return to your previous tab.
 
-게임 제목, 직접 입력한 문구, 파일 경로, 시작 명령어와 설정 키는 원문을 유지합니다.
+The game picker preserves your search, filters, expanded lists, and selection when you return. Switching Steam accounts clears the search and filters. Game titles, custom text, paths, commands, and configuration keys keep their original spelling.
 
 <!-- screenshots:start -->
-| 톱니바퀴 → 언어 | Steam 자동과 언어 선택 |
-| :---: | :---: |
-| ![적용한 게임 목록 아래의 언어 설정](docs/screenshots/v0.1.10/ko-manage.png) | ![Steam 자동 및 다섯 가지 언어](docs/screenshots/v0.1.10/ko-language.png) |
-
 <details>
-<summary>English · 日本語 · 简体中文 · 繁體中文 화면 보기</summary>
+<summary>See where to switch languages</summary>
 
-| English | 日本語 |
+| Manage · Language | Language picker |
 | :---: | :---: |
-| ![Opti game list in English](docs/screenshots/v0.1.10/en-opti.png) | ![日本語のOptiゲーム一覧](docs/screenshots/v0.1.10/ja-opti.png) |
-
-| 简体中文 | 繁體中文 |
-| :---: | :---: |
-| ![简体中文的 Eclipse 模组列表](docs/screenshots/v0.1.10/zh-cn-eclipse.png) | ![繁體中文的 Eclipse 模組清單](docs/screenshots/v0.1.10/zh-tw-eclipse.png) |
+| ![Language control above the shared DLL card](docs/screenshots/v0.1.10/en/manage.png) | ![Steam (Auto) and the five supported languages](docs/screenshots/v0.1.10/en/language.png) |
 
 </details>
-
 <!-- screenshots:end -->
+
 <a id="diagnostics"></a>
-## 게임 진단
+## Diagnostics
 
-### 게임 업데이트 감지
+### Detect game updates
 
-**조합 → 게임 선택 → 새로고침**에서 Steam에 설치된 게임의 빌드 번호를 확인합니다. 처음 읽은 번호를 기준으로 저장하고, 다음 조회에서 번호가 달라지면 **업데이트**를 표시합니다. 변경된 게임이 있으면 **업데이트된 게임만 보기**로 목록을 좁힐 수 있습니다.
+Open **Combo → Select game → Refresh** to read the build IDs of installed Steam games. The first check saves a baseline. If a later check detects a change, the game gets an **Update** label. Use **Updated games only** to filter the list.
 
-게임을 선택한 뒤 게임 선택 화면을 다시 열거나, 적용 기록이 있다면 **관리 → 적용한 게임**에서 이전 빌드와 현재 빌드를 비교하세요. OptiScaler 설치 파일과 이클립스 지원 빌드를 점검한 뒤 **이 빌드 확인 완료**를 누르면 비교 기준만 갱신됩니다. 게임 파일이나 모드를 자동으로 바꾸지는 않습니다.
+Reopen the game picker or select a configured game in **Manage → Configured games** to compare the previous and current builds. Check the OptiScaler files and the build supported by your Eclipse mod. **Mark build as checked** updates only the baseline. It leaves game files and mods untouched.
 
-### 시작 옵션 충돌 검사
+### Check launch options before applying
 
-상단 **게임 선택**에서 게임별로 저장한 조합을 엽니다. 게임을 고르기 전에 만든 조합은 하단 **이 조합 가져가기**로 가져가세요. 이미 저장된 조합이 다르면 바꾸기 전에 확인합니다.
+Select a game to load its saved combo. If you set up a combo before picking a game, choose **Use on a game**. You will be asked before replacing a different saved combo.
 
-**조합 → 시작 옵션**에서 **기존 옵션 포함**을 선택하고 **전체 명령어 보기**를 열어 병합 결과를 확인하세요. 기존 MAKO·LSFG-VK 명령을 감지하면 **병합 결과**가 바로 표시됩니다. **게임에 적용**을 누르면 추가·변경·제거·유지할 항목과 명령어 원문을 비교할 수 있습니다. 적용 버튼이 비활성화되면 바로 위의 안내를 확인하세요.
+Under **Combo → Launch options**, enable **Include existing** and choose **Show full command**. When the plugin detects MAKO or LSFG-VK, it shows **Merged options** automatically. **Apply to game** shows what will be added, changed, removed, or kept, along with both commands. If the button is unavailable, check the message above it.
 
-FSR을 끄고 프레임 생성을 **추가 안 함**으로 바꿔도 Steam에 저장된 명령은 그대로 남습니다. 이전 적용 기록과 Steam 값이 일치하면 **조합 해제**를 눌러 복원할 명령을 확인하세요. 다른 도구에서 등록한 실행기와 옵티·이클립스의 시작 옵션은 유지합니다.
+Turning FSR off and setting frame generation to **None** leaves your saved Steam command in place. When the stored record still matches Steam, choose **Remove combo** to review the command to restore. Launchers added by other tools and options from Opti and Eclipse stay in place.
 
-확인창에서 **적용**을 누른 뒤에는 창을 닫아도 됩니다. 저장 확인에는 보통 3~5초가 걸립니다. **저장 확인 필요**가 표시되면 **시작 옵션 다시 읽기**를 누르세요. 명령어를 다시 보내지 않고 Steam의 실제 값을 확인합니다. 저장 중에는 공용 DLL을 삭제할 수 없습니다.
+After you confirm **Apply**, you can close the panel. Steam usually takes 3–5 seconds to confirm the change. If **Verify save** appears, choose **Reload launch options** to read Steam’s current value without sending another write. The shared DLL cannot be removed while saving.
 
-기존 옵션이 `gamescope -f`처럼 실행 프로그램만 포함한다면 Steam 속성에서 `gamescope -f -- %command%`처럼 게임 실행 위치를 먼저 지정하세요.
+If an existing wrapper such as `gamescope -f` has no game placeholder, first edit the game’s Steam properties to specify where the game runs, for example `gamescope -f -- %command%`.
 
-`%command%` 누락·중복, 같은 환경 변수의 값 충돌, DLL 재정의 중복, DX11·DX12·Vulkan 동시 지정, 여러 프레임 생성 방식의 중복을 검사합니다. **적용 후에도 남는 문제**가 보이면 해당 항목을 확인한 뒤 적용하세요. 복잡한 셸 구문은 직접 검토해야 합니다.
+The plugin checks for missing or duplicate `%command%` placeholders, conflicting environment values, repeated DLL overrides, incompatible DX11/DX12/Vulkan flags, and multiple frame generators. Review any **Remaining conflicts** before proceeding. Check complex shell expressions yourself.
 
-### 실시간 적용 상태
+### Check a running game
 
-게임을 실행하고 **조합**에서 실행 중인 게임을 선택한 뒤 **실시간 적용 상태**를 펼치세요. 약 5초마다 확인하며, 패널을 접거나 게임을 종료하면 조회를 멈춥니다.
+Launch a game, select it in **Combo**, and expand **Live status**. The panel refreshes about every five seconds while it is open and stops when you close it or exit the game.
 
-| 화면 항목 | 확인할 수 있는 내용 |
+| Field | What it shows |
 | --- | --- |
-| 환경 설정 | 게임 프로세스에서 읽은 FSR4 설정과 모델명, LSFG-VK 설정. 모델이 여러 개면 시작 옵션을 확인하세요. |
-| 실행 중 모듈 감지 | FSR SDK, OptiScaler, LSFG-VK, MangoHud, 그래픽 API 모듈 및 MAKO 프로세스 등 감지된 항목 |
+| Environment | FSR settings, selected models, and LSFG-VK settings read from the game process. If multiple models appear, review the launch options. |
+| Modules loaded at runtime | Detected FSR SDK, OptiScaler, LSFG-VK, MangoHud, graphics API modules, and MAKO processes. |
 
-모듈이 로드돼도 실제 업스케일링이나 프레임 생성이 작동한다고 단정할 수 없습니다. 게임 내 설정과 버전 표시를 함께 확인하세요. 프로세스 접근이 제한되면 일부 항목이 표시되지 않을 수 있습니다.
+Loading a module alone does not establish that upscaling or frame generation is active. Check the game’s graphics settings and version indicator. Process permissions can limit what the panel detects.
 
 <!-- screenshots:start -->
-## 화면 미리보기
-
-v0.1.10의 화면입니다. 모의 Steam·Decky 환경에서 촬영했으며 게임 목록과 설정값은 예시입니다.
-
 <details>
-<summary>실시간 적용 상태와 FSR 모델 설정 중복 경고 보기</summary>
+<summary>See a live status check with conflicting FSR models</summary>
 
-![실시간 상태에서 두 가지 FSR 모델 설정을 감지한 예시](docs/screenshots/v0.1.10/live-status.png)
+<img src="docs/screenshots/v0.1.10/en/live-status.png" width="320" alt="Live status showing conflicting FSR models and loaded modules">
 
 </details>
-
-| 조합 · FSR과 MAKO | 이클립스 · 다운로드 | 오버레이 · CPU 표시 |
-| :---: | :---: | :---: |
-| ![스텔라 블레이드에 INT8 Lite와 MAKO 적용](docs/screenshots/v0.1.10/mako.png) | ![두 모드의 다운로드 진행률과 일시정지 상태](docs/screenshots/v0.1.10/ko-transfer.png) | ![오버레이 2단계의 CPU 세부 설정](docs/screenshots/v0.1.10/overlay-cpu.png) |
-
-<details>
-<summary><strong>옵티와 모델 선택, 자동 적용 및 관리 화면 보기</strong></summary>
-
-**옵티**에서는 조합에서 선택한 게임의 설정을 바로 열 수 있습니다. 설치하기 전에 게임에 추가할 시작 옵션을 확인하세요.
-
-| 옵티 · 게임 설정 | 모델 선택 |
-| :---: | :---: |
-| ![선택한 게임의 옵티 설정 바로 열기](docs/screenshots/v0.1.10/opti-selected.png) | ![모델별 대상 GPU](docs/screenshots/v0.1.10/ko-models.png) |
-
-| LSFG-VK 자동 적용 감지 | 관리 · 적용한 게임 |
-| :---: | :---: |
-| ![자동 적용 게임의 프레임 생성 중복 방지](docs/screenshots/v0.1.10/managed.png) | ![게임별 적용 기록과 공용 DLL 관리](docs/screenshots/v0.1.10/manage.png) |
-
-[OptiScaler 버전 선택과 설치 방법 보기](#opti)
-
-</details>
-
 <!-- screenshots:end -->
+
 <a id="combo"></a>
-## 조합 · FSR과 프레임 생성
+## Combo · FSR and frame generation
 
-게임 선택 화면에서는 Steam 표시명과 설치 정보에 기록된 원제, App ID를 검색할 수 있습니다. 예를 들어 설치 정보에 `Stellar Blade™`가 있으면 한글 표시명인 `스텔라 블레이드`와 `StellarBlade` 모두 같은 게임을 찾습니다. 띄어쓰기, 대소문자, 상표 기호와 전각 숫자는 구분하지 않습니다.
+Search by Steam display name, original installed title, or App ID. Spaces, capitalization, trademark symbols, and full-width digits are ignored. For example, `StellarBlade` matches `Stellar Blade™` even when Steam shows a localized title.
 
-### Steam Deck에서 FSR 4.1.2 시작하기
+### Set up FSR 4.1.2 on Steam Deck
 
-1. **톱니바퀴 → 공용 DLL 설치**를 누르세요. 처음에는 인터넷 연결이 필요합니다. 이미 **설치됨**으로 표시되면 그대로 사용하세요.
-2. Steam의 **게임 속성 → 호환**에서 외부 FSR DLL과 모델 선택을 지원하는 Proton을 지정하세요. 플러그인이 호환 도구를 자동으로 변경하지는 않습니다.
-3. **조합** 상단에서 게임을 선택하고 **FSR 4.1.2**를 켭니다. Steam Deck에서는 **INT8 Lite**로 시작하세요. 설치한 공용 DLL을 쓰려면 **고급 옵션 → Proton 기본 DLL**을 꺼 두세요.
-4. 적용 여부를 확인하려면 **버전 표시**를 켜세요. **게임에 적용**을 누르고 기존 옵션과 변경될 옵션을 비교한 뒤 승인합니다.
-5. 게임을 다시 실행하고 그래픽 설정에서 FSR을 켜세요. 게임에 따라 메뉴에 FSR 3으로 표시될 수 있으니 실제 플레이 화면에서 버전 표시를 확인하세요.
+1. Choose **Gear → Install shared DLL**. The first download requires internet access. If the status already says **Installed**, continue to the next step.
+2. In Steam, open the game’s **Properties → Compatibility**. Choose a Proton build that supports external FSR DLLs and model selection. The plugin leaves the compatibility tool selection to you.
+3. Select your game in **Combo** and enable **FSR 4.1.2**. Start with **INT8 Lite** on Steam Deck. Leave **Advanced → Proton's built-in DLL** off to use the shared DLL.
+4. Enable **Show version** if you want the in-game indicator. Choose **Apply to game**, compare the changes, and confirm.
+5. Restart the game and enable FSR in its graphics settings. Some games still call the option FSR 3. Check the version indicator during gameplay.
 
-지원 빌드의 예로 [Proton-CachyOS 11.0-20261203 SLR](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261203-slr), [DWProton 11.0-19](https://github.com/dawn-winery/dwproton-mirror/releases/tag/dwproton-11.0-19), [GE-Proton11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19)가 있습니다. 실제 지원 여부는 게임과 Proton 빌드에 따라 다릅니다.
+Examples of compatible builds include [Proton-CachyOS 11.0-20261203 SLR](https://github.com/CachyOS/proton-cachyos/releases/tag/cachyos-11.0-20261203-slr), [DWProton 11.0-19](https://github.com/dawn-winery/dwproton-mirror/releases/tag/dwproton-11.0-19), and [GE-Proton11-19](https://github.com/GloriousEggroll/proton-ge-custom/releases/tag/GE-Proton11-19). Support varies by game and build.
 
-### 모델 선택
+### Choose an upscaler model
 
-| 모델 | 선택 기준 | 실행 옵션 값 |
+| Model | Suggested use | Launch option value |
 | --- | --- | --- |
-| **INT8 Lite** | Steam Deck 권장 경량 모델 · 기본값 | `int8_lite` |
-| INT8 RDNA2 | RDNA 2 GPU | `int8_rdna2` |
-| INT8 | RDNA 3 GPU | `int8` |
-| FP8 | RDNA 4 GPU | `fp8` |
-| 자동 | Proton과 DLL에 선택을 맡김 | 모델 변수 생략 |
+| **INT8 Lite** | Lightweight default, recommended for Steam Deck | `int8_lite` |
+| INT8 RDNA2 | RDNA 2 GPUs | `int8_rdna2` |
+| INT8 | RDNA 3 GPUs | `int8` |
+| FP8 | RDNA 4 GPUs | `fp8` |
+| Auto | Leave selection to Proton and the DLL | Omit the model variable |
 
-**자동**을 선택하면 플러그인이 GPU별 모델을 지정하지 않습니다. Lite를 사용하려면 **INT8 Lite**를 직접 선택하세요.
+**Auto** does not perform its own GPU-based model selection. Pick **INT8 Lite** explicitly if you want Lite.
 
 <details>
-<summary><strong>고급 옵션과 Steam 시작 명령 예시</strong></summary>
+<summary>Advanced settings and a Steam launch command</summary>
 
-| 설정 | 적용 내용 |
+| Setting | Effect |
 | --- | --- |
-| 버전 표시 | `PROTON_FSR4_INDICATOR=1` 추가 |
-| Proton 기본 DLL | 공용 DLL 경로 대신 `PROTON_FSR4_UPGRADE=1` 사용. 실제 버전은 Proton 빌드에 따라 다릅니다. |
-| FSR4_MODEL 별칭 사용 | `PROTON_FSR4_MODEL` 대신 `FSR4_MODEL` 사용 |
-| AMD MLFG 요청 | `PROTON_MLFG_UPGRADE=1` 추가. 지원 게임과 GPU가 필요하며 다른 프레임 생성 도구와 함께 선택할 수 없습니다. |
+| Show version | Adds `PROTON_FSR4_INDICATOR=1`. |
+| Proton's built-in DLL | Uses `PROTON_FSR4_UPGRADE=1`. The actual version depends on the Proton build. |
+| Use FSR4_MODEL alias | Uses `FSR4_MODEL` in place of `PROTON_FSR4_MODEL`. |
+| Request AMD MLFG | Adds `PROTON_MLFG_UPGRADE=1`. Requires a compatible game and GPU and cannot be selected alongside another frame generator. |
 
-기본 사용자 계정이 `deck`인 기기에서 공용 DLL, INT8 Lite, 버전 표시를 선택한 예시입니다.
+This example uses the shared DLL, INT8 Lite, and the version indicator for the default `deck` account.
 
 ```sh
 PROTON_FSR4_UPGRADE=/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll PROTON_FSR4_MODEL=int8_lite PROTON_FSR4_INDICATOR=1 %command%
 ```
 
-다른 계정에서는 플러그인 미리보기에 표시된 실제 경로를 사용하세요.
+For other accounts, use the actual path shown in the plugin preview.
 
 </details>
-
-### 프레임 생성
-
-| 선택 | 사전 준비 | 추가되는 실행기 |
-| --- | --- | --- |
-| 추가 안 함 | 조합에서 별도 실행기를 추가하지 않을 때 | 없음 |
-| MAKO | [MAKO](https://github.com/eugeniosegala/MAKO/releases)에서 렌더러 설치 | `/home/deck/.local/bin/mako-run` |
-| LSFG-VK | [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk/releases)에서 실행기, Vulkan 레이어, Lossless Scaling DLL 설정 | `~/.lsfg` |
-
-배율과 화질은 각 플러그인에서 설정하세요. MAKO만 사용하는 기기에서는 옵티에서도 MAKO를 선택할 수 있습니다.
-
-#### 다른 플러그인에서 이미 프레임 생성을 설정했다면
-
-| 조합 화면 표시 | 의미와 조치 |
-| --- | --- |
-| **MAKO 명령 유지** 또는 **LSFG-VK 명령 유지** | 기존 시작 옵션에 `mako-run`, `mako-launch` 또는 `~/.lsfg` 등의 실행 명령이 있습니다. 조합을 적용해도 기존 실행기를 유지합니다. |
-| **LSFG-VK 자동 등록** | Decky LSFG-VK에 게임이 등록돼 있습니다. 실행기도 등록된 경우 **LSFG-VK 명령 + 자동 등록**으로 표시됩니다. |
-| **프레임 생성 중복** | 기존 명령을 임의로 삭제하지 않습니다. 사용하는 도구 하나만 남기고 해당 플러그인에서 나머지를 해제하세요. |
-
-위 상태에서는 다른 프레임 생성 도구와 AMD MLFG를 추가할 수 없습니다. 표시된 상태는 설정을 감지한 결과입니다. 실제 프레임 생성 여부는 게임에서 확인하세요.
-
-다른 도구로 바꾸려면 설정한 플러그인에서 해제한 뒤 **시작 옵션 다시 읽기**를 누르세요. `%command%` 바로 앞 실행기만 바뀌고 나머지가 기록과 일치하면 복구 기록에도 반영합니다. 다른 옵션까지 바뀌어 기존 기록과 맞지 않으면 자동으로 덮어쓰지 않습니다.
-
-조합·옵티·이클립스는 이 플러그인이 추가한 실행기와 기존 실행기를 구분합니다. 예를 들어 원래 `~/.lsfg %command%`를 쓰던 게임에 조합에서 FSR을 적용하면 `~/.lsfg` 앞에 FSR 설정이 추가됩니다. 조합 설정을 복구해도 기존 `~/.lsfg`는 남습니다.
 
 <!-- screenshots:start -->
 <details>
-<summary>LSFG-VK가 설정된 게임에서 FSR을 적용하고 해제하는 과정 보기</summary>
+<summary>See the model picker and an LSFG-VK auto profile</summary>
 
-| 기존 명령과 자동 등록 감지 | 적용 전 비교 | 조합 해제 전 비교 |
-| :---: | :---: | :---: |
-| ![LSFG-VK와 병합한 시작 옵션](docs/screenshots/v0.1.10/ko-merged.png) | ![기존 DLL 설정, LSFG 실행기와 게임 인수를 유지한 채 FSR 설정 추가](docs/screenshots/v0.1.10/ko-confirm.png) | ![조합 해제 시 제거할 FSR 설정과 유지할 옵션](docs/screenshots/v0.1.10/ko-remove-combo.png) |
+| Upscaler models | LSFG-VK auto profile |
+| :---: | :---: |
+| ![Model options with recommended hardware](docs/screenshots/v0.1.10/en/models.png) | ![LSFG-VK command and automatic profile detected together](docs/screenshots/v0.1.10/en/managed.png) |
 
 </details>
-
 <!-- screenshots:end -->
-시작 옵션을 읽는 동안 **프레임 생성**에 **확인 중**이 표시되고 MAKO, LSFG-VK, AMD MLFG 선택이 잠깁니다. 확인이 끝나면 기존 실행기와 자동 적용 상태에 따라 선택할 수 있는 항목이 달라집니다. 기존 MAKO·LSFG-VK 명령어를 감지한 뒤 Steam이 응답하지 않거나 이전 캐시만 남아 있다면 **확인 필요**가 표시됩니다. **시작 옵션 다시 읽기**로 현재 값을 확인한 뒤 복사하거나 적용하세요.
 
-LSFG-VK가 설치돼 있지만 프로필을 읽을 수 없을 때는 다른 프레임 생성 설정의 복사·적용을 보류합니다. 프로필 저장을 마친 뒤 **시작 옵션 다시 읽기**를 누르세요.
+### Frame generation
 
-### 복사와 직접 적용의 차이
+| Choice | Setup | Wrapper added |
+| --- | --- | --- |
+| None | Leave the existing launcher in place | None |
+| MAKO | Install the renderer in [MAKO](https://github.com/eugeniosegala/MAKO/releases). | `/home/deck/.local/bin/mako-run` |
+| LSFG-VK | Set up the wrapper, Vulkan layer, and Lossless Scaling DLL in [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk/releases). | `~/.lsfg` |
 
-화면 하단의 복사와 적용 버튼은 목록을 스크롤해도 같은 자리에 있습니다. 설정 저장에 실패하면 **저장 다시 시도**를 누르세요.
+Set the multiplier and quality in the corresponding plugin. Opti also offers MAKO on devices where it is the only available tool.
 
-- **전체 명령어 보기**를 열고 긴 명령어에 포커스를 맞춘 뒤 방향키 위·아래로 끝까지 읽을 수 있습니다. B를 누르면 명령어가 접힙니다. 같은 게임에서 탭을 옮겼다가 돌아오면 고급 옵션과 명령어의 펼침 상태를 유지합니다. 명령어가 바뀌면 첫 줄부터 표시합니다.
-- 게임을 선택하고 복사할 때는 Steam의 시작 옵션을 다시 확인합니다. 미리보기 이후 옵션이 바뀌면 클립보드를 그대로 둡니다. **시작 옵션 다시 읽기**를 누르고 변경된 내용을 확인한 뒤 복사하세요.
-- **조합 복사**는 조합에서 선택한 항목만 복사합니다. **기존 옵션 포함**을 선택하면 버튼이 **병합 복사**로 바뀌고 기존 명령어까지 함께 복사합니다. 같은 게임으로 다른 탭을 다녀와도 선택한 범위를 유지합니다.
-- 기존 MAKO나 LSFG-VK 실행기를 감지하면 실행기를 유지한 명령어를 **병합 복사**합니다. 직접 붙여 넣은 옵션은 Steam에서 직접 복원하세요.
-- **게임에 적용**은 복사 범위와 관계없이 기존 옵션과 병합합니다. 확인창에서 방향키 위·아래로 각 명령어와 안내를 끝까지 읽을 수 있습니다.
-- 적용을 확정하면 원본을 백업하고 Steam에 저장한 뒤 값을 다시 읽습니다. 조합, 옵티, 이클립스를 함께 사용하면 다른 탭의 설정을 유지하면서 선택한 항목을 병합합니다.
-- `env -C`로 지정한 작업 폴더를 유지합니다. 경로가 빠졌거나 미리보기 이후 다른 탭의 복구 기록이 바뀌면 병합을 중단합니다. 시작 옵션을 다시 읽고 변경 사항을 검토하세요.
-- 수동으로 편집한 값이나 복잡한 셸 명령을 안전하게 병합할 수 없으면 자동 변경을 중단합니다. 기존 시작 옵션을 따로 보관한 뒤 변경할 부분을 확인하세요. 별도 런처에서 직접 설정해야 한다면 복사한 조합에 기존 옵션이 포함되는지 확인하세요. 외부 실행기를 유지한 채 병합할 수 없으면 복사와 적용이 모두 잠깁니다.
+#### If another plugin already manages frame generation
+
+| Combo status | Meaning |
+| --- | --- |
+| **MAKO command kept** or **LSFG-VK command kept** | Existing options contain a launcher such as `mako-run`, `mako-launch`, or `~/.lsfg`. Applying a combo keeps it. |
+| **LSFG-VK auto profile** | The game is registered in Decky LSFG-VK. If a wrapper is present too, the status reads **LSFG-VK command + profile**. |
+| **Frame gen conflict** | Multiple methods are configured. Disable the unused method in the plugin that set it up. |
+
+In these states the plugin blocks adding another generator or AMD MLFG. These indicators describe the configuration. Check the game to confirm actual frame generation.
+
+To switch tools, disable the previous one in its own plugin, then choose **Reload launch options**. If only the wrapper immediately before `%command%` has changed, the plugin updates its recovery record. Other changes that conflict with the saved record stop automatic replacement.
+
+For example, if a game already uses `~/.lsfg %command%`, Combo inserts FSR settings before `~/.lsfg`. Removing the combo later preserves that wrapper. Combo, Opti, and Eclipse distinguish existing wrappers from ones they add themselves.
+
+<!-- screenshots:start -->
+<details>
+<summary>See how applying and removing FSR preserves LSFG-VK</summary>
+
+| Merged command | Before applying | Before restoring |
+| :---: | :---: | :---: |
+| ![Existing LSFG-VK command preserved](docs/screenshots/v0.1.10/en/merged.png) | ![FSR added while keeping DLL overrides, LSFG-VK and game arguments](docs/screenshots/v0.1.10/en/confirm.png) | ![Removing only the FSR settings and keeping the existing command](docs/screenshots/v0.1.10/en/remove-combo.png) |
+
+</details>
+<!-- screenshots:end -->
+
+While **Frame generation** shows **Checking**, MAKO, LSFG-VK, and AMD MLFG are temporarily unavailable. If Steam stops responding after a wrapper was detected or only a cached value is available, **Check required** appears. Use **Reload launch options** before copying or applying.
+
+If Decky LSFG-VK is installed but its profiles cannot be read, finish saving the profile and reload the launch options before adding another frame generator.
+
+### Copy or apply
+
+The copy and apply buttons stay visible as you scroll. If saving fails, choose **Retry save**.
+
+- Open **Show full command** and use the D-pad to read long commands. Press **B** to collapse. The same game keeps its expanded sections across tabs. A changed command starts at the first line.
+- **Copy combo** copies only your selections. Enable **Include existing** for **Copy merged**. The plugin remembers the choice across tabs and preserves detected MAKO or LSFG-VK wrappers in merged copies. Restore manually pasted commands in Steam yourself.
+- Copying for a selected game checks Steam again. If the options changed after the preview, the clipboard stays untouched. Reload and review the changes first.
+- **Apply to game** always merges existing options, regardless of the copy setting. Scroll the confirmation dialog with the D-pad. On approval, the plugin backs up the original, saves to Steam, and reads the value back. Settings from other tabs are preserved.
+- A working directory set with `env -C` is retained. If the directory is missing or a recovery record changed after the preview, reload and review the new values.
+- If a manual edit or a complex shell expression cannot be merged safely, automatic changes stop. Keep a separate copy of the original. Check the complete command before using an external launcher. If an external wrapper cannot be preserved, both copy and apply are blocked.
 
 <a id="opti"></a>
-## 옵티 · OptiScaler
+## Opti · OptiScaler
 
-### 버전 선택과 업데이트
+[Opti settings and profile comparison](opti/README.md)
 
-게임을 종료하고 **옵티 → 게임 목록 → 해당 게임**을 여세요. 자동 설치와 수동 설치 화면 모두에서 버전을 고를 수 있습니다. **현재 설치**와 **설치 예정**을 비교하고 버전 전환 전 백업 및 설정 유지 여부를 확인하세요. 설치 기록만 남아 있다면 **이전 설치**와 빠진 DLL 이름을 확인한 뒤 재설치하세요.
+<!-- screenshots:start -->
+<details>
+<summary>Open the game selected in Combo from Opti</summary>
 
-새 설치의 기본값은 내장판 **OptiScaler 0.9.5**입니다. 플러그인에는 **OptiPatcher 0.45**도 포함되어 있습니다. 플러그인을 업데이트해도 게임 폴더에 설치한 파일은 그대로 유지됩니다.
+<img src="docs/screenshots/v0.1.10/en/opti.png" width="320" alt="Opti shortcut to the game selected in Combo">
 
-| 선택 항목 | 설치 방식 | 업데이트 방법 |
+</details>
+<!-- screenshots:end -->
+
+### Choose a version and check for updates
+
+Exit the game and select it under **Opti → Games**. Both automatic and manual installation let you choose a version. Compare **Installed** and **To install** and review how files and settings will be backed up. If only the installation record remains, check **Last installed** and the missing DLL name before reinstalling.
+
+The plugin bundles **OptiScaler 0.9.5** and **OptiPatcher 0.45**. Updating the plugin leaves existing game installations unchanged.
+
+| Version | Source | When to use it |
 | --- | --- | --- |
-| **0.9.5 · 내장** | 새 설치의 기본값입니다. 플러그인에 포함된 OptiScaler를 사용합니다. | 기존 0.9.5를 재설치하거나 v10에서 돌아올 때 선택하세요. |
-| **v10 · 최신 개발판** | 설치할 때 [공식 GitHub Nightly](https://github.com/optiscaler/OptiScaler-nightly/releases)에서 최신 v10을 받습니다. | **업데이트 확인**으로 빌드와 다운로드 크기를 확인하세요. 설치된 v10보다 새 빌드가 있으면 수동 설치 화면에서 **업데이트**를 누르세요. |
+| **0.9.5 · Bundled** | Included in the plugin ZIP | Default for new installations. Select this to reinstall 0.9.5 or switch back from v10. |
+| **v10 · Latest nightly** | Downloaded from [official GitHub Nightly releases](https://github.com/optiscaler/OptiScaler-nightly/releases) at installation time | Choose **Check for updates** to see the build and size. When a newer build is available, choose **Update** in the manual installer. |
 
-**업데이트 확인**만으로 게임 파일이 바뀌지 않습니다. 같은 게임에서 자동 설치와 수동 설치를 오가도 확인한 빌드는 유지됩니다. 설치 직전에 GitHub 빌드가 바뀌면 **다시 확인**으로 새 버전을 확인한 뒤 설치를 다시 선택하세요.
+Checking for updates leaves game files untouched. Switching between automatic and manual installation for the same game retains the checked build. If the release changes before installation, choose **Recheck** and select the new build.
 
-게임별 호환성 정보는 **옵티 → 전체 설정 → 설정 → 호환성 목록 → 다시 다운로드**에서 갱신합니다. v0.1.10에 포함된 [위키 자료](opti/docs/wiki-audit.md)는 게임 809개와 상세 문서 206개를 기준으로 합니다. 목록에 있는 모든 게임이 자동 설치를 지원하는 것은 아닙니다.
+To refresh game guidance, use **Opti → Full settings → Settings → Compatibility list → Download again**. The [wiki snapshot](opti/docs/wiki-audit.md) in v0.1.10 covers 809 games and 206 detailed pages. Some listed games require manual steps or have no automatic installation plan.
 
-> v10은 개발판입니다. 다운로드한 파일의 크기, SHA-256과 필수 파일 구성을 검사합니다. 이 검사로 디지털 서명이나 게임별 호환성을 보장할 수는 없습니다. 서명된 빌드가 필요한 게임은 호환성 안내를 먼저 확인하세요.
+> v10 is a development build. The plugin checks the download size, SHA-256, and required files. These checks cannot guarantee a digital signature or compatibility with a specific game. Read the compatibility notes if your game requires a signed build.
 
-### 다운로드를 이어받으려면
+### Resume a download
 
-1. 같은 Steam 계정으로 해당 게임의 **옵티 설치 화면**을 다시 여세요. 다운로드 중이라면 진행률과 속도가 다시 표시됩니다. 취소는 진행 중인 읽기나 압축 해제가 끝난 뒤 처리될 수 있습니다. 게임 파일 교체가 시작된 뒤에는 취소할 수 없습니다.
-2. 중단된 경우 **v10 · 최신 개발판 → 이어받기 및 설치**를 누르세요. 수동 설치에서 **저장된 폴더 선택**이 보이면 이전에 사용한 폴더를 먼저 선택하세요. 이미 끝까지 받았다면 **저장된 파일로 설치**를 선택할 수 있습니다.
-3. 최신 빌드 확인에는 인터넷 연결이 필요합니다. 버전·크기·SHA-256이 바뀌었거나 서버에서 이어받기를 지원하지 않으면 처음부터 받습니다. 설치 전에 파일 전체를 다시 검증하고 성공하면 임시 파일을 정리합니다.
-4. 설치 화면을 닫았다면 설치 후 Steam 시작 옵션도 확인하세요. 다시 연 화면에서는 시작 옵션을 자동으로 덮어쓰지 않습니다.
+1. Reopen the same game’s installer with the same Steam account. You can check progress even after closing the panel. Cancellation may wait for an active read or extraction to finish. It becomes unavailable once game file replacement starts.
+2. After an interruption, select **v10 · Latest nightly → Resume and install**. If the manual installer shows **Select saved folder**, select the previous folder first. A complete download offers **Install saved file**.
+3. Checking the latest build requires internet access. A change in version, size, or SHA-256, or a server without range support, starts a new download. The plugin verifies the entire file before installation and clears temporary files after success.
+4. If you closed the installer, check Steam launch options after installation. Reopening the screen does not overwrite them automatically.
 
-게임과 임시 파일이 서로 다른 드라이브에 있으면 여유 공간이 따로 표시됩니다. 두 드라이브 모두 확인하세요. **다운로드 초기화**는 선택한 임시 파일만 지우며, 설치된 OptiScaler와 버전 전환 백업은 유지합니다.
+When the game and temporary files are on separate drives, check both free space readings. **Clear download** removes only the selected temporary file. Installed files and version backups remain in place.
 
-### 버전 전환과 설정 보존
+### Switch versions and preserve settings
 
-- 플러그인이 관리하는 0.9.5와 v10 사이를 전환하면 게임 폴더에 기존 파일의 ZIP 백업이 남습니다. 같은 v10 안에서 빌드를 업데이트할 때는 이 ZIP을 만들지 않습니다. **버전 전환 백업**에서 버전과 용량을 확인하고 개별 ZIP을 삭제할 수 있습니다. 원본 DLL 복원용 파일은 별도로 관리합니다.
-- 수동 설치에서 **기존 OptiScaler.ini 유지**를 켜면 호환되는 설정을 새 버전 형식으로 옮기고 외부 모드의 별도 섹션과 주석을 보존합니다. 설치가 완료되면 창을 닫았더라도 선택한 폴더를 기억합니다.
-- v10에서는 **FSR 4 GPU 지원 설정**과 **FSR 4 모델**을 따로 선택합니다. INT8 전용으로 설정하면 FP8을 선택할 수 없습니다. 설치된 SDK에서 4.1.2 호환성을 확인할 수 없으면 INT8 Lite 프리셋을 숨깁니다.
-- 설치 준비 중 게임 실행 파일, 설치 기록, 설정 파일, 설치 위치나 위키 설정이 바뀌면 덮어쓰기를 중단합니다. 게임 업데이트가 끝난 뒤 **게임 정보 다시 읽기**로 설치 위치와 설정을 확인하세요. DLL만 사라진 경우에는 유효한 설치 기록에서 이전 버전과 파일명을 찾습니다.
+- Switching a managed installation between 0.9.5 and v10 creates a ZIP backup in the game folder. Updating between v10 builds skips this ZIP. **Version backups** lists versions and sizes and lets you delete individual archives. Backups for restoring original DLLs are managed separately.
+- In the manual installer, enable **Keep OptiScaler.ini** to migrate compatible settings while preserving comments and separate sections used by other mods. The installer remembers your folder after completion even if you closed the panel.
+- In v10, FSR 4 GPU support and FSR 4 model selection are separate. Setting INT8-only support disables FP8. The INT8 Lite preset is hidden when the installed SDK’s 4.1.2 compatibility cannot be confirmed.
+- If the executable, installation record, configuration, target folder, or wiki settings change during setup, the plugin stops replacing files. Once the game update finishes, select **Reload game** to review the folder and settings. If only the DLL disappeared, a valid installation record can identify its previous name and version.
 
-### 설치 순서와 시작 옵션
+### Install and set launch options
 
-**전체 설정 → 게임** 탭에서 방향 패드 아래를 누르면 게임 목록으로 이동합니다. 설치 상세 화면에서 **B**를 누르면 선택했던 게임으로 돌아갑니다. 게임 목록에서 **B**를 한 번 더 누르면 이전 Steam 화면으로 돌아갑니다.
+In **Full settings → Games**, press D-pad down to enter the game list. From a game’s details, press **B** to return to that game in the list. Press **B** again to return to Steam.
 
-1. 게임을 완전히 종료하고 **옵티 → 게임 목록**에서 게임을 선택합니다. **호환성**에서 게임별 주의 사항을 먼저 읽으세요.
-2. 게임 실행 파일이 있는 폴더와 설치할 DLL 이름을 확인합니다. 권장 위치가 실제 설치 위치와 다르면 **전체 설정**에서 수동으로 지정하세요.
-3. **Steam 시작 옵션 설정**을 켜면 `SteamDeck=0`과 필요한 DLL 규칙을 기존 명령에 병합합니다. 이미 사용 중인 MAKO·LSFG-VK 실행기는 유지합니다. 새로 추가할 때만 이 단계에서 도구를 선택하세요. 시작 옵션 설정을 다시 켜거나 새로고침하면 현재 명령어와 설치 상태를 확인할 때까지 기다려 주세요. 외부에서 바뀐 설정이 표시되면 새 미리보기를 확인한 뒤 다시 진행하세요.
-4. **이 게임의 위키 권장 설정 사용** 여부를 정하고 미리보기를 확인한 다음 **OptiScaler 설치**를 누릅니다.
-5. 게임을 실행하고 호환성 안내에 맞는 업스케일러를 켭니다. 실제 플레이 화면에서 기본 단축키 **Insert**로 OptiScaler를 열어 입력 방식, 활성 모델과 해상도를 확인하세요.
+1. Exit the game, select it under **Opti → Games**, and read the warnings in **Compatibility**.
+2. Check the game executable’s folder and the proposed DLL filename. If the suggested folder is incorrect, choose the actual location manually in **Full settings**.
+3. Enable **Set Steam launch options** to merge `SteamDeck=0` and the required DLL overrides. Existing MAKO or LSFG-VK wrappers are preserved. Select a tool here only when adding it. After enabling this step or refreshing, wait for the current command and installation status. If another tool changed the options, review the new preview.
+4. Choose whether to **Use wiki settings for this game**, review the preview, and select **Install OptiScaler**.
+5. Launch the game and enable a supported upscaler as described in the compatibility notes. During gameplay, press **Insert** by default to check the input, active model, and resolution in OptiScaler.
 
-**전체 설정 → 설정**에서 Decky Proton FSR, 내장 Decky OptiScaler 모듈, 기본 제공 OptiScaler의 버전을 각각 확인할 수 있습니다.
+**Full settings → Settings** lists the versions of Decky Proton FSR, the integrated Decky OptiScaler module, and the bundled OptiScaler separately.
 
-> 온라인 게임은 모드나 외부 DLL 사용에 따른 계정 제재 위험이 있습니다. 설치 전에 게임 운영 정책과 호환성 안내를 확인하세요.
+> Online games may restrict mods or third-party DLLs and impose account penalties. Check the game’s rules and compatibility notes before installing.
 
 <a id="eclipse"></a>
-## 이클립스 · 최적화 모드
+## Eclipse · Optimization mods
 
-v0.1.10의 [자동 설치 목록](eclipse_mod/docs/SUPPORTED_GAMES.md)에는 보더랜드 4 v1.11을 포함해 게임 60개의 배포본 62개가 있습니다. 사이버펑크 2077과 던워커는 각각 두 가지 배포본이 있으므로 설치한 게임 버전에 맞게 선택하세요.
+[Installation and backup guide](eclipse_mod/README.md)
 
-1. **게임 및 배포 목록 새로고침**을 누르고 **지원** 목록에서 게임을 선택하세요.
-2. 현재 Steam 빌드와 모드 지원 버전을 비교하세요. **빌드 다름**이 표시되면 업데이트된 게임과 호환되는지 먼저 확인하세요.
-3. **모드 다운로드**로 파일만 받아 두거나 **모드 다운로드 및 설치**로 바로 설치합니다. 이미 받은 파일은 검증한 뒤 **모드 설치**를 선택할 수 있습니다.
-4. 게임을 완전히 종료한 상태에서 설치하세요. 원래 상태로 돌아가려면 **원상 복구**를 누르고 게임과 모드 이름을 확인한 뒤 **복구 실행**을 선택하세요. 기본 선택은 **취소**입니다.
+The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) bundled with v0.1.10 covers 62 releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Pick the one that matches your game.
 
-설치나 복구를 요청한 뒤 8초 동안 작업 상태가 확인되지 않으면 **작업 상태 다시 확인**을 누르세요. 파일 작업을 다시 요청하지 않고 진행 상태와 설치 기록을 조회합니다. 완료 기록을 확인할 수 없다는 안내가 나오면 게임 목록을 새로고침하고 현재 시작 옵션을 확인하세요.
+1. Choose **Refresh games and releases** and select a game in **Supported**.
+2. Compare your Steam build with the supported build. Check compatibility before proceeding if **Build mismatch** appears.
+3. Choose **Download mod** to save the file for later, or **Download and install mod** to install it directly. If the file is already available, select **Install mod** to verify it and install.
+4. Keep the game closed while installing or restoring. To undo a mod, select **Restore original**, check the game and mod names, and choose **Restore**. The default selection is **Cancel**.
 
-**다른 게임도 함께 받으려면** 목록으로 돌아가 다음 게임을 선택하세요. 서로 다른 게임을 최대 3개까지 동시에 받을 수 있습니다. 다른 탭에서도 이클립스 탭 이름 옆에 다운로드 작업 수가 표시됩니다. 배포본이 여러 개면 버전별로 **다운로드 완료** 표시를 확인하세요.
+If installation or recovery has no confirmed status after eight seconds, select **Check job status**. This reads progress and installation records without repeating the file operation. If completion cannot be confirmed, refresh the game list and check the current launch options.
 
-- 같은 게임과 계정에서 다른 탭을 다녀오면 검색어와 필터, 게임 상세 화면, 다운로드 목록의 펼침 상태가 유지됩니다. 설치 상태와 진행률은 다시 읽습니다.
-- 게임 상세 화면에서 다운로드를 시작하면 **일시정지**, 다운로드를 마치면 **모드 설치**, 설치가 끝나면 **설치된 게임 목록**으로 선택 위치가 이동합니다. 기다리는 중 다른 항목으로 이동했다면 그 위치를 유지합니다.
-- 목록에서 동시 다운로드 수와 일시정지 수, 게임별 진행 상태를 확인할 수 있습니다. 검색창에 게임 이름이나 App ID를 입력하면 검색 결과에 맞춰 개수도 바뀝니다.
-- 두 게임 이상을 동시에 받을 때는 **다운로드 작업**을 선택해 상세 진행률과 일시정지·취소 버튼을 펼치세요. 진행률 숫자와 막대는 다운로드 중에는 민트색, 일시정지 시 주황색, 완료 시 녹색, 오류 시 빨간색으로 표시됩니다.
-- **일시정지**하면 받은 조각을 보존합니다. 재시작 후에도 진행 중이던 다운로드는 자동 재개를 시도합니다. 일시정지한 작업은 같은 배포본에서 **모드 다운로드**를 다시 선택하세요. **취소**를 누르면 대상 게임과 배포본, 확인 가능한 경우 받은 용량이 표시됩니다. 취소를 확정하면 해당 다운로드의 조각을 삭제합니다.
-- 구간 요청을 지원하는 서버에서는 디스크에 기록된 지점부터 이어받습니다. 모든 조각을 받았다면 파일을 합칠 공간을 확인한 뒤 완성 파일을 검증합니다.
-- 다운로드 취소를 실패와 구분하고, 상태 조회와 다운로드 요청이 겹치면 같은 대용량 파일의 검증 결과를 공유합니다.
-- 서버가 구간 요청을 지원하면 파일당 최대 6개 연결을 사용합니다. 완료 파일은 SHA-256을 검사합니다.
-- 설치 규칙은 [Decky Proton FSR의 recipes.json](eclipse_mod/recipes.json)에서 갱신합니다. [SteamDeckBase](https://steamdeckbase.org/optimization)에서 모드 목록을 읽고 실제 파일은 배포처에서 받습니다.
-- 독립형 Decky Eclipse가 설치돼 있으면 통합 탭이 잠깁니다. 전환할 때 기존 설정과 `backups` 폴더를 보존하세요.
+**To download another mod**, return to the list and select another game. You can download mods for up to three different games at once. The Eclipse tab displays the number of active jobs even when you switch tabs. Check the **Downloaded** label on each release separately.
+
+- Returning to the same game and account restores your search, filters, game details, and expanded download list. The plugin rereads progress and installation status.
+- On the detail page, focus advances to **Pause**, then **Install mod**, then the installed games list as the job progresses. If you moved focus yourself, it stays where you put it.
+- Search by game name or App ID. The displayed counts follow your filter. Expand **Downloads** during concurrent transfers to access progress and pause or cancel controls. Mint indicates active, orange paused, green complete, and red an error.
+- **Pause** retains the downloaded parts. On restart, the plugin tries to resume active jobs. For a paused job, choose **Download mod** on the same release. A cancellation prompt shows the game, release, and downloaded size when available. Confirming removes that job’s partial files.
+- Servers with range support allow up to six connections per file and resuming from saved progress. After all parts arrive, the plugin checks free space before assembly and verifies the completed file’s SHA-256. Overlapping requests share the same verification. Cancellation is tracked separately from failure.
+- Installation rules come from [this repository’s recipes.json](eclipse_mod/recipes.json). [Steam Deck Base](https://steamdeckbase.org/optimization) supplies the catalog and mod downloads.
+- If standalone Decky Eclipse is installed, the integrated tab is locked. Keep the existing settings and `backups` directory when switching.
 
 <!-- screenshots:start -->
 <details>
-<summary>두 게임의 다운로드 상태와 일시정지·이어받기 버튼 보기</summary>
+<summary>See download details and pause and resume controls</summary>
 
-![이클립스 다운로드 작업을 펼친 화면](docs/screenshots/v0.1.10/ko-transfer-expanded.png)
+<img src="docs/screenshots/v0.1.10/en/transfer-expanded.png" width="320" alt="Expanded download progress with pause and resume controls">
 
 </details>
-
 <!-- screenshots:end -->
+
 <a id="overlay"></a>
-## 오버레이 · 성능 표시
+## Overlay · Performance metrics
 
-**게임 엔진** 편집 항목에서 **화면 주사율**, **앱 프레임 통계**, **앱 비트 수**를 각각 켜거나 끌 수 있습니다.
+1. Choose **Overlay → Enable built-in overlay** and select level 1–4. Level 0 hides the overlay by default.
+2. Turn off **Presets → Use Steam presets** to customize the metrics.
+3. Use **L1/R1** to cycle through 14 categories, or select the center title to jump directly to one. **B** closes the list and returns focus to the category title. The title stays visible as you scroll. Use **Show details** to adjust metrics, colors, and layout.
+4. While a game is running, enable **Save level for this game** and choose the desired level.
 
-1. **오버레이 → 내장 오버레이 켜기**를 누르고 표시 단계 1~4를 선택하세요. 0단계는 기본적으로 숨김입니다.
-2. **프리셋 → Steam 기본 프리셋 사용**을 끄면 세부 항목을 편집할 수 있습니다.
-3. **L1·R1**으로 14개 편집 항목을 넘기거나 가운데 항목 이름을 눌러 바로 이동하세요. B를 누르면 항목 목록이 닫히고 편집 중인 항목 이름으로 돌아옵니다. 아래로 스크롤해도 현재 항목이 상단에 표시됩니다. **세부 설정 열기**에서 표시 내용, 색상과 배치를 조정합니다.
-4. 게임이 실행 중일 때 **이 게임에 단계 저장**을 켜고 원하는 단계를 고르세요.
+The count next to a category shows how many options are active. To reorder an item, pick it up with **A**, move it with the D-pad, and press **A** to save or **B** to cancel. Long custom text has a two-line preview and a character count. Open the editor to see it in full.
 
-편집 항목에 표시되는 숫자는 현재 활성화한 옵션 수입니다. 표시 순서를 바꾸려면 A로 항목을 잡고 방향키로 이동하세요. A로 확정하면 저장되고 B로 취소하면 기존 순서로 돌아갑니다. 긴 사용자 문구는 두 줄 미리보기와 글자 수로 표시됩니다. 편집창을 열면 원문 전체를 확인할 수 있습니다.
+In **Game engine**, you can independently toggle **Display refresh rate**, **App frame statistics**, and **App architecture**. If enabling or disabling the overlay is slow, the plugin checks the current state. Choose **Reconnect overlay** if offered.
 
-오버레이를 켜거나 끈 뒤 응답이 지연되면 현재 동작 상태를 다시 조회합니다. **오버레이 다시 연결**이 표시되면 해당 버튼을 눌러 연결하세요.
-
-게임별로 저장되는 값은 **단계 번호**입니다. 같은 단계를 쓰는 게임은 표시 항목과 배치를 공유합니다. 게임마다 다른 구성이 필요하면 서로 다른 단계를 할당하세요. [오버레이 상세 안내](OVERLAY.md#표시-단계와-게임별-저장)
+Each game saves a **level number**. Games using the same level share its metrics and layout. Pick different levels for different layouts. [More about levels and per-game settings](OVERLAY.md#overlay-levels-and-per-game-settings)
 
 <!-- screenshots:start -->
 <details>
-<summary>오버레이 편집 항목 14개와 사용 중인 옵션 수 보기</summary>
+<summary>See all 14 overlay categories and active option counts</summary>
 
-![오버레이의 편집 항목 선택과 현재 사용 중인 옵션 수](docs/screenshots/v0.1.10/ko-hud-menu.png)
+<img src="docs/screenshots/v0.1.10/en/hud-menu.png" width="320" alt="Overlay editor categories and active option counts">
 
 </details>
-
 <!-- screenshots:end -->
+
 <a id="manage"></a>
-## 관리 · 게임별 복구와 공용 DLL
+## Manage · Restore games and manage the shared DLL
 
-오른쪽 위 **톱니바퀴 → 적용한 게임**에서 게임을 선택하세요. 저장 확인이나 복구가 필요한 게임이 먼저 표시됩니다. 목록에서 OptiScaler 버전과 점검 사유를 확인할 수 있습니다. 게임을 종료한 뒤 복구 화면에서 **변경**과 **유지** 항목을 확인하세요.
+Open the **gear → Configured games** and select a game. Pending saves and recovery tasks appear first. The list includes OptiScaler versions and reasons to review a game. Close the game and check **Change** and **Keep** before restoring.
 
-**전체 명령어 보기**를 누르면 현재 기록과 복구할 값을 대조할 수 있습니다. 긴 명령어는 방향키 위아래로 읽고 B로 접으세요. 새로고침 중에는 이전 목록을 참고할 수 있고, 확인이 끝나면 복구가 가능합니다. 폴더 읽기 오류가 표시되면 옵티에서 해당 게임을 확인하세요.
+Use **Show full command** to compare the current and proposed commands. Scroll with the D-pad and press **B** to collapse. The previous list stays visible while refreshing. Recovery is available once the check finishes. If a folder could not be read, inspect the game in Opti.
 
-복구할 명령에 필요한 공용 DLL이 없거나 MAKO와 LSFG-VK 자동 적용이 겹치면 백업을 보존합니다. DLL을 설치하거나 중복 설정을 정리하고 다시 확인하세요. 이클립스는 해당 게임이 종료됐는지 확인할 때까지 남은 시작 옵션 복구를 보류합니다.
+If recovery requires a missing shared DLL or would combine MAKO and an LSFG-VK auto profile, the plugin retains the backup. Install the DLL or resolve the conflict and check again. Eclipse waits for confirmation that the game has closed before restoring outstanding launch options.
 
-| 되돌릴 항목 | 선택할 메뉴 |
+| What to undo | Action |
 | --- | --- |
-| 조합에서 추가한 실행 명령 | **시작 옵션 원상 복구** |
-| OptiScaler 파일과 설정 | **제거 및 백업 복원 화면 열기** |
-| 이클립스 파일과 관련 시작 옵션 | **이클립스 원상 복구** |
-| 게임별 오버레이 단계 | **전역 설정으로 복구** |
+| Options added by Combo | **Restore original launch options** |
+| OptiScaler files and settings | **Uninstall and restore backups** |
+| Eclipse files and associated options | **Undo Eclipse changes** |
+| Per-game overlay level | **Use global settings** |
 
-**공용 DLL은 여러 게임이 함께 사용합니다.** 게임 한 개의 설정만 되돌리려면 위 표의 게임별 복구를 사용하세요. 설치는 관리 첫 화면에서 할 수 있습니다. 이미 설치한 경우 **공용 DLL 관리**를 펼쳐 경로와 삭제 버튼을 확인하세요.
+**Multiple games can share the same DLL.** To undo changes for one game, use the actions above. Install the shared DLL from the main Manage screen. Once installed, expand **Manage shared DLL** to see its path and removal button.
 
-비 Steam 게임의 같은 앱 ID가 양수와 음수로 중복 저장돼 있으면 해당 오버레이 복구를 보류하고 앱 ID를 표시합니다. 다른 게임은 계속 복구할 수 있습니다.
+If a non-Steam game’s App ID is recorded in both positive and negative forms, overlay recovery is paused for that ID. Other games remain available for recovery.
 
-### 플러그인을 제거하기 전에
+<!-- screenshots:start -->
+<details>
+<summary>See configured games and a recovery preview</summary>
 
-1. **관리 → 공용 DLL 관리**를 여세요. 현재 계정에 해당 DLL을 사용한 설치 게임이 있으면 **이 DLL을 사용한 게임**이 표시됩니다. 다른 계정의 게임, 삭제한 게임과 직접 붙여 넣은 명령은 별도로 확인하세요.
-2. 게임별 시작 옵션과 설치 파일을 먼저 복구합니다. 오버레이는 상단 **성능 오버레이** 스위치를 끄거나 **내장 오버레이 끄기**를 눌러 원래 표시 설정을 복원하세요.
-3. 공용 DLL이 더 이상 필요하지 않으면 **관리 → 공용 DLL 관리 → 공용 DLL 삭제**를 선택하세요. 설치 기록과 해시가 일치하는 파일만 삭제합니다.
-4. 마지막으로 Decky 설정에서 플러그인을 제거하세요.
+| Configured games | Restore launch options |
+| :---: | :---: |
+| ![Manage lists the changes made for each game](docs/screenshots/v0.1.10/en/configured.png) | ![Review the changes to remove and the options to keep](docs/screenshots/v0.1.10/en/recovery.png) |
 
-> Steam 시작 옵션 백업은 기기의 Steam UI 로컬 저장소에 계정과 게임별로 보관됩니다. 복구를 마치기 전에 저장소나 모드 백업 폴더를 지우지 마세요. 실행 명령에 인증 정보가 있다면 백업이나 화면을 공유하지 마세요.
+</details>
+<!-- screenshots:end -->
 
-## 문제 해결
+### Before uninstalling the plugin
 
-| 증상 | 확인할 내용 |
+1. Open **Manage → Manage shared DLL**. **Games using this DLL** appears when the current account has matching installed games. Check other accounts, uninstalled games, and manually pasted commands separately.
+2. Restore the game files and launch options first. Switch off **Performance overlay** or choose **Disable built-in overlay** to restore the original display settings.
+3. If no game needs the shared DLL, use **Manage → Manage shared DLL → Remove shared DLL**. Only a file matching the installation record and checksum can be removed.
+4. Remove the plugin from Decky settings.
+
+> Steam launch option backups are stored on this device in Steam UI local storage, keyed by account and game. Keep that storage and the mod backups until recovery finishes. Avoid sharing backups or screenshots containing sensitive launch arguments.
+
+## Troubleshooting
+
+| Symptom | What to check |
 | --- | --- |
-| Steam과 플러그인 언어가 다름 | **톱니바퀴 → 언어 → Steam 자동**을 선택하고 패널을 다시 여세요. 언어 선택이 저장되지 않는다는 안내가 뜨면 기기의 저장 공간을 확인하세요. |
-| 시작 옵션을 적용했는데 이전 값이 보임 | 저장 확인이 끝나면 **Steam → 게임 속성 → 일반 → 실행 옵션**을 다시 여세요. 값이 다르면 **시작 옵션 다시 읽기**를 누르고, 확인 전에는 적용 버튼을 반복해서 누르지 마세요. |
-| 원상 복구 직후 Steam 연결이 끊김 | **톱니바퀴 → 적용한 게임**에서 해당 게임을 열고 **새로고침**을 누르세요. Steam에서 복구 결과를 확인할 때까지 백업을 보관하세요. |
-| FSR 버전이 보이지 않음 | 호환 도구와 공용 DLL 상태를 확인하고 **버전 표시**를 켠 뒤 다시 적용하세요. 게임을 재실행하고 게임 내 FSR을 켜세요. |
-| MAKO·LSFG-VK를 선택할 수 없음 | **명령 유지**, **자동 등록**, **프레임 생성 중복** 표시를 먼저 확인하세요. 해당 도구에서 해제한 뒤 **시작 옵션 다시 읽기**를 누르세요. 표시가 없으면 각 도구의 실행기를 확인하고, LSFG-VK는 Vulkan 레이어와 DLL 설치 상태도 확인하세요. |
-| v10 다운로드가 중단됨 | 같은 Steam 계정으로 [옵티 설치 화면](#opti)을 다시 열어 저장된 폴더와 여유 공간을 확인하세요. **이어받기 및 설치** 또는 **저장된 파일로 설치**를 선택하세요. |
-| v10 다운로드 준비 중에 멈춤 | **작업 상태 다시 확인**으로 설치 상태를 조회하세요. 설치 요청은 다시 보내지 않습니다. |
-| 옵티의 플레이 중 화면에서 게임 정보나 설정을 읽지 못함 | 게임 정보는 **다시 시도**, 설정 파일은 **설정 다시 읽기**를 누르세요. 값을 불러올 때까지 기다린 뒤 설정을 변경하세요. |
-| 옵티에 DLL 변경 감지 표시 | 설치 기록과 다른 DLL이 발견됐습니다. 파일을 보관하고 게임 업데이트나 다른 모드가 교체했는지 확인하세요. |
-| 공용 DLL 설치·삭제가 오래 걸림 | 응답이 늦으면 플러그인이 파일 상태를 다시 확인합니다. 작업 중에는 같은 요청을 반복하지 말고, 완료 후 **관리 → 새로고침**에서 결과를 확인하세요. |
-| 오버레이 변경이 확인되지 않음 | Steam이 표시 단계 변경을 거절했다면 단계를 다시 선택하세요. 저장 응답이 지연되면 저장 상태를 확인한 뒤 **저장 다시 시도**를 사용하세요. |
-| 옵티와 이클립스가 같은 파일을 사용함 | 관리에서 기존 적용 내역을 확인하고 충돌하는 항목을 먼저 복구하세요. 파일을 직접 덮어쓰지 마세요. |
-| 이클립스에서 시작 옵션 미완료 또는 복구 대기 표시 | 게임 저장 장치를 연결하고 적용한 Steam 계정으로 목록을 새로고침하세요. 설치 중이었다면 **시작 옵션 설정 다시 시도**, 복구 중이었다면 **시작 옵션 복구 재시도**를 누르세요. |
-| 조합이나 오버레이 설정을 저장하지 못함 | 기기 저장 공간을 확인하고 해당 화면의 **저장 다시 시도**를 누르세요. |
-| 오버레이 세부 설정이 보이지 않음 | Steam 기본 프리셋 사용을 끄세요. 0단계를 편집할 때는 **HUD 숨기기**도 확인하세요. |
+| Plugin language differs from Steam | Choose **Gear → Language → Steam (Auto)** and reopen the panel. Check available storage if the selection cannot be saved. |
+| Steam still shows old launch options | After confirmation, reopen the game’s **Properties → General → Launch Options**. Use **Reload launch options** if they differ. Wait for verification before applying again. |
+| Steam disconnects during recovery | Open the game in **Gear → Configured games** and refresh. Keep the backup until Steam confirms the restored value. |
+| No FSR version indicator | Check the compatibility tool and shared DLL status. Turn on **Show version**, apply again, restart the game, and enable FSR in its graphics settings. |
+| Cannot select MAKO or LSFG-VK | Check for a retained wrapper, an auto profile, or a conflict. Disable it in the original plugin and reload launch options. Otherwise check the launchers, the LSFG-VK Vulkan layer, and its DLL. |
+| Interrupted v10 download | Reopen the [Opti installer](#opti) with the same Steam account, check the saved folder and free space, then choose **Resume and install** or **Install saved file**. |
+| v10 stuck preparing a download | **Check job status** queries the installation without sending a second request. |
+| Opti cannot read the running game or its configuration | In **Now playing**, choose **Retry** for game information or **Reload settings** for the configuration. Wait for the values before editing. |
+| Opti reports a changed DLL | Keep a copy and check whether a game update or another mod replaced the file. |
+| Shared DLL installation or removal is slow | Wait for the plugin to check the file state. Once the operation finishes, choose **Manage → Refresh**. |
+| Overlay change unconfirmed | Reselect the level if Steam rejected it. After a delayed save, check the actual state and choose **Retry save** if needed. |
+| Opti and Eclipse need the same file | Review the game in Manage and undo the conflicting change before proceeding. Avoid overwriting the file manually. |
+| Eclipse launch setup or recovery pending | Reconnect the game drive and refresh under the original Steam account. Use **Retry launch setup** after installation or **Retry launch restore** after recovery. |
+| Combo or overlay settings fail to save | Check available space and choose **Retry save**. |
+| Overlay details are missing | Turn off **Use Steam presets**. At level 0, check **Hide HUD** as well. |
 
 <details>
-<summary><strong>공용 DLL 출처와 무결성 검사</strong></summary>
+<summary>Shared DLL source and verification</summary>
 
-공용 DLL 설치 시 [AMD 드라이버](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-10-1.html)에서 필요한 구간만 다운로드합니다. 다운로드는 약 42.8 MiB, 설치 후 파일은 약 81.7 MiB입니다. 압축 데이터와 추출한 DLL의 SHA-256을 각각 확인합니다.
+The installer fetches the required section of the [AMD driver](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-10-1.html). The download is about 42.8 MiB and the extracted DLL about 81.7 MiB. The plugin checks separate SHA-256 digests for the compressed data and the extracted file.
 
-[AMD 소프트웨어 사용 조건](https://www.amd.com/en/legal/eula/amd-software-eula.html) · [구성 요소와 라이선스](THIRD_PARTY.md)
+[AMD software terms](https://www.amd.com/en/legal/eula/amd-software-eula.html) · [Components and licenses](THIRD_PARTY.md)
 
-공용 DLL SHA-256 · `c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b03e483e3`
+Shared DLL SHA-256 · `c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b03e483e3`
 
 </details>
 
-## 빌드와 검증
+## Build and verify
 
-소스 폴더에서 Node.js 22 이상, npm, Python 3.11 이상으로 실행합니다.
+From the repository root, use Node.js 22 or later, npm, and Python 3.11 or later.
 
 ```sh
 npm ci
 npm run verify
 ```
 
-`npm run package`는 빌드와 자동 테스트를 실행하고 `dist/`에 설치 ZIP과 SHA-256 체크섬을 만듭니다. 기본 검사는 모의 다운로드를 사용합니다. 공용 FSR DLL의 실제 다운로드와 임시 폴더에서의 설치·삭제까지 확인하려면 빌드 후 `python scripts/package_plugin.py --live`를 실행하세요.
+`npm run package` builds the plugin, runs automated tests, and writes the installation ZIP and SHA-256 checksum to `dist/`. Tests use simulated downloads by default. After building, run `python scripts/package_plugin.py --live` to test a real shared FSR DLL download, installation, and removal in a temporary folder.
 
-`npm run verify`는 패키지를 만든 뒤 로컬 Chrome 또는 Chromium으로 모의 Steam 및 Decky 화면과 동작을 점검합니다. 화면에서 생성한 오버레이 설정을 설치 ZIP에 포함된 백엔드에 전달해 5단계 설정 저장과 복원도 확인합니다. 필요하면 브라우저 경로를 `CHROME_PATH`로 지정합니다. 모든 GPU에서의 모델 실행과 실제 기기에서의 플러그인 로딩은 이 테스트 범위에 포함되지 않습니다.
+`npm run verify` also launches local Chrome or Chromium to exercise the UI with simulated Steam and Decky services. It passes the generated overlay data to the packaged backend to check saving and restoring all five levels. Set `CHROME_PATH` if needed. These checks cover the local test environment. GPU support and plugin loading on physical devices need separate verification.
 
-`npm run preview:languages`는 빌드한 플러그인에서 다섯 언어의 자동 감지, 직접 선택, 다시 열기, 시작 명령어 보존과 글자 잘림을 검사합니다. 기본 패널 너비는 320px이며 환경 변수 `DFSR_PREVIEW_WIDTH`로 바꿀 수 있습니다.
+`npm run preview:languages` tests automatic language detection, manual selection, reopening, command preservation, and text clipping in all five languages using the built plugin. The default panel width is 320 px. Set `DFSR_PREVIEW_WIDTH` to test another width.
