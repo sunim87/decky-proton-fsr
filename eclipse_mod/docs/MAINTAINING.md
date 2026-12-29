@@ -1,34 +1,34 @@
-# 유지보수 안내
+# Decky Proton FSR · 이클립스 유지보수
 
-## 일반 빌드
+## 통합판 빌드와 검사
 
-런타임 Python 코드는 표준 라이브러리만 사용합니다. Node.js 24와 Python 3.11 이상에서 README의 검사·빌드 명령을 실행하세요. 필요한 Linux x86-64용 `bin/7zzs`와 라이선스는 저장소에 포함되어 있습니다.
+[저장소 루트](../../README.md)에서 Node.js 22 이상, npm, Python 3.11 이상으로 실행하세요. `npm run verify`에는 로컬 Chrome 또는 Chromium도 필요합니다. 브라우저 위치는 `CHROME_PATH`로 지정할 수 있습니다.
 
-설치 ZIP은 플러그인 실행에 필요한 파일만 포함합니다. `research`, `node_modules`, 테스트 임시 파일, 개발용 스크립트, 원본 모드 압축 파일은 포함하지 않습니다.
+```sh
+npm ci
+npm run verify
+```
 
-## 배포 자료 갱신
+빌드와 자동 테스트를 거쳐 `dist/`에 Decky Proton FSR 설치 ZIP과 SHA-256 파일을 만듭니다. 브라우저 검사 없이 패키지만 만들 때는 `npm run package`를 사용하세요. 이클립스 백엔드만 다시 검사할 때는 저장소 루트에서 다음 명령을 실행합니다.
 
-아래 개발 스크립트는 Windows와 Bandizip 콘솔 도구(`C:/Program Files/Bandizip/bz.exe`)를 사용하는 별도 감사 작업입니다. 일반 빌드와 GitHub Actions에는 필요하지 않습니다. 원본 모드와 추가 텍스처를 다운로드하므로 충분한 공간이 필요합니다.
+```sh
+python -m unittest discover -s eclipse_mod/tests -v
+```
 
-1. `python scripts/audit_all.py`: 사이트 설명 및 다운로드 가능한 일반·서드파티 배포본의 목록·해시 수집. 설치 보류 항목은 제외
-2. `python scripts/audit_texture.py`: Starfield 필수 텍스처 추가 파일 검사
-3. `python scripts/resolve_steam.py`: 공식 Steam 검색에서 AppID 확인 자료 수집
-4. 실제 압축 파일의 Readme와 경로를 검토하고 `scripts/build_recipes.py`의 프리셋·설치 조건을 갱신
-5. `python scripts/build_recipes.py`: 검토한 자료로 `catalog.json`, `recipes.json` 생성
-6. `python scripts/verify_archives.py --synthetic`으로 전체 경로를 검사합니다. 옵션을 생략하면 로컬 원본이 필요합니다. `--online --slug stellar-blade`처럼 지정하면 선택한 압축 파일을 내려받아 검사합니다. `--report research/result.json`으로 별도 기록을 저장할 수 있습니다. SteamOS는 동봉 도구, Windows는 research/7zip-win/7z.exe 또는 PATH의 7z를 사용합니다.
-7. `docs/SUPPORTED_GAMES.md`, `docs/archive-validation.json`, 변경 내역 갱신
+설치 ZIP에는 Linux x86-64용 7-Zip과 라이선스가 포함됩니다. 원본 모드 압축 파일과 검사용 게임 폴더는 배포하지 않습니다.
 
-기존 승인 규칙은 유지합니다. 주소·크기·분류·해시가 달라진 배포본이나 새 서드파티 항목은 명시적 검토와 규칙 갱신이 필요합니다. 생성기만 실행해 설치 지원을 선언하지 마세요. 실제 압축 구조, 정품/기기별 프리셋, 지원 버전, 추가 파일과 시작 옵션을 확인해야 합니다. 감사용 파일은 `.gitignore`의 `research/`에 보관합니다.
+## 배포 목록과 설치 규칙 갱신
 
-## 릴리스
+**게임 및 배포 목록 새로고침**은 [Steam Deck Base](https://steamdeckbase.org/optimization)의 공개 목록과 [이 저장소의 main 브랜치에 있는 설치 규칙](https://github.com/sunim87/decky-proton-fsr/blob/main/eclipse_mod/recipes.json)을 각각 읽습니다. 새 모드가 목록에 보여도 검증된 설치 규칙이 필요합니다. 갱신에 실패하면 저장해 둔 자료나 동봉 자료를 사용합니다.
 
-v0.2.6부터 새로고침은 기본 브랜치의 `recipes.json`을 설치 규칙으로 사용합니다.
-새 배포본의 압축 해시, 파일 경로, 지원 빌드, 설치·복구를 검증하고 규칙과 배포 목록을 함께 갱신하세요.
-기존 형식으로 설치할 수 있는 모드의 추가·교체는 플러그인 릴리스 없이 배포할 수 있습니다.
+1. 공개 목록을 [catalog.json](../catalog.json)과 비교합니다. 게임 식별자, 배포 유형, 지원 버전, 다운로드 주소와 파일 크기를 확인합니다.
+2. 새 배포본이나 변경된 파일은 압축 구조와 제작자 안내를 검토합니다. 압축 파일의 SHA-256, Steam 앱 ID와 지원 빌드, 대상 경로, 프리셋, 추가 파일, 시작 옵션을 확인합니다. Starfield처럼 별도 파일이 필요한 경우 각 파일을 검사합니다.
+3. [recipes.json](../recipes.json)에 검증한 규칙을 반영합니다. 보안 경고로 보류한 항목과 새 서드파티 배포본은 별도로 검토합니다. 주소나 크기만 맞추기 위해 기존 규칙을 덮어쓰지 마세요.
+4. 격리된 게임 폴더에 설치한 뒤 원상 복구하고 기존 파일과 시작 옵션이 보존되는지 확인합니다. 모의 검사와 실제 배포본 검사를 구분해 기록합니다. [이전 검사 기록](archive-validation.json)은 독립형 v0.2.8 당시의 결과입니다.
+5. 동봉 목록과 [지원 게임별 설치 조건](SUPPORTED_GAMES.md)을 함께 갱신하고 자동 테스트를 실행합니다. 같은 게임에 배포본이 여러 개 있으면 게임 수와 배포본 수를 구분하세요.
 
-1. `package.json`과 `package-lock.json`의 버전을 함께 변경합니다.
-2. `CHANGELOG.md`와 지원 목록을 갱신합니다.
-3. 검사 후 커밋하고 `v0.2.8` 형태의 태그를 푸시합니다.
-4. Release workflow가 검사·빌드 후 ZIP과 SHA-256을 게시합니다. Actions와 Release 결과를 확인하세요.
+## 배포 범위
 
-라이선스가 적용되는 외부 실행 파일과 CA 묶음을 바꾸면 출처·라이선스도 함께 갱신해야 합니다. ECLIPSE 모드 자체는 Git 저장소와 릴리스 ZIP에 포함하지 않습니다.
+- 기존 플러그인이 읽을 수 있는 형식의 규칙은 `main`에 반영한 뒤 사용자가 목록을 새로고침하면 적용됩니다. 설치돼 있는 모드 파일은 자동으로 교체되지 않습니다.
+- 새 설치 방식이나 압축 해제 도구 변경처럼 플러그인 코드 또는 동봉 파일이 달라지면 통합판을 다시 빌드합니다. [Decky Proton FSR 릴리스](https://github.com/sunim87/decky-proton-fsr/releases)에 게시할 설치 ZIP과 체크섬이 같은 버전인지 확인하세요.
+- 외부 실행 파일이나 CA 인증서 묶음을 바꾸면 [출처와 라이선스](../THIRD_PARTY_NOTICES.md)도 갱신합니다.
