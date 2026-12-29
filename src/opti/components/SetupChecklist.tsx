@@ -60,6 +60,7 @@ import type {
   Recommendation,
 } from "../types";
 import { blockedPlanTitle, notifyPreservedFiles, Mono, Notice, Pill } from "./Common";
+import { buildDate, ReleaseActivity, ReleasePicker, useReleasePanel, type ReleaseChoice } from "./ReleasePicker";
 import { watchMonitor } from "../hooks/monitorEvents";
 import {account} from "../../steam";
 import {previewOpti,readLayerOptions,saveOpti,withoutOpti,keepOptiChecked,optiRemoval,checkOptiAccount} from "../../layers";
@@ -83,6 +84,7 @@ import { RemovePrompt } from "./RemovePrompt";
  * works.
  */
 interface Props {
+  releaseChoice: ReleaseChoice;
   recoveryMode?: boolean;
   detail: GameDetail;
   appid: string | null;
@@ -385,6 +387,7 @@ export function WikiNotes({ plan }: Readonly<{ plan: AutoPlan }>) {
 export { launchForInstalledProxy } from "../launchOptions";
 
 export function SetupChecklist({
+  releaseChoice,
   recoveryMode,
   detail,
   appid,
@@ -407,6 +410,8 @@ export function SetupChecklist({
   const installed = Boolean(detail.install.installed);
   const blocked = plan?.blocked_reason;
   const planned = !loadingWiki && plan?.available && !blocked ? plan : null;
+  const repairNeedsManual = !!detail.install.recorded_filename && (detail.install.recorded_filename !== planned?.filename ||
+    detail.install.path !== detail.target);
   const filename = detail.install.filename ?? planned?.filename ?? "dxgi.dll";
   // ASI itself needs no Wine override. A renderer flag or an independent
   // REFramework override can still be required by the game's wiki plan.
@@ -419,13 +424,15 @@ export function SetupChecklist({
   const skipLauncher = skipChoice ?? savedMode ?? true;
   const launchWanted = launchForInstalledProxy(filename, planned, skipLauncher);
   const needsLaunch = launchWanted.trim() !== "%command%";
-  const target = installed ? detail.install.path : detail.target;
+  const target = installed || detail.install.recorded_filename ? detail.install.path : detail.target;
 
   const steamOwner=account();
   const [withLaunch, setWithLaunch] = useState(true);
   const [withSettings, setWithSettings] = useState(true);
   const [working, setWorking] = useState<"install" | "local" | "other" | null>(null);
-  const busy = working !== null || savingConfig;
+  const versionPanel = useReleasePanel(releaseChoice, detail, target, working !== null || savingConfig || running,
+    onChanged, JSON.stringify([filename, withLaunch, withSettings, planned?.game, detail.writable, launchWanted, launchNow]));
+  const busy = working !== null || savingConfig || versionPanel.occupied;
   // Decky can deliver a second controller press before React renders disabled.
   const pending = useRef(false);
   const beginWork = (kind: NonNullable<typeof working> = "other") => {
@@ -447,6 +454,7 @@ export function SetupChecklist({
   const frameBlocked = !!(withLaunch && appid && !installed && (!frame.preview || frame.problem || launchLoading));
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  useLayoutEffect(() => setActionError(null), [steamOwner, releaseChoice.release]);
   const [report, setReport] = useState<MonitorReport | null>();
 
   // Decky modals can outlive the page or the game state that opened them.
@@ -454,7 +462,7 @@ export function SetupChecklist({
   const confirmation = useRef(0);
   useLayoutEffect(() => () => { ++confirmation.current; }, [
     appid, steamOwner, detail.path, target, installed, detail.install.installed_at, detail.install.managed, detail.install.revision,
-    filename, launchWanted, planned?.game, running, savingConfig, recovery?.value, recovery?.target,
+    releaseChoice.release, filename, launchWanted, planned?.game, running, savingConfig, recovery?.value, recovery?.target,
   ]);
   const stillCurrent = (id: number) => {
     if (confirmation.current === id && (!appid||account()===steamOwner)) return true;
@@ -563,7 +571,7 @@ export function SetupChecklist({
    */
   const settling = Boolean(recommendation?.detail_pending) && Boolean(refreshing);
 
-  const updateLaunch = async (requested: string): Promise<string | null> => {
+  const updateLaunch = async (requested: string, revision?: string): Promise<string | null> => {
     if (!appid) return null;
     const id = confirmation.current;
     const changed = "게임 또는 설치 상태가 바뀌어 시작 옵션을 유지했습니다.";
@@ -596,7 +604,7 @@ export function SetupChecklist({
     if (value !== current || requested || layered !== undefined) {
       if (requested) {
         checkOptiAccount(appid,steamOwner);
-        const saved = await backupLaunchOptions(appid, target, current, filename, installed ? detail.install.revision : undefined);
+        const saved = await backupLaunchOptions(appid, target, current, filename, revision ?? detail.install.revision);
         if (id !== confirmation.current) return changed;
         setSavedLaunch(saved);
       }
@@ -640,12 +648,12 @@ export function SetupChecklist({
     }
   };
 
-  const applyPlannedLaunch = async (selected = planned, proxy = filename): Promise<string | null> => {
+  const applyPlannedLaunch = async (selected = planned, proxy = filename, revision?: string): Promise<string | null> => {
     if (!withLaunch || !appid || !selected) return null;
     try {
       const wanted = launchForInstalledProxy(proxy, selected, skipLauncher);
       if (wanted.trim() === "%command%") return null;
-      return await updateLaunch(wanted);
+      return await updateLaunch(wanted, revision);
     } catch (error) {
       return String(error);
     }
@@ -654,6 +662,7 @@ export function SetupChecklist({
   const checkAutoResult = async (result: Awaited<ReturnType<typeof autoInstall>>) => {
     if (result.ok) return true;
     const installedFiles = result.install && result.install.ok !== false;
+    setActionError(result.error || "설치 폴더와 설정 파일을 확인하세요.");
     toaster.toast({
       title: installedFiles
         ? withSettings ? "파일 설치 완료 · 위키 설정 적용 실패" : "파일 설치 완료 · 설치 정보 확인 필요"
@@ -676,7 +685,10 @@ export function SetupChecklist({
     try {
       const folder = detail.path.split("/").filter(Boolean).pop() ?? detail.name;
       // The INI toggle never changes the game directory or the files it needs.
-      const result = await autoInstall(detail.target, detail.path, detail.name, [folder], withSettings);
+      if (!stillCurrent(id)) return;
+      const result = await versionPanel.execute((...extra) =>
+        autoInstall(detail.target, detail.path, detail.name, [folder], withSettings, releaseChoice.release, ...extra));
+      if (!result) return;
       notifyPreservedFiles(detail.name, result.install?.preserved_folder);
       if (!await checkAutoResult(result)) return;
       const applied = result.plan ?? planned;
@@ -688,7 +700,7 @@ export function SetupChecklist({
       // framework first, then apply the overrides to the confirmed game.
       const launchError = frameworkError || patcherError
         ? withLaunch && appid ? "시작 옵션은 유지했습니다. 누락된 파일을 확인하세요." : null
-        : confirmation.current === id ? await applyPlannedLaunch(applied, applied.filename)
+        : confirmation.current === id && (!appid || steamOwner === account()) ? await applyPlannedLaunch(applied, applied.filename, result.install?.revision)
         : withLaunch && appid ? "게임 상태가 바뀌어 시작 옵션을 유지했습니다." : null;
       toaster.toast({
         title: frameworkError ? "OptiScaler는 설치했지만 REFramework 설치는 실패했습니다"
@@ -696,7 +708,8 @@ export function SetupChecklist({
           : launchError === UNCONFIRMED_LAUNCH ? "파일 설치 완료 · 시작 옵션 확인 필요"
           : launchError ? "파일은 설치했지만 시작 옵션 설정은 실패했습니다"
           : `${detail.name} · 설치 완료`,
-        body: [frameworkError, patcherError, launchError].filter(Boolean).join(" / ") || `설치 파일명 · ${applied.filename}`,
+        body: [frameworkError, patcherError, launchError].filter(Boolean).join(" / ") ||
+          ["설치 파일명", applied.filename, result.install?.version].filter(Boolean).join(" · "),
       });
       await onChanged();
       await onReloadPlan();
@@ -1223,7 +1236,7 @@ export function SetupChecklist({
         <PanelSectionRow>
           <Field
             label="수동 설치"
-            description="설치 경로 · DLL · OptiPatcher · FSR 4"
+            description="설치 경로 · 버전 변경 · DLL · OptiPatcher · FSR 4"
             onClick={onManual}
             onActivate={onManual}
             focusable
@@ -1272,8 +1285,9 @@ export function SetupChecklist({
     /** Step numbers, so inserting one above does not renumber by hand. */
     let step = 0;
     const next = () => (step += 1);
-    const runLabel = busy
-      ? working === "install" ? "설치 중…" : savingConfig ? "설정 저장 중…" : "처리 중…"
+    const runLabel = busy && !versionPanel.stale
+      ? working === "install" ? releaseChoice.release === "nightly" ? "v10 다운로드 및 설치 중…" : "설치 중…"
+        : savingConfig ? "설정 저장 중…" : "처리 중…"
       : settling
         ? "게임의 위키 항목 읽는 중…"
         : steps >= 4
@@ -1287,6 +1301,7 @@ export function SetupChecklist({
     return (
       <>
         <PanelSection title="설치 안내">
+          {(!planned || repairNeedsManual || versionPanel.attached || versionPanel.foreign) && <ReleaseActivity panel={versionPanel} onManual={onManual} />}
           {recovery ? (
             <PanelSectionRow>
               <Notice tone="warn" title="설치 전 시작 옵션 백업이 남아 있습니다">
@@ -1351,7 +1366,7 @@ export function SetupChecklist({
           </PanelSectionRow>
           {planned ? <WikiNotes plan={planned} /> : null}
           {actionError ? <PanelSectionRow><Notice tone="error">{actionError}</Notice></PanelSectionRow> : null}
-          {!planned && !loadingWiki ? (
+          {(!planned || repairNeedsManual) && !loadingWiki ? (
             <PanelSectionRow>
               <Focusable style={{ display: "flex" }}>
                 <DialogButton
@@ -1366,8 +1381,14 @@ export function SetupChecklist({
           ) : null}
         </PanelSection>
 
-        {planned ? (
+        {planned && !repairNeedsManual ? (
           <div className="optiInstall"><PanelSection>
+            {detail.install.recorded_version && detail.install.incomplete_install && <PanelSectionRow>
+              <Notice title={t("설치 기록") + " · " + detail.install.recorded_version}>
+                설치 기록의 DLL이 없습니다. 이전에 설치한 버전을 선택했습니다.
+              </Notice>
+            </PanelSectionRow>}
+            <ReleasePicker panel={versionPanel} />
             {ref ? (
               <PanelSectionRow>
                 <Field
@@ -1486,16 +1507,20 @@ export function SetupChecklist({
               </PanelSectionRow>
             ) : null}
 
+            {!versionPanel.attached && !versionPanel.foreign && <ReleaseActivity panel={versionPanel} />}
             <PanelSectionRow>
               <Focusable style={{ display: "flex" }}>
                 <DialogButton
                   className="b primary optiSubmit"
-                  disabled={busy || frameBlocked || settling || !detail.writable || running}
-                  onClick={() => void run()}
-                  onOKActionDescription="선택한 단계로 설치"
+                  disabled={versionPanel.disabled || frameBlocked || settling || !detail.writable}
+                  onClick={() => versionPanel.submit(run)}
+                  onOKActionDescription={versionPanel.recheck ? "다시 확인" : "선택한 단계로 설치"}
                   style={{ flexGrow: 1, fontSize: 15, fontWeight: 600, padding: "12px 8px", boxShadow: "inset 0 -3px #66c0f4" }}
                 >
-                  {busy || settling ? runLabel : `OptiScaler 설치 · ${runLabel}`}
+                  {(busy && !versionPanel.stale) || settling ? runLabel : versionPanel.recheck ? t("다시 확인")
+                    : `OptiScaler 설치 · ${releaseChoice.release === "nightly" ? "v10 · " : ""}${runLabel}`}
+                  {!busy && !versionPanel.recheck && versionPanel.resume ? " · " + t(versionPanel.resume)
+                    : !busy && actionError && releaseChoice.release === "nightly" && " · " + t("다시 시도")}
                 </DialogButton>
               </Focusable>
             </PanelSectionRow>
@@ -1528,6 +1553,7 @@ export function SetupChecklist({
         </DialogButton></PanelSectionRow>
       </PanelSection>}
       <PanelSection title="설치 상태">
+        <ReleaseActivity panel={versionPanel} onManual={onManual} />
         {attention ? (
           <PanelSectionRow>
             <Notice tone="warn" title="설치 파일 점검 필요">
@@ -1545,6 +1571,7 @@ export function SetupChecklist({
             label={<StepLabel done>설치 파일명 <Mono>{detail.install.filename}</Mono></StepLabel>}
             description={[
               detail.install.version ?? "알 수 없는 빌드",
+              buildDate(detail.install.version),
               backedUp > 0 ? `${backedUp}개 파일 백업됨` : null,
               detail.install.managed ? "이 플러그인에서 관리" : "외부에서 설치됨",
             ]
@@ -1557,7 +1584,7 @@ export function SetupChecklist({
             childrenLayout="inline"
             childrenContainerWidth="min"
           >
-            <Pill>{attention ? "수동 설치 열기" : "변경"}</Pill>
+            <Pill>{attention ? "수동 설치 열기" : "버전 변경 · 재설치"}</Pill>
           </Field>
         </PanelSectionRow>
 

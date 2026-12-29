@@ -92,7 +92,7 @@ export function NowPlaying({
           <div style={{ padding: "2px 0" }}>
             <div style={{ marginBottom: "4px" }}>
               {warning ? <Pill color="#84521d">점검 필요 · {warning}</Pill>
-                : <Pill color="#2f6b3f">OptiScaler · {detail!.install.filename}</Pill>}
+                : <Pill color="#2f6b3f">OptiScaler {detail!.install.version} · {detail!.install.filename}</Pill>}
               {!live ? null : live.state === "restart_required" ? (
                 <Pill>게임 재시작 후 적용</Pill>
               ) : live?.attached ? (

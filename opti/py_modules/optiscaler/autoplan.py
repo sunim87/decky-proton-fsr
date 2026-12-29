@@ -623,7 +623,9 @@ def build(recommendation):
         plan["warnings"].append("위키에서 오프라인 모드 사용을 요구하는 게임입니다. 온라인 플레이 전에는 모드 적용 여부를 확인하세요.")
     elif re.search(r"\bown risk\b|\bEAC\b", notes, re.I):
         plan["warnings"].append("온라인 게임 또는 안티치트 관련 주의사항이 있습니다. 게임의 모드 허용 범위를 먼저 확인하세요.")
-    if game_key == "silverpalace":
+    if game_key in ("diabloiv", "diabloiiresurrected"):
+        plan["warnings"].insert(0, "게임 업데이트 이후 OptiScaler 0.9.5 호환 문제가 보고됐습니다. 위키는 서명된 v10을 권장합니다. 최신 개발판이 서명됐는지는 확인되지 않았습니다.")
+    elif game_key == "silverpalace":
         plan["framegen"] = None
         plan["warnings"].append("위키 테스트 환경은 Windows의 v10 개발판입니다. 0.9.5 안정판과 SteamOS에서의 호환성은 확인되지 않았습니다.")
         unresolved.append({"text": "DLSSG·Nvngx 입력과 XeFG 출력을 쓰려면 게임의 Engine.ini를 별도로 설정해야 합니다. 프레임 생성은 수동 선택으로 유지합니다.",
@@ -642,7 +644,7 @@ def build(recommendation):
         unresolved.append({"text": "설치 위치는 PBZ/platform/steam입니다. 게임 내 초해상도 출력 배율은 100%로 유지하세요. 이전 빌드를 설치했다면 Reflex 호환성 수정이 포함된 OptiPatcher로 업데이트하세요.",
                            "source": "https://github.com/optiscaler/OptiPatcher/pull/69"})
     elif game_key == "nevernesstoevernessnte":
-        unresolved.append({"text": "기본 FSR 3.1 입력은 충돌이 보고되어 위키의 Engine.ini 설정을 먼저 확인하세요. Linux에서 version.dll을 쓰는 경우 dxvk.conf는 선택 사항입니다.",
+        unresolved.append({"text": "위키의 테스트 버전은 v10입니다. Linux에서 version.dll을 쓰면 dxvk.conf는 선택 사항입니다.",
                            "source": "wiki entry, “Known Issues”"})
         unresolved.append({"text": "Windows용 0.9.5에서 Radeon의 FSR NativeAA 사용 중 UI가 어긋난다는 보고가 있습니다. 같은 증상이 보일 때만 품질(Quality) 이하로 바꿔 보세요.",
                            "source": "https://github.com/optiscaler/OptiScaler/issues/1397"})
@@ -674,6 +676,7 @@ def build(recommendation):
         unresolved.append({"text": "Nvngx FG 입력 사용 시에만 원본 파일 13개를 OptiScaler/backup에 백업한 후 OptiScaler/streamline의 대응 파일로 교체하는 절차가 필요합니다. 버전과 파일 목록은 위키에서 확인하세요. 자동 교체하지 않습니다.",
                            "source": "wiki entry, “Known Issues”"})
     elif game_key == "pathofexile2":
+        plan["warnings"].insert(0, "위키에서는 dxgi.dll을 권장합니다. 다른 파일명은 부정행위로 감지될 수 있습니다.")
         # The preferred XeFG output is conditional. Dynamic resolution and
         # the active FG input are unknown when preparing an offline install.
         plan["framegen"] = None

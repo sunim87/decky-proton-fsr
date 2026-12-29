@@ -89,6 +89,10 @@ export const VALUE_LABELS: Record<string, Record<string, string>> = {
   },
   "FSR.UpscalerIndex": FSR_BACKEND_LABELS,
   "FSR.Fsr4Preset": FSR4_PRESET_LABELS,
+  "FSR.Fsr4GpuSupport": {
+    "0": "재정의 안 함", "1": "FP8", "2": "INT8", "3": "INT8 RDNA 2", "4": "INT8 Lite",
+  },
+  "FSR.Fsr4Model": { "0": "FP8", "1": "INT8", "2": "INT8 RDNA 2", "3": "INT8 Lite" },
   "FSR.Fsr4ForceEnableInt8": {
     "0": "사용 안 함", "1": "INT8 강제 적용", "2": "RDNA 2 INT8 강제 적용", "3": "INT8 Lite 강제 적용",
   },

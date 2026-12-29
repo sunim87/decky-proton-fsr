@@ -21,6 +21,7 @@ import { Centered, Pill } from "./Common";
 import { ConfigTab } from "./ConfigTab";
 import { DetailHeader, ModeSwitch } from "./DetailHeader";
 import { InstallPanel } from "./InstallPanel";
+import { useReleaseChoice } from "./ReleasePicker";
 import { LiveStats } from "./LiveStats";
 import { ProfilePanel } from "./ProfilePanel";
 import { MonitorTab } from "./MonitorTab";
@@ -138,6 +139,7 @@ function GameDetailView({
   onBack,
 }: Props) {
   const [detail, setDetail] = useState<GameDetailData | null>(null);
+  const releaseChoice = useReleaseChoice(detail);
   const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
   const autoPending = useRef(false);
@@ -369,6 +371,7 @@ function GameDetailView({
         <TabBody key={setupView}>
           {setupView === "checklist" ? (
             <SetupChecklist recoveryMode={recovery}
+              releaseChoice={releaseChoice}
               detail={detail}
               appid={appid}
               plan={plan}
@@ -405,6 +408,7 @@ function GameDetailView({
               />
               {setupView === "manual" ? (
                 <InstallPanel
+                  releaseChoice={releaseChoice}
                   detail={detail}
                   wiki={wiki}
                   status={status}
@@ -538,6 +542,7 @@ function GameDetailView({
             ) : (
               <Pill>미설치</Pill>
             )}
+            {installed && detail.install.version ? <Pill>OptiScaler {detail.install.version}</Pill> : null}
             {detail.install.fsr4?.ffx?.version ? (
               <Pill>FFX {detail.install.fsr4.ffx.version}</Pill>
             ) : null}

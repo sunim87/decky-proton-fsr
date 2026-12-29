@@ -107,6 +107,19 @@ class Plugin:
     async def verify_install(self, target_dir: str) -> dict:
         return await self.service.verify_install(target_dir)
 
+    async def opti_release_status(self, target_dir: str, game_path: str, check: bool = False, owner: str = "",
+                                  folders: list = None) -> dict:
+        return await self.service.release_status(target_dir, game_path, check, owner, folders)
+
+    async def opti_discard_partial(self, target_dir: str, game_path: str, revision: str, owner: str = "") -> dict:
+        return await self.service.discard_partial(target_dir, game_path, revision, owner)
+
+    async def opti_delete_backup(self, target_dir: str, game_path: str, name: str, revision: str) -> dict:
+        return await self.service.delete_backup(target_dir, game_path, name, revision)
+
+    async def opti_download_status(self, job_id: str, cancel: bool = False, owner: str = "") -> dict:
+        return self.service.download_status(job_id, cancel, owner)
+
     async def refresh_wiki(self) -> dict:
         return await self.service.refresh_wiki()
 
@@ -122,8 +135,11 @@ class Plugin:
         return await self.service.set_auto_mode(game_path, enabled)
 
     async def auto_install(self, target_dir: str, game_path: str = None,
-                           name: str = None, extra_names: list = None, apply_settings: bool = True) -> dict:
-        return await self.service.auto_install(target_dir, game_path, name, extra_names, apply_settings)
+                           name: str = None, extra_names: list = None, apply_settings: bool = True,
+                           release: str = "stable", job_id: str = "", expected_version: str = "",
+                           owner: str = "", expected_revision: str = None) -> dict:
+        return await self.service.auto_install(target_dir, game_path, name, extra_names, apply_settings,
+                                               release, job_id, expected_version, owner, expected_revision)
 
     async def apply_auto_settings(self, target_dir: str, game_path: str = None,
                                   name: str = None, extra_names: list = None) -> dict:
@@ -132,8 +148,11 @@ class Plugin:
     # -- install ---------------------------------------------------------
     async def install(self, target_dir: str, filename: str = "dxgi.dll",
                       preserve_ini: bool = True, optipatcher: bool = False,
-                      game_path: str = None) -> dict:
-        return await self.service.install(target_dir, filename, preserve_ini, optipatcher, game_path=game_path)
+                      game_path: str = None, release: str = "stable", job_id: str = "",
+                      expected_version: str = "", owner: str = "", expected_revision: str = None) -> dict:
+        return await self.service.install(target_dir, filename, preserve_ini, optipatcher, game_path=game_path,
+                                          release=release, job_id=job_id, expected_version=expected_version, owner=owner,
+                                          expected_revision=expected_revision)
 
     async def get_reframework_status(self, target_dir: str, game_path: str = None,
                                      name: str = None, extra_names: list = None) -> dict:

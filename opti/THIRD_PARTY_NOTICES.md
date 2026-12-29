@@ -25,3 +25,7 @@ Official v0.45 build, source commit d92deb348665312a481095d511e87a6e4cf0527c (20
 ## OptiScaler v0.9.5 and FidelityFX SDK 2.4
 
 The unmodified release archive from https://github.com/optiscaler/OptiScaler/releases/tag/v0.9.5 includes FidelityFX for DX12 and Vulkan. Its licenses accompany the installed libraries.
+
+## Optional OptiScaler v10 Nightly
+
+The plugin downloads the selected v10 build directly from https://github.com/optiscaler/OptiScaler-nightly/releases at installation time. The upstream archive contains its license notices. No v10 binaries are bundled with this plugin.

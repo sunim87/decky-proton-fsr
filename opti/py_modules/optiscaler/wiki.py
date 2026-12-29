@@ -310,6 +310,8 @@ GAME_ALIASES = {
     "Horizon Zero Dawn Remastered": ("호라이즌 제로 던 리마스터", "호라이즌 제로 던 리마스터드"),
     "Horizon Zero Dawn Complete Edition": ("호라이즌 제로 던 컴플리트 에디션",),
     "Path of Exile 2": ("패스 오브 엑자일 2", "POE 2"),
+    "Diablo IV": ("디아블로 IV", "디아블로 4"),
+    "Diablo II: Resurrected": ("디아블로 II 레저렉션", "디아블로 2 레저렉션"),
     "The Last of Us Part I": ("더 라스트 오브 어스 파트 1", "라오어 1", "The Last of Us Part 1"),
     "The Last of Us Part II Remastered": ("더 라스트 오브 어스 파트 2 리마스터", "라오어 2 리마스터", "The Last of Us Part 2 Remastered"),
     "FINAL FANTASY VII REMAKE INTERGRADE": ("FINAL FANTASY VII REMAKE", "파이널 판타지 7 리메이크 인터그레이드"),

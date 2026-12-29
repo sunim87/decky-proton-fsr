@@ -1,5 +1,158 @@
 /** OptiScaler interface strings in English, Japanese, Simplified Chinese and Traditional Chinese. */
 const opti: Record<string, [string, string, string, string]> = {
+  "저장된 폴더 선택": ["Select saved folder","保存先を選択","选择已保存的文件夹","選取已儲存的資料夾"],
+  "다른 설치 폴더에 저장된 다운로드가 있습니다.": ["A saved download is available for another install folder.","別のインストール先に保存済みのダウンロードがあります。","另一个安装文件夹有已保存的下载。","另一個安裝資料夾有已儲存的下載。"],
+  "이 게임에서 다른 작업이 진행 중입니다.": ["Another task is running for this game.","このゲームで別の処理を実行中です。","该游戏有其他任务正在进行。","此遊戲有其他工作正在進行。"],
+  "OptiScaler 버전": ["OptiScaler version", "OptiScaler バージョン", "OptiScaler 版本", "OptiScaler 版本"],
+  "설치 기록": ["Install record", "インストール記録", "安装记录", "安裝記錄"],
+  "빌드 날짜": ["Build date", "ビルド日", "构建日期", "建置日期"],
+  "최신 빌드": ["Latest build", "最新ビルド", "最新构建", "最新組建"],
+  "업데이트 가능": ["Update available", "更新あり", "有可用更新", "有可用更新"],
+  "현재 최신 빌드입니다. 같은 빌드로 다시 설치할 수 있습니다.": [
+    "You have the latest build. You can reinstall it.",
+    "最新ビルドがインストール済みです。同じビルドを再インストールできます。",
+    "已安装最新版本。您可以重新安装此版本。",
+    "已安裝最新版本。您可以重新安裝此版本。"
+  ],
+  "업데이트 확인 중…": ["Checking for updates…", "更新を確認中…", "正在检查更新…", "正在檢查更新…"],
+  "다운로드 크기": ["Download size", "ダウンロードサイズ", "下载大小", "下載大小"],
+  "이어받기 및 설치": ["Resume and install", "再開してインストール", "继续下载并安装", "繼續下載並安裝"],
+  "저장된 다운로드": ["Saved download", "保存済みのダウンロード", "已保存的下载", "已儲存的下載"],
+  "저장된 용량": ["Saved", "保存済み", "已保存", "已儲存"],
+  "남은 용량": ["Remaining", "残り", "剩余", "剩餘"],
+  "이어서 받은 용량": ["Resumed from", "再開位置", "续传起点", "續傳起點"],
+  "다운로드 초기화": ["Clear download", "ダウンロードを削除", "清除下载", "清除下載"],
+  "저장된 다운로드를 삭제할까요?": ["Delete the saved download?", "保存済みのダウンロードを削除しますか？", "要删除已保存的下载文件吗？", "要刪除已儲存的下載檔案嗎？"],
+  "다운로드 파일만 삭제합니다. 설치한 OptiScaler와 버전 전환 백업은 유지됩니다.": [
+    "Only the downloaded files will be deleted. Your OptiScaler installation and version backups will stay intact.",
+    "ダウンロードしたファイルだけを削除します。インストール済みのOptiScalerとバージョン変更時のバックアップは残ります。",
+    "仅删除下载文件。已安装的 OptiScaler 和切换版本时的备份将保留。",
+    "只會刪除下載檔案。已安裝的 OptiScaler 和切換版本時的備份會保留。"
+  ],
+  "다운로드를 초기화했습니다.": ["Saved download cleared.", "保存済みのダウンロードを削除しました。", "已清除保存的下载文件。", "已清除儲存的下載檔案。"],
+  "다운로드 초기화 실패": ["Couldn’t clear download", "ダウンロードの削除に失敗しました", "清除下载失败", "清除下載失敗"],
+  "진행 중인 v10 설치": ["v10 installation in progress", "v10をインストール中", "正在安装 v10", "正在安裝 v10"],
+  "저장된 파일이 최신 빌드와 일치하면 이어받습니다.": [
+    "The download will resume if the saved file matches the latest build.",
+    "保存済みのファイルが最新ビルドと一致すれば、ダウンロードを再開します。",
+    "如果已保存的文件与最新构建一致，将继续下载。",
+    "如果已儲存的檔案與最新組建相符，便會繼續下載。"
+  ],
+  "새 빌드가 있어 설치할 때 처음부터 다운로드합니다.": [
+    "A new build is available. Installation will start a fresh download.",
+    "新しいビルドがあるため、インストール時に最初からダウンロードします。",
+    "有新构建可用，安装时会从头下载。",
+    "有新組建可用，安裝時會從頭下載。"
+  ],
+  "기존 다운로드에 다시 연결했습니다.": ["Reconnected to the download.", "進行中のダウンロードに再接続しました。", "已重新连接到现有下载任务。", "已重新連線到原有的下載工作。"],
+  "설치 상태를 다시 확인하세요.": ["Check the installation status again.", "インストール状況を再確認してください。", "请重新检查安装状态。", "請重新檢查安裝狀態。"],
+  "다운로드 상태 확인 중…": ["Checking download status…", "ダウンロード状況を確認中…", "正在检查下载状态…", "正在檢查下載狀態…"],
+  "다운로드 상태를 확인할 수 없습니다.": ["Couldn’t check download status.", "ダウンロード状況を確認できません。", "无法检查下载状态。", "無法檢查下載狀態。"],
+  "이어서 설치하려면 v10을 선택하세요.": ["Select v10 to resume installation.", "インストールを再開するにはv10を選んでください。", "请选择 v10 以继续安装。", "請選擇 v10 以繼續安裝。"],
+  "저장된 파일로 설치": ["Install saved file", "保存したファイルから導入", "使用已保存的文件安装", "使用已儲存的檔案安裝"],
+  "상태 다시 확인": ["Recheck status", "状態を再確認", "重新检查状态", "重新檢查狀態"],
+  "파일 설치를 확인했습니다. 위키 설정과 Steam 시작 옵션도 확인하세요.": [
+    "The files are installed. Check the wiki settings and your Steam launch options.",
+    "ファイルのインストールを確認しました。Wikiの設定とSteamの起動オプションも確認してください。",
+    "已确认文件安装完成。请检查 Wiki 设置和 Steam 启动选项。",
+    "已確認檔案安裝完成。請檢查 Wiki 設定和 Steam 啟動選項。"
+  ],
+  "다른 계정에서 이 폴더에 설치 중입니다.": [
+    "Another account is installing to this folder.",
+    "別のアカウントがこのフォルダーにインストール中です。",
+    "另一个账户正在向此文件夹安装。",
+    "另一個帳號正在此資料夾中安裝。"
+  ],
+  "저장된 다운로드는 최신 빌드와 일치할 때만 사용합니다.": [
+    "The saved download is used only if it matches the latest build.",
+    "最新ビルドと一致する場合のみ、保存済みのダウンロードを使用します。",
+    "仅在已保存的下载文件与最新构建一致时使用该文件。",
+    "只有已儲存的下載檔案與最新組建相符時，才會使用該檔案。"
+  ],
+  "사용 가능한 공간": ["Free space", "空き容量", "可用空间", "可用空間"],
+  "게임 드라이브 여유 공간": ["Game drive free space", "ゲーム保存先の空き容量", "游戏盘可用空间", "遊戲磁碟可用空間"],
+  "임시 저장소 여유 공간": ["Cache drive free space", "一時保存先の空き容量", "缓存盘可用空间", "快取磁碟可用空間"],
+  "버전 전환 백업": ["Version backups", "バージョン変更時のバックアップ", "版本切换备份", "版本切換備份"],
+  "백업 삭제": ["Delete backup", "バックアップを削除", "删除备份", "刪除備份"],
+  "선택한 백업을 삭제할까요?": ["Delete this backup?", "選択したバックアップを削除しますか？", "要删除所选备份吗？", "要刪除所選備份嗎？"],
+  "현재 설치와 다른 백업은 유지됩니다. 삭제한 파일은 복구할 수 없습니다.": [
+    "Your current installation and other backups will stay intact. You can’t recover the deleted file.",
+    "現在のインストールと他のバックアップは残ります。削除したファイルは復元できません。",
+    "当前安装和其他备份将保留。删除的文件无法恢复。",
+    "目前的安裝和其他備份會保留。刪除的檔案無法復原。"
+  ],
+  "백업을 삭제했습니다.": ["Backup deleted.", "バックアップを削除しました。", "已删除备份。", "已刪除備份。"],
+  "백업 삭제 실패": ["Couldn’t delete backup", "バックアップの削除に失敗しました", "删除备份失败", "刪除備份失敗"],
+  "최신 버전 확인 실패": ["Couldn’t check the latest version", "最新バージョンの確認に失敗しました", "检查最新版本失败", "檢查最新版本失敗"],
+  "버전 전환 시 기존 파일을 ZIP으로 백업합니다. 새 버전에 맞게 업스케일러와 라이브러리 경로가 바뀝니다.": [
+    "Switching versions saves your current files in a ZIP backup and updates the upscaler and library paths for the new version.",
+    "バージョンを切り替えると、既存のファイルをZIPにバックアップし、新しいバージョンに合わせてアップスケーラーとライブラリのパスを変更します。",
+    "切换版本时会将现有文件备份为 ZIP，并根据新版本调整超分算法和库路径。",
+    "切換版本時會將現有檔案備份為 ZIP，並依新版本調整升頻器和程式庫路徑。"
+  ],
+  "버전 변경 · 재설치": ["Switch · Reinstall", "バージョン変更・再インストール", "切换版本 · 重装", "切換版本 · 重新安裝"],
+  "설치 기록의 DLL이 없습니다. 이전에 설치한 버전을 선택했습니다.": [
+    "The DLL in the install record is missing. The previously installed version is selected.",
+    "インストール記録にあるDLLが見つかりません。前回インストールしたバージョンを選択しました。",
+    "找不到安装记录中的 DLL。已选择上次安装的版本。",
+    "找不到安裝記錄中的 DLL。已選擇上次安裝的版本。"
+  ],
+  "취소 요청 중…": ["Requesting cancellation…", "キャンセルを要求中…", "正在请求取消…", "正在要求取消…"],
+  "다운로드 준비 중…": ["Preparing download…", "ダウンロードを準備中…", "正在准备下载…", "正在準備下載…"],
+  "최신 버전 확인 중…": ["Checking the latest version…", "最新バージョンを確認中…", "正在检查最新版本…", "正在檢查最新版本…"],
+  "파일 검증 중…": ["Verifying files…", "ファイルを検証中…", "正在验证文件…", "正在驗證檔案…"],
+  "압축 해제 중…": ["Extracting files…", "ファイルを展開中…", "正在解压…", "正在解壓縮…"],
+  "설치 마무리 중…": ["Finishing installation…", "インストールの最終処理中…", "正在完成安装…", "正在完成安裝…"],
+  "취소 요청 실패": ["Couldn’t request cancellation", "キャンセル要求に失敗しました", "取消请求失败", "取消要求失敗"],
+  "다른 SDK 버전": ["Different SDK version", "異なるSDKバージョン", "SDK 版本不同", "SDK 版本不同"],
+  "설치한 v10의 SDK가 정상입니다. 이 SDK에서는 4.1.2 INT8 Lite 프리셋을 지원하지 않습니다.": [
+    "The SDK installed with v10 is intact. This SDK doesn’t support the 4.1.2 INT8 Lite preset.",
+    "インストール済みのv10のSDKは正常です。このSDKは4.1.2 INT8 Liteプリセットに対応していません。",
+    "已安装的 v10 SDK 正常。此 SDK 不支持 4.1.2 INT8 Lite 预设。",
+    "已安裝的 v10 SDK 正常。此 SDK 不支援 4.1.2 INT8 Lite 預設。"
+  ],
+  "INT8 제한 상태에서는 FP8을 선택할 수 없습니다. GPU 지원 설정 또는 모델을 먼저 자동으로 바꾸세요.": [
+    "FP8 is unavailable while limited to INT8. Set GPU support or the model to Auto first.",
+    "INT8に制限中はFP8を選択できません。先にGPUサポートまたはモデルを自動に変更してください。",
+    "仅限 INT8 时无法选择 FP8。请先将 GPU 支持或模型设为自动。",
+    "僅限 INT8 時無法選擇 FP8。請先將 GPU 支援或模型設為自動。"
+  ],
+  "설치 경로 · 버전 변경 · DLL · OptiPatcher · FSR 4": ["Install path · Version · DLL · OptiPatcher · FSR 4", "導入先・バージョン変更・DLL・OptiPatcher・FSR 4", "安装路径 · 切换版本 · DLL · OptiPatcher · FSR 4", "安裝路徑 · 切換版本 · DLL · OptiPatcher · FSR 4"],
+  "버전 전환": ["Switch version", "バージョン切替", "切换版本", "切換版本"],
+  "다시 설치": ["Reinstall", "再インストール", "重新安装", "重新安裝"],
+  "FSR 4 GPU 지원 설정": ["FSR 4 GPU support", "FSR 4 GPU サポート", "FSR 4 GPU 支持", "FSR 4 GPU 支援"],
+  "GPU 자동 감지를 재정의합니다. INT8로 제한하면 FP8을 사용할 수 없습니다.": ["Override GPU detection. Limiting support to INT8 disables FP8.", "GPU自動検出を上書きします。INT8に制限するとFP8は使用できません。", "覆盖 GPU 自动检测。限制为 INT8 后无法使用 FP8。", "覆寫 GPU 自動偵測。限制為 INT8 後無法使用 FP8。"],
+  "FSR 4 모델": ["FSR 4 model", "FSR 4 モデル", "FSR 4 模型", "FSR 4 模型"],
+  "자동은 GPU가 지원하는 모델을 선택합니다.": ["Auto selects a model supported by the GPU.", "自動ではGPUに対応するモデルを選択します。", "自动选择 GPU 支持的模型。", "自動選擇 GPU 支援的模型。"],
+  "0.9.5 · 내장": ["0.9.5 · Bundled", "0.9.5 · 同梱版", "0.9.5 · 内置版", "0.9.5 · 內建版"],
+  "v10 · 최신 개발판": ["v10 · Latest nightly", "v10 · 最新開発版", "v10 · 最新开发版", "v10 · 最新開發版"],
+  "설치할 때 공식 GitHub에서 최신 v10을 다운로드합니다. 개발판의 디지털 서명과 게임 호환성은 보장되지 않습니다.": [
+    "Installation downloads the latest v10 build from the official GitHub repository. Nightly builds may be unsigned or incompatible with your game.",
+    "インストール時に公式GitHubから最新のv10をダウンロードします。開発版のデジタル署名とゲームとの互換性は保証されません。",
+    "安装时会从官方 GitHub 下载最新的 v10 版本。开发版可能没有数字签名，也可能与游戏不兼容。",
+    "安裝時會從官方 GitHub 下載最新的 v10 版本。開發版可能沒有數位簽章，也可能與遊戲不相容。"
+  ],
+  "v10 다운로드 및 설치 중…": ["Downloading and installing v10…", "v10 をダウンロードして導入中…", "正在下载并安装 v10…", "正在下載並安裝 v10…"],
+  "게임을 종료한 뒤 v10을 다시 설치하세요.": ["Close the game and reinstall v10.", "ゲーム終了後にv10を再インストールしてください。", "请退出游戏后重新安装 v10。", "請結束遊戲後重新安裝 v10。"],
+  "v10에 포함된 INT8 Lite 모델을 선택합니다. 변경 후 게임을 재실행하세요.": ["Select the INT8 Lite model included in v10. Restart the game after changing it.", "v10同梱のINT8 Liteモデルを選びます。変更後はゲームを再起動してください。", "选择 v10 自带的 INT8 Lite 模型。更改后请重启游戏。", "選擇 v10 內建的 INT8 Lite 模型。變更後請重新啟動遊戲。"],
+  "위키에서는 dxgi.dll을 권장합니다. 다른 파일명은 부정행위로 감지될 수 있습니다.": [
+    "The wiki recommends dxgi.dll. Other filenames may trigger anti-cheat detection.",
+    "Wikiではdxgi.dllを推奨しています。他のファイル名は不正行為と判定される可能性があります。",
+    "Wiki 推荐使用 dxgi.dll。其他文件名可能被反作弊系统标记。",
+    "Wiki 建議使用 dxgi.dll。其他檔名可能被反作弊系統標記。"
+  ],
+  "게임 업데이트 이후 OptiScaler 0.9.5 호환 문제가 보고됐습니다. 위키는 서명된 v10을 권장합니다. 최신 개발판이 서명됐는지는 확인되지 않았습니다.": [
+    "Compatibility issues with OptiScaler 0.9.5 were reported after a game update. The wiki recommends a signed v10 build. The latest nightly’s signature has not been verified.",
+    "ゲーム更新後にOptiScaler 0.9.5の互換性の問題が報告されています。Wikiでは署名付きのv10を推奨しています。最新開発版の署名は未確認です。",
+    "游戏更新后，有玩家报告 OptiScaler 0.9.5 存在兼容性问题。Wiki 推荐使用带数字签名的 v10。尚未确认最新开发版是否已签名。",
+    "遊戲更新後，有玩家回報 OptiScaler 0.9.5 有相容性問題。Wiki 建議使用有數位簽章的 v10。尚未確認最新開發版是否有簽章。"
+  ],
+  "위키의 테스트 버전은 v10입니다. Linux에서 version.dll을 쓰면 dxvk.conf는 선택 사항입니다.": [
+    "The wiki tested v10. On Linux, dxvk.conf is optional when using version.dll.",
+    "Wikiでテストされたバージョンはv10です。Linuxでversion.dllを使う場合、dxvk.confは任意です。",
+    "Wiki 测试的版本是 v10。在 Linux 上使用 version.dll 时，dxvk.conf 是可选项。",
+    "Wiki 測試的版本是 v10。在 Linux 上使用 version.dll 時，dxvk.conf 為選用項目。"
+  ],
   // Singular forms for file, option, and game counters.
   "{0}의 설정을 제거하고 백업한 파일 한 개를 복원합니다.": ["Remove settings from {0} and restore one backed-up file.", "{0}の設定を削除し、バックアップしたファイルを1件復元します。", "删除 {0} 的设置并还原 1 个备份文件。", "刪除 {0} 的設定並還原 1 個備份檔案。"],
   "위키 권장 설정 1개 적용": ["Apply 1 wiki setting", "Wiki推奨1件を適用", "应用 1 项 Wiki 推荐设置", "套用 1 項 Wiki 建議設定"],
@@ -1060,6 +1213,7 @@ const opti: Record<string, [string, string, string, string]> = {
   "게임을 종료한 뒤 설치하세요.": ["Exit game before installing.", "ゲーム終了後に導入してください。", "退出游戏后安装。", "退出遊戲後安裝。"],
   "선택한 단계로 설치": ["Install selected steps", "選択した手順で導入", "按所选步骤安装", "按所選步驟安裝"],
   "OptiScaler 설치 · {0}": ["Install OptiScaler · {0}", "OptiScaler導入 · {0}", "安装 OptiScaler · {0}", "安裝 OptiScaler · {0}"],
+  "OptiScaler 설치 · v10 · {0}": ["Install OptiScaler v10 · {0}", "OptiScaler v10導入 · {0}", "安装 OptiScaler v10 · {0}", "安裝 OptiScaler v10 · {0}"],
   "OptiScaler가 교체하는 파일은 모두 백업되며 제거 시 복원됩니다.": ["Replaced files are backed up and restored on removal.", "置換するファイルはすべて保存し、削除時に復元します。", "所有被替换的文件均会备份，卸载时还原。", "所有被替換的檔案均會備份，解除安裝時還原。"],
   "원상 복구": ["Restore original", "元に戻す", "还原原状", "還原原狀"],
   "OptiScaler 제거 및 백업 복원": ["Remove OptiScaler and restore backups", "OptiScaler削除・バックアップ復元", "卸载 OptiScaler 并还原备份", "解除安裝 OptiScaler 並還原備份"],

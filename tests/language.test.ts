@@ -54,6 +54,7 @@ test("Steam UI language wins over CEF, stale replies and manual selection surviv
   assert.equal(language(),"zh-tw");
 });
 test("storage unavailable uses the chosen session language without losing persisted preference",()=>{
+  assert.equal(selectLanguage("auto"),true);
   const store=w.localStorage, original=store.setItem;
   store.setItem=()=>{throw Error("quota")};
   try {

@@ -1,7 +1,7 @@
 [cols="1,1"]
 |===
 |**Last Tested Version**
-|0.9
+|Opti v10.0.1-pre1_20261225 Signed
 
 |**Filename**
 |`dxgi.dll`, `winmm.dll`
@@ -24,7 +24,8 @@
 |**Known Issues**
 a|
 * *Game detects unsupported software and shuts down.*
-** Use signed OptiScaler builds such as 0.9+ or 0.7.8.
+** Use signed OptiScaler v10 builds! _(as 0.9.5 is broken after a game update)_
+*** _Available on the Discord server or under Actions-Build ReleaseDebug (when signed in)_
 ** Unsigned FFX DLLs will probably get detected and blocked _(meaning FSR4 INT8 won't work)_
 
 |**Notes**

@@ -1,14 +1,16 @@
+import asyncio
 import json
 import logging
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1] / "opti"
 sys.path.insert(0, str(ROOT / "py_modules"))
-from optiscaler import installer, service, wiki
+from optiscaler import installer, nightly, service, wiki
 sys.path.pop(0)
 
 
@@ -40,6 +42,399 @@ class OptiIntegration(unittest.IsolatedAsyncioTestCase):
     def snapshot(self):
         return {p: p.read_bytes() for p in self.game.rglob("*") if p.is_file()}
 
+    async def test_stable_is_offline_and_bad_nightly_keeps_existing_install(self):
+        with patch.object(self.api, "ensure_payload", return_value=self.payload) as bundled, \
+                patch.object(nightly, "prepare", side_effect=ValueError(nightly.INVALID)) as fetch:
+            result = await self.api.install(str(self.game))
+            self.assertEqual(result["version"], "0.9.5")
+            original = self.snapshot()
+            self.assertFalse((await self.api.install(str(self.game), release="other"))["ok"])
+            fetch.assert_not_called()
+            result = await self.api.install(str(self.game), release="nightly")
+            self.assertEqual(result, {"ok": False, "error": nightly.INVALID})
+            bundled.assert_awaited_once()
+            fetch.assert_called_once()
+            self.assertEqual(self.snapshot(), original)
+            self.assertFalse(list(self.api.runtime_dir.glob(".opti-v10-*")))
+
+    async def test_settings_edited_during_nightly_fetch_stop_the_install(self):
+        def edit(*_):
+            (self.game / installer.INI_NAME).write_bytes(b"[FSR]\nUpscalerIndex=1\n")
+            return self.payload, "10.0.1-pre1_20261228_43c528c9"
+
+        with patch.object(nightly, "prepare", side_effect=edit), patch.object(installer, "install") as install:
+            result = await self.api.install(str(self.game), release="nightly")
+            self.assertFalse(result["ok"])
+            install.assert_not_called()
+            self.assertEqual((self.game / installer.INI_NAME).read_bytes(), b"[FSR]\nUpscalerIndex=1\n")
+
+    async def test_onimusha_lite_restores_native_vulkan_on_nightly(self):
+        (self.game / "OnimushaWotS.exe").touch()
+        await self.install_nightly()
+        key = dict(section="Upscalers", key="VulkanUpscaler")
+        await self.api.write_config(str(self.game), [dict(key, value="xess")], False)
+        changes = [dict(key, value="ffx_12"), dict(section="FSR", key="Fsr4Model", value="3")]
+        saved = await self.api.write_config(str(self.game), changes, False)
+        self.assertEqual(saved["applied"][0]["value"], "ffx")
+        with patch.object(nightly, "prepare") as fetch:
+            self.assertTrue((await self.api.reset_config(str(self.game)))["ok"])
+            self.assertTrue((await self.api.verify_install(str(self.game)))["complete"])
+            fetch.assert_not_called()
+
+    async def install_nightly(self):
+        for rel in nightly.LIBRARIES:
+            path = self.payload / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"MZ test")
+        (self.payload / installer.INI_NAME).write_bytes(
+            b"[FSR]\nFsr4GpuSupport=auto\nFsr4Model=auto\n"
+            b"[Upscalers]\nDx11Upscaler=auto\nDx12Upscaler=auto\nVulkanUpscaler=auto\n")
+        with patch.object(nightly, "prepare", return_value=(self.payload, "10.0.1-pre1_20261228_43c528c9")):
+            result = await self.api.install(str(self.game), release="nightly")
+        self.assertTrue(result["ok"], result)
+
+    async def test_fp8_limit_is_checked_after_all_changes_without_partial_save(self):
+        await self.install_nightly()
+        def change(key, value):
+            return dict(section="FSR", key=key, value=value)
+        fp8 = change("Fsr4Model", "0")
+        for limit in ("2", "3", "4"):
+            original = self.snapshot()
+            result = await self.api.write_config(str(self.game), [
+                change("Fsr4EnableWatermark", "true"), change("Fsr4GpuSupport", limit), fp8], False)
+            self.assertEqual(result["error"], nightly.CONFLICT)
+            self.assertEqual(self.snapshot(), original)
+        result = await self.api.write_config(str(self.game), [fp8, change("Fsr4GpuSupport", "auto")], False)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["rejected"])
+        result = await self.api.write_config(str(self.game), [change("Fsr4GpuSupport", "4")], False)
+        self.assertEqual(result["error"], nightly.CONFLICT)
+
+    async def test_different_sdk_pair_must_match_both_install_hashes(self):
+        await self.install_nightly()
+        for dll in ("amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_upscaler_dx12.dll"):
+            path = self.game / "OptiScaler" / dll
+            self.assertEqual(self.api._configured_sdk(self.game), (None, "nightly_other"))
+            previous = path.read_bytes()
+            path.write_bytes(b"x" * len(previous))
+            self.assertEqual(self.api._configured_sdk(self.game), (None, None))
+            path.write_bytes(previous)
+
+    async def test_check_is_explicit_and_backup_delete_needs_correct_game_and_revision(self):
+        await self.install_nightly()
+        target = str(self.game)
+        async def info(check=False):
+            return await self.api.release_status(target, target, check)
+        with patch.object(nightly, "latest") as fetch:
+            status = await info()
+            fetch.assert_not_called()
+            self.assertGreater(status["free_bytes"], 0)
+            for day, upgrade in [(28, False), (29, True)]:
+                fetch.return_value = (f"10.0.1-pre1_202612{day}_43c528c9", "url", 100, "digest")
+                checked = await info(True)
+                self.assertEqual(checked["update_available"], upgrade)
+            fetch.return_value = ("10.0.1-pre1_20261227_43c528c9", "url", 100, "digest")
+            self.assertEqual((await info(True))["error"], nightly.OLDER)
+        backup, = status["backups"]
+        async def remove(revision):
+            return await self.api.delete_backup(target, target, backup["name"], revision)
+        self.assertFalse((await remove(backup["revision"]))["ok"])
+        await self.api.add_custom_library(str(self.game.parent), "Test library")
+        self.assertFalse((await remove("changed"))["ok"])
+        self.assertTrue((await remove(backup["revision"]))["ok"])
+        self.assertFalse((await info())["backups"])
+        self.assertTrue((await self.api.verify_install(target))["complete"])
+
+    async def test_update_check_reads_install_after_slow_release_request(self):
+        target = str(self.game)
+        def check():
+            installer.uninstall(target)
+            return "10.0.1-pre1_20261228_43c528c9", "mock", 100, "a" * 64
+        with patch.object(nightly, "latest", side_effect=check) as fetch:
+            self.assertFalse((await self.api.release_status(str(self.home), target, True))["ok"])
+            fetch.assert_not_called()
+            status = await self.api.release_status(target, target, True)
+        self.assertFalse(status["has_install"])
+        self.assertIsNone(status["installed"])
+        self.assertEqual(status["revision"], installer.install_revision(target))
+
+    async def test_manual_proxy_without_a_recorded_version_is_not_an_empty_folder(self):
+        target = str(self.game.parent)
+        self.assertFalse((await self.api.release_status(target, target))["has_install"])
+        (self.game.parent / "dxgi.dll").write_bytes(b"MZ" + installer.DLL_MARKER)
+        with patch.object(self.api, "_saved_download", wraps=self.api._saved_download) as saved:
+            status = await self.api.release_status(target, target, False, "42", [str(self.game)])
+        self.assertTrue(status["has_install"])
+        self.assertIsNone(status["installed"])
+        self.assertIsNone(saved.call_args.args[1])
+
+    async def test_only_separate_cache_drive_needs_its_own_space_readout(self):
+        target = str(self.game)
+        self.assertNotIn("cache_free_bytes", await self.api.release_status(target, target))
+        runtime = self.api.runtime_dir
+        runtime.mkdir(exist_ok=True)
+        stat = Path.stat
+        def separate(path, *args, **kwargs):
+            info = stat(path, *args, **kwargs)
+            if path == runtime:
+                return unittest.mock.Mock(st_mode=info.st_mode, st_dev=info.st_dev + 1)
+            return info
+        def usage(path):
+            return unittest.mock.Mock(free=0 if path == runtime else 1024)
+        with patch.object(Path, "stat", separate), patch.object(service.shutil, "disk_usage", side_effect=usage):
+            status = await self.api.release_status(target, target)
+            self.assertEqual((status["free_bytes"], status["cache_free_bytes"]), (1024, 0))
+
+    async def test_panel_revision_covers_unsaved_folder_and_ini_changes(self):
+        target, game = str(self.game), str(self.game.parent)
+        for change in ("ini", "folder", "wiki"):
+            status = await self.api.release_status(target, game)
+            if change == "ini":
+                (self.game / installer.INI_NAME).write_bytes(b"[FSR]\nUpscalerIndex=1\n[MyMod]\nKeep=yes\n")
+            elif change == "folder":
+                await self.api.set_game_target(game, game)
+            else:
+                await self.api.set_auto_mode(game, True)
+            before = self.snapshot()
+            with patch.object(self.api, "ensure_payload") as prepare, patch.object(self.api, "get_auto_plan") as plan:
+                for action, kwargs in ((self.api.install, {"preserve_ini": False}), (self.api.auto_install, {})):
+                    result = await action(target, game_path=game, expected_revision=status["setup_revision"], **kwargs)
+                    self.assertFalse(result["ok"])
+                    self.assertIn("게임 정보를 다시", result["error"])
+                prepare.assert_not_called()
+                plan.assert_not_called()
+            self.assertEqual(self.snapshot(), before)
+        refreshed = await self.api.release_status(target, game)
+        await self.api.set_auto_mode(str(self.home / "unrelated"), True)
+        with patch.object(self.api, "ensure_payload", return_value=self.payload):
+            result = await self.api.install(target, game_path=game, expected_revision=refreshed["setup_revision"])
+            self.assertTrue(result["ok"], result)
+
+    async def test_old_panel_cannot_downgrade_a_new_install_without_confirmation(self):
+        target = str(self.game)
+        opened = await self.api.release_status(target, target)
+        self.assertEqual(opened["revision"], installer.install_revision(target))
+        await self.install_nightly()
+        original = self.snapshot()
+        with patch.object(self.api, "get_auto_plan") as plan, patch.object(self.api, "ensure_payload") as payload:
+            for install in (self.api.install, self.api.auto_install):
+                result = await install(target, game_path=target, expected_revision=opened["revision"])
+                self.assertFalse(result["ok"])
+                self.assertIn("게임 정보를 다시", result["error"])
+            plan.assert_not_called()
+            payload.assert_not_called()
+        self.assertEqual(self.snapshot(), original)
+
+    async def test_first_install_requires_unchanged_target_when_revision_supplied(self):
+        other = self.game.parent / "Other"
+        other.mkdir()
+        target = str(other)
+        opened = await self.api.release_status(target, target)
+        (other / "dxgi.dll").write_bytes(b"other mod")
+        with patch.object(nightly, "prepare") as fetch:
+            result = await self.api.install(target, release="nightly", expected_revision=opened["revision"])
+            self.assertFalse(result["ok"])
+            fetch.assert_not_called()
+        self.assertEqual((other / "dxgi.dll").read_bytes(), b"other mod")
+        fresh = await self.api.release_status(target, target)
+        with patch.object(self.api, "ensure_payload", return_value=self.payload):
+            self.assertTrue((await self.api.install(target, expected_revision=fresh["revision"]))["ok"])
+        self.assertTrue((await self.api.uninstall(target))["ok"])
+        self.assertEqual((other / "dxgi.dll").read_bytes(), b"other mod")
+
+    async def test_download_cancel_is_scoped_and_does_not_block_stable(self):
+        target, job = str(self.game), "test-download-01"
+        original = self.snapshot()
+        ready, finish = threading.Event(), threading.Event()
+        def slow(folder, logger, transfer):
+            transfer.report("downloading", received=1, total=3, speed=5)
+            ready.set()
+            finish.wait(5)
+            return self.payload, "10.0.1-pre1_20261228_43c528c9"
+
+        with patch.object(nightly, "prepare", side_effect=slow), \
+                patch.object(self.api.payload, "ensure", return_value=self.payload):
+            pending = asyncio.create_task(self.api.install(target, release="nightly", job_id=job))
+            try:
+                self.assertTrue(await asyncio.to_thread(ready.wait, 2))
+                self.assertEqual(self.api.download_status(job)["received"], 1)
+                self.assertFalse(self.api.download_status("wrong-id", True)["ok"])
+                duplicate = await self.api.install(target, release="nightly", job_id=job)
+                self.assertEqual(duplicate["error"], nightly.BUSY)
+                self.assertEqual(await asyncio.wait_for(self.api.ensure_payload(), 2), str(self.payload))
+                self.assertTrue(self.api.download_status(job, True)["ok"])
+            finally:
+                finish.set()
+            self.assertEqual((await pending)["error"], nightly.CANCELLED)
+        self.assertEqual(self.api.download_status(job)["stage"], "cancelled")
+        self.assertEqual(self.snapshot(), original)
+        self.assertFalse(list(self.api.runtime_dir.glob(".opti-v10-*")))
+
+    async def test_reopen_job_before_framework_download_and_block_duplicate_target(self):
+        game, target = str(self.game.parent), str(self.game)
+        ready, done = asyncio.Event(), asyncio.Event()
+        async def framework(plan):
+            ready.set()
+            await done.wait()
+            return None, None
+        with patch.object(self.api, "_prepare_reframework", side_effect=framework):
+            task = asyncio.create_task(self.api.install(target, game_path=game, owner="42",
+                                       release="nightly", job_id="first-job",
+                                       reframework_plan={"automatic": True}))
+            try:
+                await asyncio.wait_for(ready.wait(), 2)
+                reopened = await self.api.release_status(game, game, False, "42")
+                self.assertEqual(reopened["active_job"], "first-job")
+                self.assertEqual(Path(reopened["active_target"]), self.game.resolve())
+                self.api.settings.path.parent.mkdir(parents=True, exist_ok=True)
+                self.api.settings.path.write_bytes(b"{")
+                self.assertEqual((await self.api.release_status(target, game, False, "42")).get("active_job"),
+                                 "first-job")
+                denied = await self.api.release_status(target, game, False, "43")
+                self.assertTrue(denied["busy"])
+                self.assertNotIn("active_job", denied)
+                self.api.settings.path.unlink()
+                self.assertFalse(self.api.download_status("first-job", True, "43")["ok"])
+                for folder in [game, target]:
+                    duplicate = await self.api.install(target, game_path=folder, owner="42",
+                                                       release="nightly", job_id="second-job")
+                    self.assertEqual(duplicate["error"], nightly.BUSY)
+                self.assertFalse((await self.api.discard_partial(target, game, "bad", "42"))["ok"])
+                self.assertTrue(self.api.download_status("first-job", True, "42")["ok"])
+            finally:
+                done.set()
+            self.assertEqual((await task)["error"], nightly.CANCELLED)
+        self.assertNotIn("active_job", await self.api.release_status(target, game, False, "42"))
+
+    async def test_discard_only_same_saved_partial_after_reopening_service(self):
+        game, target = str(self.game.parent), str(self.game)
+        cache = self.api._partial(target, game, "42")
+        partial, _ = cache.select("10.0.1-pre1_20261228_43c528c9", 123, "a" * 64)
+        partial.write_bytes(b"first")
+        api = service.OptiScalerService(ROOT, self.home / "settings/opti", self.api.runtime_dir,
+                                        self.home, self.api.log)
+        with patch.object(nightly, "latest") as check:
+            saved = (await api.release_status(target, game, False, "42"))["partial"]
+            self.assertEqual(saved["received"], 5)
+            self.assertNotIn("partial", await api.release_status(target, game, False, "43"))
+            self.assertFalse((await api.discard_partial(target, game, saved["revision"], "43"))["ok"])
+            partial.write_bytes(b"changed")
+            self.assertFalse((await api.discard_partial(target, game, saved["revision"], "42"))["ok"])
+            self.assertTrue((await api.discard_partial(target, game, cache.info()["revision"], "42"))["ok"])
+            self.assertFalse(partial.exists())
+            check.assert_not_called()
+
+    async def test_other_saved_folder_is_a_hint_only_for_the_same_account_and_game(self):
+        game, folder = str(self.game.parent), str(self.game)
+        cache = self.api._partial(folder, game, "42")
+        file, _ = cache.select("10.0.1-pre1_20261228_43c528c9", 123, "a" * 64)
+        file.write_bytes(b"partial")
+        with patch.object(nightly, "latest") as fetch:
+            status = await self.api.release_status(game, game, False, "42", [game, str(self.home), folder])
+            self.assertEqual(status["other_partial"]["target"], folder)
+            self.assertEqual(status["other_partial"]["received"], 7)
+            self.assertNotIn("partial", status)
+            for owner, choices in [("43", [folder]), ("42", [game, str(self.home)]), ("42", [])]:
+                other = await self.api.release_status(game, game, False, owner, choices)
+                self.assertNotIn("other_partial", other)
+            self.assertIsNone(self.api.settings.get_target(game))
+            self.assertTrue(file.exists())
+            cache.discard(status["other_partial"]["revision"])
+            fetch.assert_not_called()
+
+    async def test_game_update_stops_switch_and_preserves_verified_download(self):
+        target = str(self.game)
+        exe = self.game / "Game.EXE"
+        exe.write_bytes(b"old game")
+        original = self.snapshot()
+        def update_game(folder, logger, job):
+            exe.write_bytes(b"updated by Steam")
+            version = "10.0.1-pre1_20261228_43c528c9"
+            path, _ = job.cache.select(version, 5, "b" * 64)
+            path.write_bytes(b"saved")
+            job.verified = job.cache.info()["revision"]
+            return self.payload, version
+        with patch.object(nightly, "prepare", side_effect=update_game), patch.object(installer, "install") as install:
+            result = await self.api.install(target, release="nightly", game_path=target, owner="42")
+            self.assertFalse(result["ok"])
+            self.assertIn("게임 파일이 변경", result["error"])
+            install.assert_not_called()
+        original[exe] = b"updated by Steam"
+        self.assertEqual(self.snapshot(), original)
+        saved = (await self.api.release_status(target, target, False, "42"))["partial"]
+        self.assertEqual(saved["received"], saved["total"])
+        self.assertTrue((await self.api.discard_partial(target, target, saved["revision"], "42"))["ok"])
+
+    async def test_manual_folder_survives_dropped_reply_without_changing_wiki_mode(self):
+        game, target = str(self.game.parent), str(self.game)
+        await self.api.set_auto_mode(game, True)
+        ready, finish = threading.Event(), threading.Event()
+        real_install = installer.install
+        def pause_after_copy(*args, **kwargs):
+            result = real_install(*args, **kwargs)
+            ready.set()
+            finish.wait(5)
+            return result
+        with patch.object(self.api, "ensure_payload", return_value=self.payload), \
+                patch.object(installer, "install", side_effect=pause_after_copy):
+            pending = asyncio.create_task(self.api.install(target, game_path=game))
+            try:
+                self.assertTrue(await asyncio.to_thread(ready.wait, 3))
+                pending.cancel()
+            finally:
+                finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await pending
+        reopened = service.Settings(self.api.settings.path)
+        self.assertEqual(reopened.get_target(game), target)
+        self.assertTrue(reopened.get_pref(service._auto_key(game)))
+
+    async def test_manual_install_does_not_replace_new_folder_choice(self):
+        game, target = str(self.game.parent), str(self.game)
+        async def change_target():
+            await self.api.set_game_target(game, game)
+            return self.payload
+        with patch.object(self.api, "ensure_payload", side_effect=change_target), patch.object(installer, "install") as install:
+            result = await self.api.install(target, game_path=game)
+        self.assertFalse(result["ok"])
+        install.assert_not_called()
+        self.assertEqual(self.api.settings.get_target(game), game)
+
+    async def test_folder_changed_during_file_commit_reports_partial_success(self):
+        game, target = str(self.game.parent), str(self.game)
+        real_install = installer.install
+        def change_after_copy(*args, **kwargs):
+            result = real_install(*args, **kwargs)
+            service.Settings(self.api.settings.path).set_target(game, game)
+            return result
+        with patch.object(self.api, "ensure_payload", return_value=self.payload), \
+                patch.object(installer, "install", side_effect=change_after_copy):
+            result = await self.api.install(target, game_path=game)
+        self.assertTrue(result["ok"])
+        self.assertIn("target_error", result)
+        self.assertEqual(self.api.settings.get_target(game), game)
+
+    async def test_stable_install_locks_same_destination_under_a_shortcut_root(self):
+        game, target = str(self.game.parent), str(self.game)
+        ready, finish = asyncio.Event(), asyncio.Event()
+        async def wait_for_payload():
+            ready.set()
+            await finish.wait()
+            return self.payload
+        with patch.object(self.api, "ensure_payload", side_effect=wait_for_payload):
+            pending = asyncio.create_task(self.api.install(target, game_path=game))
+            try:
+                await asyncio.wait_for(ready.wait(), 2)
+                other = await self.api.release_status(target, target)
+                self.assertTrue(other["busy"])
+                duplicate = await self.api.install(target, game_path=target, release="nightly")
+                self.assertEqual(duplicate["error"], nightly.BUSY)
+                self.assertFalse((await self.api.discard_partial(target, target, "stale"))["ok"])
+            finally:
+                finish.set()
+            self.assertTrue((await pending)["ok"])
+        self.assertNotIn("busy", await self.api.release_status(target, target))
+
     async def test_launch_backup_requires_the_previewed_install(self):
         async def record(expected):
             return await self.api.record_launch_options(str(self.game), "", "123", expected)
@@ -55,6 +450,30 @@ class OptiIntegration(unittest.IsolatedAsyncioTestCase):
         current = dict(filename="dxgi.dll", revision=installer.install_revision(self.game))
         self.assertTrue((await record(current))["written"])
         self.assertEqual((await record(dict(filename="dxgi.dll")))["value"], "")
+
+    async def test_eclipse_member_of_displaced_directory_stays_visible(self):
+        directory = self.game / "Licenses"
+        directory.mkdir()
+        external = directory / "other" / "Eclipse.txt"
+        external.parent.mkdir()
+        external.write_bytes(b"Eclipse")
+        (self.payload / "Licenses").mkdir()
+        (self.payload / "Licenses" / "Opti.txt").write_bytes(b"OptiScaler")
+        self.overlap("licenses/other/Eclipse.txt")
+        before = self.snapshot()
+        with patch.object(self.api, "ensure_payload", return_value=self.payload):
+            result = await self.api.install(str(self.game))
+            self.assertIn("이클립스", result.get("error", ""))
+            self.assertEqual(self.snapshot(), before)
+            # If the folder is already managed, only OptiScaler's files are replaced.
+            self.journal.unlink()
+            directory.rename(self.home / "original")
+            self.assertTrue((await self.api.install(str(self.game)))["ok"])
+            external.parent.mkdir()
+            external.write_bytes(b"Eclipse")
+            self.overlap("Licenses/other/Eclipse.txt")
+            self.assertTrue((await self.api.install(str(self.game)))["ok"])
+            self.assertEqual(external.read_bytes(), b"Eclipse")
 
     async def test_remove_and_repair_protect_previous_proxy(self):
         self.overlap("DXGI.dll")
@@ -113,6 +532,28 @@ class OptiIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("dxvk.conf", str(plan["unresolved"]))
         self.assertNotIn("dxvk.conf", str(plan["warnings"]))
         self.assertNotIn("Dxgi", [s["key"] for s in plan["settings"]])
+
+    def test_wiki_online_game_warnings(self):
+        client = self.api.wiki
+        for title in ("디아블로 II: 레저렉션", "디아블로 4"):
+            rec = client.recommend(title)
+            self.assertIn("0.9.5", rec["detail"]["Known Issues"])
+            warning = service.autoplan.build(rec)["warnings"][0]
+            self.assertIn("0.9.5", warning)
+            self.assertIn("서명된 v10", warning)
+            self.assertIn("확인되지 않았습니다", warning)
+        poe = service.autoplan.build(client.recommend("패스 오브 엑자일 2"))
+        self.assertEqual(poe["filename"], "dxgi.dll")
+        self.assertIn("부정행위", poe["warnings"][0])
+        self.assertNotIn("winmm", poe["launch_options"])
+
+    def test_nte_drops_old_engine_ini_workaround(self):
+        rec = self.api.wiki.recommend("Neverness to Everness")
+        self.assertEqual(rec["detail"]["Last Tested Version"], "v10")
+        self.assertNotIn("UseNativeDX12", rec["detail"]["Known Issues"])
+        plan = service.autoplan.build(rec)
+        self.assertNotIn("Engine.ini", str(plan["unresolved"]))
+        self.assertIn("dxvk.conf", str(plan["unresolved"]))
 
     def test_bridge_search_only(self):
         for row in self.api.wiki.cached()["entries"]:

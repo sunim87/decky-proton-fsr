@@ -1,4 +1,12 @@
-# Decky Proton FSR Fix4 · OptiScaler 대조 결과
+# Decky Proton FSR · OptiScaler 위키 대조 결과
+
+2026년 12월 28일 위키 리비전 `6c68c7f`에서 다음 게임의 상세 안내를 갱신했습니다. [목록](https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List)은 그대로이며 게임 809개와 상세 문서 206개를 다시 검사했습니다.
+
+- [패스 오브 엑자일 2](https://github.com/optiscaler/OptiScaler/wiki/Path-of-Exile-2)에서는 `dxgi.dll`을 권장합니다. 다른 파일명이 부정행위로 감지될 수 있다는 경고가 추가됐습니다.
+- [디아블로 IV](https://github.com/optiscaler/OptiScaler/wiki/Diablo-4)와 [디아블로 II 레저렉션](https://github.com/optiscaler/OptiScaler/wiki/Diablo-II-Resurrected)은 게임 업데이트 뒤 0.9.5 호환 문제가 보고됐습니다. 위키는 서명된 v10을 권장하며, 개발판의 서명 여부와 현재 게임 버전에서의 작동 여부는 확인되지 않았습니다.
+- [이환](https://github.com/optiscaler/OptiScaler/wiki/Neverness-to-Everness)의 테스트 기준이 v10으로 바뀌었습니다. 이전 버전에 대한 FSR 3.1 입력 관련 `Engine.ini` 변경 안내를 제거했습니다.
+
+## Fix4 당시 검사 기록
 
 [공식 위키](https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List) 2026-12-25 기준으로 원본 817행에서 중복 한 행과 두 가지 설치 경로가 있는 게임 일곱 개를 정리했습니다. 게임 809개 중 723개에 자동 설치 계획을 제공하고, Unity Upscaler Bridge가 필요한 82개와 기존 자동 설치 제외 게임 4개는 구분해 표시합니다. 상세 문서 206개와 게임별 INI 키·값을 대조했습니다. 이 수치는 실제 실행 성공률을 나타내지 않습니다.
 

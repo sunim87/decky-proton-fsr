@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readConfig } from "../api";
 import { AUTO, isOverridden } from "../config/values";
-import { optionsInSection } from "../config/tabs";
+import { configOptions, fp8Conflict } from "../config/tabs";
 import { type WriteBase, acknowledge, flushWrites, forgetWrites, overlayWrites, queueWrites, selectionCurrent, watchWrites } from "../config/writeRecord";
 import type { ConfigValues, Fsr4Sdk, LiveApplyResult, OptionChange, OptionMeta } from "../types";
 
@@ -212,6 +212,7 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
     (option: OptionMeta, value: string, menuValues?: ConfigValues) => {
       if (!targetDir || !editable()) return;
       if (menuValues && !selectionCurrent(menuValues, visible.current, option)) return;
+      if (fp8Conflict(visible.current, option, value)) return;
       setValues((current) => ({
         ...current,
         [option.section]: { ...(current[option.section] ?? {}), [option.key]: value },
@@ -249,7 +250,7 @@ export function useConfig(targetDir: string | null, enabled: boolean, reloadKey?
     (section: string) => {
       if (!targetDir || !editable()) return;
       // Match the keys listed in ResetPreview. Leave absent defaults alone.
-      const options = optionsInSection(section).filter(option => isOverridden(values, option));
+      const options = configOptions(section, values).filter(option => isOverridden(values, option));
       if (!options.length || !options.every(item => selectionCurrent(values, visible.current, item))) return;
       setValues((current) => {
         const next = { ...(current[section] ?? {}) };

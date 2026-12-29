@@ -325,8 +325,10 @@ def status(target_dir, *, installation=None):
             report["logging_enabled"] = _toggle(settings.get("LogToFile", "auto"))
             if installation:
                 report["logging_revision"] = logging_revision(installation, settings)
+            fsr = values.get("FSR", {})
+            model = fsr.get("Fsr4Model", fsr.get("Fsr4ForceEnableInt8", "auto"))
             report["configured"] = {
-                "fsr4_int8": values.get("FSR", {}).get("Fsr4ForceEnableInt8", "auto"),
+                "fsr4_int8": "FP8" if model == "0" and "Fsr4Model" in fsr else model,
                 "fg_enabled": _toggle(values.get("FrameGen", {}).get("Enabled", "auto")),
                 "fg_input": values.get("FrameGen", {}).get("FGInput", "auto"),
                 "fg_output": values.get("FrameGen", {}).get("FGOutput", "auto"),

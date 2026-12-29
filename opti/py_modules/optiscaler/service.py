@@ -4,12 +4,15 @@ import asyncio
 import hashlib
 import json
 import os
+import re
+import secrets
+import shutil
 import tempfile
 import time
 from pathlib import Path
 from typing import NamedTuple
 
-from . import autoplan, fsr4build, installer, live, monitor, profiles, reframework, sdk_runtime, steam
+from . import autoplan, backups, fsr4build, installer, live, monitor, nightly, profiles, reframework, sdk_runtime, steam
 from .constants import (
     DEFAULT_PROXY,
     INI_NAME,
@@ -47,6 +50,15 @@ class _WikiSnapshot(NamedTuple):
     game_path: str | None
     choices: tuple | None
 
+    @property
+    def setup_revision(self):
+        return hashlib.sha256(json.dumps(self).encode()).hexdigest()
+
+    def check_request(self, expected):
+        # Older panels sent only the DLL/manifest revision.
+        if expected is not None and expected != self.install and expected != self.setup_revision:
+            raise ValueError("설치 파일이나 기록이 변경되었습니다. 게임 정보를 다시 열고 확인하세요.")
+
 
 class OptiScalerService:
     def __init__(self, plugin_dir, settings_dir, runtime_dir, home, logger):
@@ -68,6 +80,8 @@ class OptiScalerService:
             self.plugin_dir / "defaults" / "compat-list.json",
         )
         self._payload_lock = asyncio.Lock()
+        self._transfers = {}
+        self._installing = {}
         self._reframework_lock = asyncio.Lock()
         self._fsr4_fetch_lock = asyncio.Lock()
         self._mutation_lock = asyncio.Lock()
@@ -579,10 +593,137 @@ class OptiScalerService:
         detail = await self.get_game(game["path"], game["name"])
         return {**game, "detail": detail}
 
-    async def verify_install(self, target_dir):
-        """Confirm the bundled files really landed in the game folder."""
+    def _partial(self, target_dir, game_path, owner):
+        if not game_path or not self._target_in_game(game_path, target_dir):
+            raise ValueError("현재 게임 안에 있는 설치 폴더를 선택하세요.")
+        return nightly.Partial(self.runtime_dir, game_path, target_dir, owner)
+
+    def _busy(self, cache):
+        # A Steam shortcut and the library entry can share a target but have different roots.
+        return cache.game in self._installing or any(target == cache.target for target, _ in self._installing.values())
+
+    def _saved_download(self, cache, folders):
+        partial = cache.info()
+        if partial:
+            return {"partial": partial}
+        if not isinstance(folders, list) or not cache.folder.parent.is_dir():
+            return {}
+        # Reuse the existing executable shortlist. Never scan the whole Steam library here.
+        for folder in folders[:40]:
+            if not isinstance(folder, str) or not self._target_in_game(cache.game, folder):
+                continue
+            try:
+                candidate = nightly.Partial(self.runtime_dir, cache.game, folder, cache.owner)
+                if (candidate.target == cache.target or not candidate.target.is_relative_to(cache.game)
+                        or not os.access(candidate.target, os.W_OK)):
+                    continue
+                saved = candidate.info()
+                if saved:
+                    return {"other_partial": {**saved, "target": folder}}
+            except (OSError, RuntimeError, ValueError):
+                continue
+        return {}
+
+    async def release_status(self, target_dir, game_path, check=False, owner="", folders=None):
+        def active(cache):
+            _, job_id = self._installing.get(cache.game, (None, None))
+            job = self._transfers.get(job_id)
+            if job and job.cache.owner == cache.owner:
+                return dict(ok=True, active_job=job_id, active_target=str(job.cache.target))
+            return dict(ok=True, busy=True)
+
+        def inspect(cache):
+            target = cache.target
+            snapshot = self._wiki_snapshot(target, game_path)
+            detected = installer.detect(target, include_fsr4=False)
+            version = detected.get("version") or detected.get("recorded_version")
+            info = dict(ok=True, installed=version, has_install=detected["installed"],
+                        revision=snapshot.install, setup_revision=snapshot.setup_revision,
+                        free_bytes=shutil.disk_usage(target).free,
+                        backups=backups.list_backups(target))
+            # Games on a microSD card still use Decky's drive for downloads and extraction.
+            runtime = self.runtime_dir if self.runtime_dir.is_dir() else self.runtime_dir.parent
+            try:
+                if runtime.stat().st_dev != target.stat().st_dev:
+                    info["cache_free_bytes"] = shutil.disk_usage(runtime).free
+            except OSError:
+                pass  # A missing cache must not block access to the game's backups.
+            return info
         try:
-            payload_root = await self.ensure_payload()
+            cache = await self._run(self._partial, target_dir, game_path, owner)
+            # Reattach even if settings or the game's INI are temporarily unreadable.
+            if self._busy(cache):
+                return active(cache)
+            if check is True:
+                # The local installation can change while GitHub is responding.
+                latest, _, size, _ = await self._run(nightly.latest)
+                cache = await self._run(self._partial, target_dir, game_path, owner)
+                if self._busy(cache):
+                    return active(cache)
+            info = await self._run(inspect, cache)
+            if check is True:
+                installed = info["installed"] or ""
+                nightly.check_build(installed, latest)
+                info.update(latest=latest, download_bytes=size,
+                            update_available=installed.startswith("10.") and installed != latest)
+            saved = {} if self._busy(cache) else await self._run(
+                self._saved_download, cache, None if info["installed"] or info["has_install"] else folders)
+            if self._busy(cache):
+                return active(cache)
+            info.update(saved)
+            return info
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    async def delete_backup(self, target_dir, game_path, name, revision):
+        def delete():
+            if not game_path or not self._target_in_game(game_path, target_dir):
+                raise ValueError("현재 게임 안에 있는 설치 폴더를 선택하세요.")
+            game = Path(game_path).resolve(strict=True)
+            if not any(Path(row["path"]).resolve() == game
+                       for library in self._libraries() if library.get("available")
+                       for row in self._library_games(library["path"], library["source"])):
+                raise ValueError("현재 게임 안에 있는 설치 폴더를 선택하세요.")
+            target = Path(target_dir).resolve(strict=True)
+            if not target.is_relative_to(game):
+                raise ValueError("현재 게임 안에 있는 설치 폴더를 선택하세요.")
+            backups.delete_backup(target, name, revision)
+            return {"ok": True}
+        try:
+            async with self._mutation_lock:
+                return await self._commit_io(delete)
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    async def discard_partial(self, target_dir, game_path, revision, owner=""):
+        try:
+            cache = await self._run(self._partial, target_dir, game_path, owner)
+            if self._busy(cache):
+                return {"ok": False, "error": nightly.BUSY}
+            self._installing[cache.game] = (cache.target, None)
+            try:
+                await self._commit_io(cache.discard, revision)
+                return {"ok": True}
+            finally:
+                del self._installing[cache.game]
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def download_status(self, job_id, cancel=False, owner=""):
+        transfer = self._transfers.get(job_id) if isinstance(job_id, str) else None
+        if not transfer or transfer.cache.owner != str(owner or ""):
+            return dict(ok=not cancel, stage="idle", received=0, total=0, speed=0)
+        if cancel is True:
+            if transfer.status["stage"] not in ("checking", "downloading", "verifying", "extracting"):
+                return {**transfer.status, "ok": False}
+            transfer.cancelled.set()
+        return dict(transfer.status)
+
+    async def verify_install(self, target_dir):
+        """Check nightly builds against their install record, never today's release."""
+        try:
+            manifest = await self._run(installer.read_manifest, target_dir)
+            payload_root = None if installer.is_v10(manifest) else await self.ensure_payload()
             def inspect():
                 revision = installer.sdk_revision(target_dir)
                 report = installer.verify_install(target_dir, payload_root)
@@ -952,7 +1093,13 @@ class OptiScalerService:
                 raise ValueError("게임의 설치 폴더 또는 자동 설정이 변경되었습니다. 게임 정보를 다시 열어 주세요.")
 
     async def auto_install(self, target_dir, game_path=None, name=None, extra_names=None,
-                           apply_settings=True):
+                           apply_settings=True, release="stable", job_id="", expected_version="", owner="",
+                           expected_revision=None):
+        return await self._run_install(self._auto_install, target_dir, game_path, release, job_id,
+                                       expected_version, owner, name=name, extra_names=extra_names,
+                                       apply_settings=apply_settings, expected_revision=expected_revision)
+
+    async def _auto_install(self, target_dir, game_path, transfer, name, extra_names, apply_settings, expected_revision):
         """Install and configure a game the way its wiki entry describes.
 
         One call rather than a filename, an OptiPatcher toggle and a run of
@@ -963,6 +1110,7 @@ class OptiScalerService:
         """
         try:
             initial = await self._run(self._wiki_snapshot, target_dir, game_path)
+            initial.check_request(expected_revision)
         except (OSError, ValueError) as exc:
             return {"ok": False, "error": str(exc)}
         planned = await self.get_auto_plan(name or Path(target_dir).name, extra_names,
@@ -978,10 +1126,10 @@ class OptiScalerService:
 
         # Skipping recommended INI values must not bypass the game's installation
         # path, exclusions, REFramework or OptiPatcher requirements.
-        result = await self.install(target_dir, plan["filename"], True, plan["optipatcher"],
-                                    plan.get("reframework"), game_path=game_path, wiki_title=plan["game"],
-                                    selected_entry=planned.get("recommendation", {}).get("selected_entry"),
-                                    expected_setup=initial)
+        result = await self._install_files(target_dir, game_path, transfer, plan["filename"], True,
+                                           plan["optipatcher"], plan.get("reframework"), wiki_title=plan["game"],
+                                           selected_entry=planned.get("recommendation", {}).get("selected_entry"),
+                                           expected_setup=initial)
         if not result.get("ok"):
             return {"ok": False, "error": result.get("error"), **planned}
 
@@ -1068,7 +1216,9 @@ class OptiScalerService:
     # -- install ---------------------------------------------------------
     @staticmethod
     def _auto_config_changes(target_dir, plan):
-        compatibility = sdk_runtime.compatibility_defaults(target_dir)
+        compatibility = (sdk_runtime.v10_compatibility(target_dir)
+                         if installer.is_v10(installer.read_manifest(target_dir))
+                         else sdk_runtime.compatibility_defaults(target_dir))
         return [
             change for change in autoplan.setting_changes(plan) + autoplan.framegen_changes(plan)
             if change["key"] not in compatibility.get(change["section"], {})
@@ -1086,14 +1236,16 @@ class OptiScalerService:
             manifest = installer.read_manifest(target)
             installer._check_install_record(target, manifest)
         # INI edits are relevant to a reinstall but not a framework-only retry.
-        ini_digest = None
-        if not retry:
-            ini = target / INI_NAME
-            if ini.is_symlink():
-                raise ValueError("OptiScaler.ini 원본 경로를 확인하세요.")
-            if ini.is_file():
-                ini_digest = sha256(ini)
-        return installer.install_revision(target), manifest, ini_digest
+        ini_digest = None if retry else OptiScalerService._config_revision(target)
+        # A game update can replace just the EXE during a long download.
+        # Track the chosen folder only, without hashing multi-GB executables.
+        executables = []
+        for entry in target.iterdir():
+            if entry.suffix.casefold() == ".exe":
+                info = entry.lstat()
+                executables.append((entry.name, info.st_dev, info.st_ino, info.st_size,
+                                    info.st_mtime_ns, info.st_ctime_ns))
+        return installer.install_revision(target), manifest, ini_digest, sorted(executables)
 
     async def _prepare_reframework(self, wanted):
         # Initial install and retry share one download cache. A slow connection
@@ -1102,20 +1254,30 @@ class OptiScalerService:
             files = await self._commit_io(reframework.fetch, wanted, self.reframework_cache(), self.log)
             return files, await self._run(reframework.revision_of, files)
 
-    def _check_eclipse_files(self, target_dir, filename, reframework, patcher, payload_root=None):
+    def _check_eclipse_files(self, target_dir, filename, reframework, patcher, payload_root=None,
+                             version=OPTISCALER_VERSION):
         names = [filename, "OptiScaler.ini", ".decky-optiscaler.json"]
         if reframework:
             names.append("dinput8.dll")
         if patcher:
-            names.append(installer.PATCHER_REL)
+            names.append(installer.patcher_rel({"optiscaler_version": version}))
         target = Path(target_dir).resolve()
-        if payload_root is not None:
+        displaced = set()
+        if version.startswith("10."):
+            names.extend(nightly.files(payload_root))
+        elif payload_root is not None:
             payload = Path(payload_root)
             names.extend(installer.sdk_runtime.installed_file(target, name) for name in installer.PAYLOAD_FILES
                          if (payload / name).is_file())
             for directory in installer.PAYLOAD_DIRS:
                 names.extend(file.relative_to(payload) for file in (payload / directory).rglob("*") if file.is_file())
-        self._check_eclipse_paths(target, names)
+            # The first stable install stashes entire pre-existing directories.
+            displaced = {d for d in installer.PAYLOAD_DIRS if (payload / d).is_dir()}
+            if installer.sdk_runtime.onimusha(target):
+                displaced.add(installer.sdk_runtime.ONIMUSHA_SDK_DIR)
+            record = installer.read_manifest(target) or {}
+            displaced.difference_update(record.get("dirs") or (), record.get("backups") or ())
+        self._check_eclipse_paths(target, names, displaced)
 
     def _check_eclipse_sdk(self, target_dir, restore):
         upscaler = installer.installed_upscaler(target_dir)
@@ -1125,9 +1287,10 @@ class OptiScalerService:
         files = installer.sdk_runtime.FILES if restore else [upscaler.name]
         self._check_eclipse_paths(target_dir, [*names, *(folder / name for name in files)])
 
-    def _check_eclipse_paths(self, target_dir, names):
+    def _check_eclipse_paths(self, target_dir, names, displaced=()):
         target = Path(target_dir).resolve()
         paths = {(target / name).as_posix().casefold() for name in names}
+        prefixes = tuple((target / d).as_posix().casefold() + "/" for d in displaced if (target / d).is_dir())
         for folder in (self._settings_root / "eclipse", self._settings_root.parent / "Decky Eclipse"):
             for journal in (folder / "backups").glob("*/journal.json"):
                 if journal.is_symlink() or journal.stat().st_size > 32*1024*1024:
@@ -1146,12 +1309,66 @@ class OptiScalerService:
                 for entry in data["entries"]:
                     if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
                         raise ValueError("이클립스 설치 기록을 확인하세요.")
-                    if entry.get("scope","game") == "game" and (root / entry["path"]).as_posix().casefold() in paths:
+                    path = (root / entry["path"].replace("\\", "/")).as_posix().casefold()
+                    if entry.get("scope","game") == "game" and (path in paths or path.startswith(prefixes)):
                         raise ValueError("이클립스와 같은 파일을 사용해 변경을 중단했습니다. 관리 탭에서 적용 내역을 확인하세요: " + entry["path"])
 
     async def install(self, target_dir, filename=DEFAULT_PROXY, preserve_ini=True,
                       optipatcher=False, reframework_plan=None, game_path=None, wiki_title=None,
-                      selected_entry=None, expected_setup=None):
+                      selected_entry=None, expected_setup=None, release="stable", job_id="", expected_version="",
+                      owner="", expected_revision=None):
+        return await self._run_install(self._install_files, target_dir, game_path, release, job_id,
+                                       expected_version, owner, filename=filename, preserve_ini=preserve_ini,
+                                       optipatcher=optipatcher, reframework_plan=reframework_plan,
+                                       wiki_title=wiki_title, selected_entry=selected_entry, expected_setup=expected_setup,
+                                       expected_revision=expected_revision)
+
+    async def _run_install(self, action, target_dir, game_path, release, job_id, expected_version, owner, **options):
+        """Keep one operation visible from preflight through the last wiki write."""
+        if release not in ("stable", "nightly"):
+            return {"ok": False, "error": nightly.NO_RELEASE}
+        try:
+            cache = await self._run(self._partial, target_dir, game_path or target_dir, owner)
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {"ok": False, "error": str(exc)}
+        if self._busy(cache):
+            return {"ok": False, "error": nightly.BUSY}
+        transfer = None
+        if release == "nightly":
+            job_id = job_id or secrets.token_hex(16)
+            if (not isinstance(job_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{8,80}", job_id)
+                    or job_id in self._transfers):
+                return {"ok": False, "error": nightly.BUSY}
+            for old in list(self._transfers):
+                if len(self._transfers) < 16:
+                    break
+                if self._transfers[old].status["stage"] in ("done", "cancelled", "error"):
+                    del self._transfers[old]
+            if len(self._transfers) >= 16:
+                return {"ok": False, "error": nightly.BUSY}
+            transfer = nightly.Transfer(expected_version)
+            transfer.cache = cache
+            self._transfers[job_id] = transfer
+        self._installing[cache.game] = (cache.target, job_id if transfer else None)
+        result = {}
+        try:
+            result = await action(target_dir, game_path, transfer, **options)
+            if transfer and transfer.cancelled.is_set():
+                result = {"ok": False, "error": nightly.CANCELLED}
+            if transfer and transfer.verified and result.get("ok"):
+                try:
+                    await self._commit_io(cache.discard, transfer.verified)
+                except (OSError, ValueError):
+                    self.log.warning("Could not clear completed OptiScaler download")
+            return result
+        finally:
+            if transfer:
+                transfer.finish(bool(result.get("ok")))
+            del self._installing[cache.game]
+
+    async def _install_files(self, target_dir, game_path, transfer, filename, preserve_ini, optipatcher,
+                             reframework_plan, wiki_title=None, selected_entry=None, expected_setup=None,
+                             expected_revision=None):
         """Install OptiScaler, and REFramework first when the plan calls for it.
 
         A failed REFramework download does not fail the install. The two are
@@ -1159,14 +1376,18 @@ class OptiScalerService:
         what matters is that the failure is *reported*, because for these games
         an install without REF is one that will do nothing and say nothing.
 
-        The official nightly is automatic when required by the wiki. Per-game
-        pd-upscaler requirements still point users to the manual install.
+        Only REFramework can be requested automatically by the wiki.
+        Downloading OptiScaler v10 always requires an explicit selection.
         """
         if game_path and not await self._run(self._target_in_game, game_path, target_dir):
             return {"ok": False, "error": "현재 게임 안에 있는 설치 폴더를 선택하세요."}
         try:
             before = await self._run(self._installation_state, target_dir)
             await self._run(self._verify_wiki_snapshot, target_dir, expected_setup)
+            manual = (await self._run(self.settings.setup_choices, game_path, _auto_key(game_path))
+                      if game_path and not wiki_title else None)
+            if expected_revision is not None:
+                _WikiSnapshot(before[0], before[2], str(game_path) if game_path else None, manual).check_request(expected_revision)
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         patcher_source = await self._run(self.optipatcher_path) if optipatcher else None
@@ -1185,8 +1406,17 @@ class OptiScalerService:
             except Exception as exc:
                 self.log.warning("REFramework download failed for %s: %s", target_dir, exc)
                 ref_result["error"] = str(exc)
+        scratch = None
         try:
-            payload_root = await self.ensure_payload()
+            version = OPTISCALER_VERSION
+            if transfer:
+                transfer.installed = (before[1] or {}).get("optiscaler_version")
+                # Nightlies have private scratch space. Never block the bundled payload cache.
+                self.runtime_dir.mkdir(parents=True, exist_ok=True)
+                scratch = tempfile.TemporaryDirectory(prefix=".opti-v10-", dir=self.runtime_dir)
+                payload_root, version = await self._commit_io(nightly.prepare, scratch.name, self.log, transfer)
+            else:
+                payload_root = await self.ensure_payload()
             async with self._mutation_lock:
                 if game_path and not await self._run(self._target_in_game, game_path, target_dir):
                     return {"ok": False, "error": "설치 준비 중 게임 폴더가 변경되었습니다. 목록을 다시 읽어 주세요."}
@@ -1198,13 +1428,27 @@ class OptiScalerService:
                         return {"ok": False, "error": problem}
                 if before != await self._run(self._installation_state, target_dir):
                     return {"ok": False, "error": "준비 중 설치 기록이나 게임 파일이 변경되었습니다. 게임 정보를 다시 열고 설치하세요."}
-                await self._run(self._check_eclipse_files, target_dir, filename, bool(ref_files), optipatcher, payload_root)
-                result = await self._commit_io(
-                    installer.install, target_dir, payload_root, filename, preserve_ini,
-                    self.log, self.live_asi_path(),
-                    patcher_source,
-                    ref_files, ref_revision, check_paths=self._check_eclipse_paths,
-                )
+                await self._run(self._check_eclipse_files, target_dir, filename, bool(ref_files), optipatcher,
+                                payload_root, version)
+                # A manual install must remember its folder even if the panel closes mid-write.
+                def commit():
+                    if manual is not None and manual != self.settings.setup_choices(game_path, _auto_key(game_path)):
+                        raise ValueError("게임의 설치 폴더 또는 자동 설정이 변경되었습니다. 게임 정보를 다시 열어 주세요.")
+                    installed = installer.install(
+                        target_dir, payload_root, filename, preserve_ini, self.log, self.live_asi_path(),
+                        patcher_source, ref_files, ref_revision, check_paths=self._check_eclipse_paths, version=version,
+                    )
+                    installed["revision"] = installer.install_revision(target_dir)
+                    if manual is not None:
+                        try:
+                            self.settings.set_install_mode(game_path, target_dir, _auto_key(game_path), None, expected=manual)
+                        except OSError as exc:
+                            installed["target_error"] = str(exc)
+                    return installed
+
+                if transfer:
+                    transfer.report("installing")
+                result = await self._commit_io(commit)
                 if wiki_title:
                     after = await self._run(self._wiki_snapshot, target_dir)
                     # The file operation itself does not own or update UI choices.
@@ -1221,10 +1465,18 @@ class OptiScalerService:
             patcher = result.get("optipatcher") or {}
             if patcher.get("installed"):
                 result["asi_loading_enabled"] = not bool(patcher.get("error"))
-            return {"ok": True, **result}
+            return {"ok": True, **result, "version": version}
         except Exception as exc:  # surfaced verbatim in the UI
+            if transfer and transfer.cancelled.is_set():
+                return {"ok": False, "error": nightly.CANCELLED}
             self.log.exception("install failed for %s", target_dir)
             return {"ok": False, "error": str(exc)}
+        finally:
+            if scratch is not None:
+                try:
+                    scratch.cleanup()
+                except OSError:
+                    self.log.warning("Could not remove the temporary Nightly download directory")
 
     @staticmethod
     def _check_launch_backup(target_dir, expected):
@@ -1360,17 +1612,33 @@ class OptiScalerService:
         try:
             dll = installer.installed_upscaler(target)
             build_id = (fsr4build.identify(dll) or {}).get("id")
-            if build_id != fsr4build.FSR4_BUNDLED_BUILD_ID or dll.is_symlink():
+            if dll.is_symlink():
                 return build_id, None
-            private = dll.parent != target
-            if private != sdk_runtime.onimusha(target) or dll.parent.is_symlink():
+            manifest = installer.read_manifest(target)
+            v10 = installer.is_v10(manifest)
+            private = not v10 and dll.parent != target
+            if dll.parent.is_symlink() or (not v10 and private != sdk_runtime.onimusha(target)):
                 return build_id, None
-            loader = dll.parent / "amd_fidelityfx_dx12.dll"
-            checksum, size = sdk_runtime.FILES[loader.name]
+            loader = dll.parent / ("amd_fidelityfx_loader_dx12.dll" if v10 else "amd_fidelityfx_dx12.dll")
+            if v10:
+                installer._check_install_record(target, manifest)
+                # A newer official pair can match the installed release without
+                # matching the pinned 4.1.2 Lite preset. Never bless a local edit.
+                for path in (dll, loader):
+                    name = path.relative_to(target).as_posix()
+                    if (not path.is_file() or path.is_symlink()
+                            or path.stat().st_size != manifest["payload_sizes"].get(name)
+                            or sdk_runtime.digest(path) != manifest["payload_sha256"].get(name)):
+                        return build_id, None
+            if build_id != fsr4build.FSR4_BUNDLED_BUILD_ID:
+                return build_id, "nightly_other" if v10 else None
+            checksum, size = sdk_runtime.FILES["amd_fidelityfx_dx12.dll"]
             if (not loader.is_symlink() and loader.is_file() and loader.stat().st_size == size
                     and sdk_runtime.digest(loader) == checksum):
-                return build_id, "onimusha" if private else "standard"
-        except OSError:
+                return build_id, "nightly" if v10 else "onimusha" if private else "standard"
+            if v10:
+                return build_id, "nightly_other"
+        except (OSError, ValueError):
             pass
         return build_id, None
 
@@ -1456,10 +1724,14 @@ class OptiScalerService:
             if expected is not None:
                 self._check_option_values(ini, changes, expected)
                 self._check_install_revision(target_dir, expected.get("revision"))
-            installer._check_sdk_layout(Path(target_dir), installer.read_manifest(target_dir))
-            compatibility = sdk_runtime.compatibility_defaults(target_dir)
+            manifest = installer.read_manifest(target_dir)
+            installer._check_sdk_layout(Path(target_dir), manifest)
+            v10 = installer.is_v10(manifest)
+            compatibility = (sdk_runtime.v10_compatibility(target_dir) if v10
+                             else sdk_runtime.compatibility_defaults(target_dir))
+            model_key = "Fsr4Model" if v10 else "Fsr4ForceEnableInt8"
             lite_preset = any(
-                change.get("section") == "FSR" and change.get("key") == "Fsr4ForceEnableInt8"
+                change.get("section") == "FSR" and change.get("key") == model_key
                 and str(change.get("value")) == "3" for change in changes or []
             )
             applied = []
@@ -1478,17 +1750,23 @@ class OptiScalerService:
                     continue
                 value = change.get("value")
                 value = "auto" if value in (None, "") else str(value)
-                if lite_preset and value == sdk_runtime.DEFAULTS.get(section, {}).get(key):
+                if lite_preset and ((v10 and (section, key, value) == ("Upscalers", "VulkanUpscaler", "ffx_12"))
+                                    or (not v10 and value == sdk_runtime.DEFAULTS.get(section, {}).get(key))):
                     value = compatibility.get(section, {}).get(key, value)
                 if (section, key) == ("Spoofing", "SpoofedVendorId"):
                     value = value.lower()
                 meta = SCHEMA.get((section, key))
+                if v10:
+                    meta, value = nightly.setting(section, key, value, meta)
                 xe_only = (section, key, value) == ("FrameGen", "FTInput", "2")
                 if not meta or not _valid(meta, value) or (xe_only and final_output != "xefg"):
                     rejected.append({"section": section, "key": key, "value": value})
                     continue
                 ini.set(section, key, value)
                 applied.append({"section": section, "key": key, "value": value})
+            if (v10 and any(c["section"] == "FSR" and c["key"] in ("Fsr4Model", "Fsr4GpuSupport")
+                            for c in applied) and nightly.model_conflict(ini)):
+                raise ValueError(nightly.CONFLICT)
             if (final_output != "xefg" and ini.get("FrameGen", "FTInput") == "2"
                     and any(c["section"] == "FrameGen" and c["key"] == "FGOutput" for c in applied)):
                 ini.set("FrameGen", "FTInput", "auto")
@@ -1539,7 +1817,7 @@ class OptiScalerService:
         return result
 
     async def reset_config(self, target_dir, revision=None, ini_revision=None):
-        """Restore the stock OptiScaler.ini shipped with the bundled release."""
+        """Restore defaults from the installed release without fetching an update."""
         try:
             target = Path(target_dir)
             destination = target / INI_NAME
@@ -1557,16 +1835,25 @@ class OptiScalerService:
             # Preparation verifies a large payload. A concurrent edit or uninstall
             # during that wait invalidates the user's earlier confirmation.
             before = await self._run(snapshot)
-            payload_root = Path(await self.ensure_payload())
+            v10 = installer.is_v10(before[0])
+            payload_root = None if v10 else Path(await self.ensure_payload())
 
             def work():
                 manifest, _ = before
                 self._check_eclipse_paths(target, [INI_NAME])
                 with tempfile.TemporaryDirectory(prefix=".decky-reset-", dir=target) as temp:
                     staged = Path(temp) / INI_NAME
-                    staged.write_bytes((payload_root / INI_NAME).read_bytes())
+                    if v10:
+                        template = manifest.get("v10_ini")
+                        if not isinstance(template, str) or len(template) > 1024**2:
+                            raise ValueError(nightly.LAYOUT)
+                        staged.write_bytes(template.encode("utf-8"))
+                    else:
+                        staged.write_bytes((payload_root / INI_NAME).read_bytes())
                     ini = IniFile(staged)
-                    ini.update(sdk_runtime.defaults_for(target))
+                    if v10 and not nightly.valid_template(ini):
+                        raise ValueError(nightly.LAYOUT)
+                    ini.update(sdk_runtime.v10_defaults(target) if v10 else sdk_runtime.defaults_for(target))
                     selected = manifest.get("fsr4_build")
                     if selected:
                         build = fsr4build.find(selected.get("id"))
@@ -1574,8 +1861,8 @@ class OptiScalerService:
                         if not build or not dll.is_file() or sha256(dll) != build["file_sha256"]:
                             raise ValueError("선택한 FSR 4 파일을 확인할 수 없습니다. FSR 4 설정에서 빌드를 복원한 뒤 다시 시도하세요.")
                         ini.update({"FSR": {"Fsr4Update": "auto", "Fsr4ForceEnableInt8": "1"}})
-                    if (installer.PATCHER_REL in (manifest.get("files") or [])
-                            and (target / installer.PATCHER_REL).is_file()):
+                    patcher = installer.patcher_rel(manifest)
+                    if patcher in (manifest.get("files") or []) and (target / patcher).is_file():
                         ini.set("Plugins", "LoadAsiPlugins", "true")
                     ini.save()
                     def recheck():
@@ -1697,9 +1984,10 @@ class OptiScalerService:
 
     async def get_optipatcher_status(self, target_dir):
         def work():
-            installed_path = Path(target_dir) / installer.PATCHER_REL
             manifest = installer.read_manifest(target_dir) or {}
             installer._check_install_record(Path(target_dir), manifest)
+            relative = installer.patcher_rel(manifest)
+            installed_path = Path(target_dir) / relative
             installed = installed_path.is_file()
             setting = IniFile(Path(target_dir) / INI_NAME).get("Plugins", "LoadAsiPlugins", "")
             # A file on disk is not proof of injection. Report only explicit choices.
@@ -1711,7 +1999,7 @@ class OptiScalerService:
             return {
                 "available": self.optipatcher_path() is not None,
                 "installed": installed,
-                "managed": installer.PATCHER_REL in (manifest.get("files") or []),
+                "managed": relative in (manifest.get("files") or []),
                 "needs_update": installed and not matches,
                 "asi_loading": asi_loading,
                 "version": OPTIPATCHER_VERSION if matches else None,
@@ -1727,7 +2015,8 @@ class OptiScalerService:
                 source = await self._run(self.optipatcher_path) if enabled else None
                 if enabled and not source:
                     return {"ok": False, "error": "내장 OptiPatcher가 없거나 SHA-256 검증에 실패했습니다."}
-                affected = [installer.PATCHER_REL, installer.MANIFEST_NAME]
+                manifest = await self._run(installer.read_manifest, target_dir)
+                affected = [installer.patcher_rel(manifest), installer.MANIFEST_NAME]
                 if enabled:
                     affected.append(INI_NAME)
                 await self._run(self._check_eclipse_paths, target_dir, affected)

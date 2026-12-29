@@ -7,7 +7,7 @@ import {
   FG_PRESETS,
   MULTIPLIER_KEY,
   MULTIPLIER_SECTION,
-  UPSCALER_PRESETS,
+  upscalerPresets,
   activeFgPreset,
   activeUpscalerPreset,
   disableFrameGenChanges,
@@ -28,7 +28,7 @@ import {
   usesFfxUpscaler,
 } from "../config/basic";
 import { curatedLabel } from "../config/labels";
-import { optionById } from "../config/tabs";
+import { isNightlyConfig, optionById } from "../config/tabs";
 import { AUTO, effectiveValue, labelFor } from "../config/values";
 import type { Preset } from "../config/basic";
 import type {
@@ -257,7 +257,9 @@ export function BasicPanel({
 
   const fgOn = frameGenEnabled(values);
   const fgPreset = activeFgPreset(values);
-  const matchedPreset = activeUpscalerPreset(values);
+  const nightly = fsr4Sdk === "nightly" || fsr4Sdk === "nightly_other" || isNightlyConfig(values);
+  const presets = upscalerPresets(values, nightly);
+  const matchedPreset = activeUpscalerPreset(values, presets);
   // What the ini actually holds, for the cases the presets do not cover. Basic
   // mode is a view of a file the Advanced page and the wiki plan also write, so
   // it has to be able to say "this is set to something I have no name for".
@@ -279,17 +281,17 @@ export function BasicPanel({
 
   const installedFsr = ffxVersionName(ffx);
   // A matching version string alone cannot identify the Lite files.
-  const liteAvailable = fsr4Build === "bundled" && (fsr4Sdk === "standard" || fsr4Sdk === "onimusha") &&
+  const liteAvailable = fsr4Build === "bundled" && (nightly ? fsr4Sdk === "nightly" : fsr4Sdk === "standard" || fsr4Sdk === "onimusha") &&
     ffx?.present !== false && (!installedFsr || installedFsr === "4.1.2");
   const liteRequested = requestsLite(values);
   const int8Selected = liteAvailable && matchedPreset?.id === "fsr4-int8" && liteLayout(values) === fsr4Sdk;
   const upscalerPreset = matchedPreset?.id === "fsr4-int8" && !int8Selected ? undefined : matchedPreset;
   const int8Route = needsForcedInt8(gpu) && supportsInt8Override(ffx);
   // A delayed GPU probe must not reset an explicit Lite override.
-  const keepInt8 = int8Route || ((!gpu?.fsr4 || gpu.fsr4 === "unknown") &&
+  const keepInt8 = nightly || int8Route || ((!gpu?.fsr4 || gpu.fsr4 === "unknown") &&
     values.FSR?.Fsr4ForceEnableInt8 === "3");
   const offerLite = liteAvailable && (!gpu?.vendor || gpu.vendor === "amd");
-  const upscalerChoices = UPSCALER_PRESETS.filter(
+  const upscalerChoices = presets.filter(
     (preset) =>
       (preset.id !== "dlss" ||
         upscalerPreset?.id === "dlss" ||
@@ -340,7 +342,7 @@ export function BasicPanel({
   // upscaler is registered yet, so this was an ini write only.
   const ffxUpsNotLive =
     ffxUpscalerChanged && Boolean(live?.attached) && !live?.can_change_ffx_upscaler;
-  const wanted = backendCode(UPSCALER_PRESETS.find((preset) => preset.id === picked));
+  const wanted = backendCode(presets.find((preset) => preset.id === picked));
   // The backend switch is live; the INT8 override is not, and it is read where
   // the upscaler is created. Offering the switch under that preset would move
   // the backend now and leave the thing the user actually asked for waiting for
@@ -465,7 +467,7 @@ export function BasicPanel({
           <ValueDropdown
             label="업스케일러 강제 지정"
             description={hint(
-              liteRequested && !liteAvailable
+              liteRequested && fsr4Sdk === "nightly_other" ? "다른 SDK 버전" : liteRequested && !liteAvailable
                 ? "내장 DX12 로더와 업스케일러를 함께 확인할 수 없습니다."
                 : upscalerPreset?.description ?? "게임이 요청하는 업스케일러를 선택한 것으로 대체합니다."
             )}
@@ -478,7 +480,7 @@ export function BasicPanel({
             // The Advanced page can set a backend no preset covers — fsr21, or
             // one of the dx11on12 variants. Showing "Auto" for those said the
             // opposite of what the file holds.
-            selected={upscalerPreset?.id ?? (rawUpscaler === "fsr31" ? "manual-fsr31" : rawUpscaler)}
+            selected={upscalerPreset?.id ?? (isFfxBackend(rawUpscaler) ? "manual-fsr31" : rawUpscaler)}
             describe={(code) => code === "manual-fsr31" ? "FSR 3.X/4 · 직접 설정" : curatedLabel("Upscalers.Dx12Upscaler", code) ?? code}
             onPick={(id) => {
               const preset = upscalerChoices.find((p) => p.id === id);
@@ -572,11 +574,15 @@ export function BasicPanel({
           </PanelSectionRow>
         ) : null}
 
-        {!liteAvailable && (liteRequested || needsForcedInt8(gpu)) ? (
+        {fsr4Sdk === "nightly_other" ? (
+          <PanelSectionRow>
+            <Notice title="다른 SDK 버전">설치한 v10의 SDK가 정상입니다. 이 SDK에서는 4.1.2 INT8 Lite 프리셋을 지원하지 않습니다.</Notice>
+          </PanelSectionRow>
+        ) : !liteAvailable && (liteRequested || needsForcedInt8(gpu)) ? (
           <PanelSectionRow>
             <Notice tone="warn" title="FSR 4.1.2 DLL 확인 필요">
               {installedFsr && installedFsr !== "4.1.2" ? "설치된 버전은 " + installedFsr + "입니다. " : "내장 DX12 로더 또는 업스케일러를 확인하지 못했습니다. "}
-              게임 종료 후 수동 설치에서 기본 업스케일러를 복원하거나 OptiScaler를 다시 설치하세요.
+              {nightly ? "게임을 종료한 뒤 v10을 다시 설치하세요." : "게임 종료 후 수동 설치에서 기본 업스케일러를 복원하거나 OptiScaler를 다시 설치하세요."}
             </Notice>
           </PanelSectionRow>
         ) : int8Selected ? (

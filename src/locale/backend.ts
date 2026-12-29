@@ -1,5 +1,16 @@
 // Translate only displayed messages. File contents, IDs and backend decisions stay unchanged.
 const messages: Record<string, [string, string, string, string]> = {
+  "임시 다운로드가 변경되었습니다. 새로고침 후 다시 확인하세요.": ["The saved download changed. Refresh and check again.","保存済みのダウンロードが変更されました。更新して再確認してください。","暂存的下载文件已更改。请刷新后再检查。","暫存的下載檔案已變更。請重新整理後再檢查。"],
+  "이어받기 응답이 올바르지 않습니다. 다시 시도하거나 임시 파일을 삭제하세요.": ["The server returned an invalid range. Retry or discard the partial file.","再開位置が正しくありません。再試行するか、一時ファイルを削除してください。","服务器返回的续传范围无效。请重试或删除临时文件。","伺服器傳回的續傳範圍無效。請重試或刪除暫存檔。"],
+  "다운로드가 중단되었습니다. 저장된 부분부터 이어받을 수 있습니다.": ["Download interrupted. You can resume from the saved data.","ダウンロードが中断されました。保存された位置から再開できます。","下载已中断。可以从已保存的位置继续下载。","下載已中斷。可以從已儲存的位置繼續下載。"],
+  "GitHub 빌드가 설치하거나 저장한 v10보다 이전 버전입니다. 기존 파일을 유지합니다.": ["The GitHub build is older than your installed or saved v10. Your files are unchanged.","GitHub のビルドはインストール済みまたは保存済みの v10 より古いため、既存のファイルを維持します。","GitHub 上的构建早于已安装或保存的 v10。将保留现有文件。","GitHub 上的組建早於已安裝或儲存的 v10。將保留現有檔案。"],
+  "게임 저장 공간이 부족합니다. 필요 {0} MiB · 여유 {1} MiB. 공간을 확보한 뒤 다시 시도하세요.": ["Not enough space on the game drive. Required {0} MiB · Free {1} MiB. Free up space and retry.","ゲームの保存先に空き容量が足りません。必要 {0} MiB · 空き {1} MiB。空き容量を確保して再試行してください。","游戏所在磁盘空间不足。需要 {0} MiB · 可用 {1} MiB。请释放空间后重试。","遊戲所在磁碟空間不足。需要 {0} MiB · 可用 {1} MiB。請釋放空間後重試。"],
+  "백업 파일을 확인할 수 없습니다. 목록을 새로고침하세요.": ["Could not verify the backup. Refresh the list.","バックアップを確認できません。一覧を更新してください。","无法验证备份。请刷新列表。","無法驗證備份。請重新整理清單。"],
+  "백업을 삭제하기 전에 게임을 종료하세요.": ["Quit the game before deleting a backup.","バックアップを削除する前にゲームを終了してください。","删除备份前请退出游戏。","刪除備份前請結束遊戲。"],
+  "OptiScaler v10 다운로드를 취소했습니다.": ["OptiScaler v10 download cancelled.","OptiScaler v10 のダウンロードをキャンセルしました。","已取消下载 OptiScaler v10。","已取消下載 OptiScaler v10。"],
+  "최신 v10 빌드가 변경되었습니다. 업데이트를 다시 확인하세요.": ["The latest v10 build has changed. Check for updates again.","最新の v10 ビルドが変わりました。更新をもう一度確認してください。","最新 v10 构建已更改。请重新检查更新。","最新的 v10 組建已變更。請重新檢查更新。"],
+  "이 설치 요청은 이미 처리 중이거나 완료되었습니다.": ["This installation is already running or finished.","このインストールは実行中または完了済みです。","该安装请求正在处理或已完成。","此安裝要求正在處理或已完成。"],
+  "INT8로 제한된 GPU에서는 FP8을 선택할 수 없습니다. GPU 지원 설정 또는 모델을 변경하세요.": ["FP8 is unavailable with an INT8 limit. Change GPU support or the model.","INT8 に制限されている場合は FP8 を選べません。GPU サポートまたはモデルを変更してください。","限制为 INT8 时无法选择 FP8。请更改 GPU 支持设置或模型。","限制為 INT8 時無法選擇 FP8。請變更 GPU 支援設定或模型。"],
   // Eclipse combines the localized transfer state with live counters.
   "{0} · 남은 시간 계산 중": ["{0} · Estimating time left","{0} · 残り時間を計算中","{0} · 正在估算剩余时间","{0} · 正在估算剩餘時間"],
   "Steam 앱 {0}의 시작 옵션이 미완료입니다. 게임 저장 장치를 다시 연결하고 목록을 새로고침하세요.": ["Steam app {0} has pending launch options. Reconnect the game drive and refresh.","Steam アプリ {0} の起動設定が未完了です。ゲームのドライブを再接続し、一覧を更新してください。","Steam 应用 {0} 的启动项尚未完成。请重新连接游戏存储设备并刷新列表。","Steam 應用程式 {0} 的啟動選項尚未完成。請重新連接遊戲儲存裝置並重新整理清單。"],
@@ -220,6 +231,12 @@ const messages: Record<string, [string, string, string, string]> = {
   "OptiScaler 공식 릴리스의 FidelityFX SDK 2.4를 설치하고 Lite 모델을 선택합니다.": ["Installs FidelityFX SDK 2.4 from the official OptiScaler release and selects the Lite model.","OptiScaler 公式リリースの FidelityFX SDK 2.4 をインストールし、Lite モデルを選択します。","安装来自 OptiScaler 官方版本的 FidelityFX SDK 2.4 并选择 Lite 模型。","安裝來自 OptiScaler 官方版本的 FidelityFX SDK 2.4 並選擇 Lite 模型。"],
 
   // OptiScaler settings and installation
+  "GitHub에서 최신 OptiScaler v10 개발판을 확인하지 못했습니다.": ["Couldn't find the latest OptiScaler v10 nightly on GitHub.","GitHub で OptiScaler v10 の最新開発版を確認できませんでした。","未能在 GitHub 上找到最新的 OptiScaler v10 开发版。","未能在 GitHub 上找到最新的 OptiScaler v10 開發版。"],
+  "OptiScaler v10 다운로드에 실패했습니다. 네트워크를 확인하고 다시 시도하세요.": ["Couldn't download OptiScaler v10. Check your connection and try again.","OptiScaler v10 のダウンロードに失敗しました。接続を確認して再試行してください。","OptiScaler v10 下载失败。请检查网络连接后重试。","OptiScaler v10 下載失敗。請檢查網路連線後再試。"],
+  "OptiScaler v10 파일 크기 또는 SHA-256이 일치하지 않습니다.": ["The OptiScaler v10 file size or SHA-256 checksum doesn't match.","OptiScaler v10 のファイルサイズまたは SHA-256 が一致しません。","OptiScaler v10 文件大小或 SHA-256 校验值不匹配。","OptiScaler v10 檔案大小或 SHA-256 校驗值不符。"],
+  "OptiScaler v10 파일 구조가 지원되지 않거나 손상되었습니다.": ["The OptiScaler v10 file layout is unsupported or damaged.","OptiScaler v10 のファイル構成が未対応か、破損しています。","OptiScaler v10 文件结构不受支持或已损坏。","OptiScaler v10 檔案結構不受支援或已損毀。"],
+  "OptiScaler v10 준비에 실패했습니다. 저장 공간과 권한을 확인하세요.": ["Couldn't prepare OptiScaler v10. Check free space and permissions.","OptiScaler v10 を準備できませんでした。空き容量と権限を確認してください。","无法准备 OptiScaler v10。请检查可用空间和权限。","無法準備 OptiScaler v10。請檢查可用空間和權限。"],
+  "OptiScaler v10의 SDK는 개발판을 다시 설치해 복구하세요.": ["Reinstall the OptiScaler v10 nightly to restore its SDK.","SDK を復元するには OptiScaler v10 の開発版を再インストールしてください。","请重新安装 OptiScaler v10 开发版以恢复 SDK。","請重新安裝 OptiScaler v10 開發版以還原 SDK。"],
   "설정 파일이 변경되었습니다. 다시 확인하세요. (INI file changed while editing: {0})": ["The configuration file changed. Review the settings. (INI file changed while editing: {0})","編集中に INI ファイルが変わりました。再確認してください。({0})","编辑期间 INI 文件已更改。请重新检查。({0})","編輯期間 INI 檔案已變更。請重新檢查。({0})"],
   "OptiScaler.ini의 문자 인코딩을 읽을 수 없습니다. 원본 파일을 확인하세요.": ["Can't read the encoding of OptiScaler.ini. Check the original file.","OptiScaler.ini の文字コードを読み取れません。元のファイルを確認してください。","无法读取 OptiScaler.ini 的字符编码。请检查原始文件。","無法讀取 OptiScaler.ini 的字元編碼。請檢查原始檔案。"],
   "OptiScaler.ini에 널 문자가 포함되어 있습니다. 파일 형식과 인코딩을 확인하세요.": ["OptiScaler.ini contains null characters. Check its format and encoding.","OptiScaler.ini にヌル文字が含まれています。形式と文字コードを確認してください。","OptiScaler.ini 包含空字符。请检查格式和编码。","OptiScaler.ini 包含空字元。請檢查格式和編碼。"],
@@ -453,6 +470,7 @@ const messages: Record<string, [string, string, string, string]> = {
 // These diagnostics originate in components that report errors in English.
 // A closed list keeps user data and third-party error text out of translation.
 const diagnostics: typeof messages = {
+  "지원하지 않는 OptiScaler 버전입니다: {0}": ["Unsupported OptiScaler version: {0}", "未対応の OptiScaler バージョンです：{0}", "不支持的 OptiScaler 版本：{0}", "不支援的 OptiScaler 版本：{0}"],
   "이 플러그인으로 OptiScaler를 먼저 설치하세요.": ["Install OptiScaler with this plugin first.", "先にこのプラグインで OptiScaler をインストールしてください。", "请先通过此插件安装 OptiScaler。", "請先通過此外掛程式安裝 OptiScaler。"],
   "Steam이 시작 옵션을 반환하지 않았습니다.": ["Steam would not report the launch options", "Steam が起動オプションを返しませんでした。", "Steam 未返回启动项。", "Steam 未傳回啟動選項。"],
   "기록할 시작 옵션이 없습니다.": ["no launch options to record", "記録する起動オプションがありません。", "没有可记录的启动项。", "沒有可紀錄的啟動選項。"],

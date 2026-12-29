@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List",
-  "snapshot_sha256": "cf929287eef7ca5c3f92caf0cea5615b0069a72e11e0cadd0825a9a8c50faf80",
+  "snapshot_sha256": "bdc6973b42d7fd8dd5ba1178b7fbe40f8e3bc62bdc38a437a2f1acecd0625756",
   "entry_count": 809,
   "detail_page_count": 206,
   "pages_sha256": {
@@ -40,8 +40,8 @@
     "DEATH-STRANDING-2-ON-THE-BEACH.adoc": "62fb855236f9b41b323f768519abce0bd976f62499eeceb1ba730041fae3422f",
     "Death-Stranding-Director_s-Cut.adoc": "a5c5e366e0bac0146a25e36836ac7b7210087e033c3a6a4e97a11e66ab2481f7",
     "Devil-May-Cry-5.adoc": "c9b22a378f12160a9794fd08063850b8a16354c7a88f958d0deaa8e28738de7e",
-    "Diablo-4.adoc": "9a0cb2005e404567e91e4eb94d8f26234eeaaa55f1c5761b9e17d9f32bf0ff98",
-    "Diablo-II-Resurrected.adoc": "b2eb61e2228e5e60404b7086efae1042d423085d705d9265c717a721047c7409",
+    "Diablo-4.adoc": "6bbd59882d2b6d733609caa039a6e31da194c24b57765780d7846ffa7112c3ec",
+    "Diablo-II-Resurrected.adoc": "061de538be4b3f0f3d62775d241a5dcd7d5a83057db488de8c48156683bf829b",
     "Directorate-Novitiate.adoc": "a838c0d55c9636d1a3b9b3260ff2f42634de373f4919518d30c461d97330753f",
     "Dishonored-2.adoc": "bfb729963386d5b2ad74f395f223a340ead46c1aec53940b919d8738a2aafc04",
     "DOOM-Eternal.adoc": "8567254062b9c2ba4fbfbafac605cbb363309ba838018ea38fff28555e7c61d6",
@@ -114,7 +114,7 @@
     "Monster-Hunter-Stories-3-Twisted-Reflection.adoc": "c4cf4a955da77fa4ef5519db2e52de607a319feb3544608772697afb409f8cd9",
     "Monster-Hunter-Wilds.adoc": "bd4787b9c1204fd6b6cb6c8e8eafe02c0b9f7e8d0c055fe71187fb15636bc455",
     "Need-For-Speed-Unbound.adoc": "c2df6989ffda47c7df158d92990db72fec0304a5c6f80bcbd19b6e5de2c5b60d",
-    "Neverness-to-Everness.adoc": "6ab8040532bac9f8d6a51a91d826b358327b3ac912850a8598f42c290b0c767f",
+    "Neverness-to-Everness.adoc": "fcaf8e9c69242b79dedf3514490eeeb553819e9e3f807494b74582e3b4e79b94",
     "NieR-Automata.adoc": "38966e884d819ee2cfd97a5ed5b96bdc0feb7fdf2a7bb2010f27fe70c43211c4",
     "NINJA-GAIDEN-2-Black.adoc": "9a435305ac773e64a05f6f5ed63c943ff02321478a888616ba27964085f38ac3",
     "NINJA-GAIDEN-4.adoc": "2041a3fc6f28ce3a51ab2593097d91848dcd18a9d7f4c9c0ab1900d496d60ca0",
@@ -123,7 +123,7 @@
     "No-Man_s-Sky.adoc": "c8e7e840643101cab2748ce29740a84134b07498b9b023c03cb414bc60762f45",
     "Onimusha-Way-of-the-Sword.adoc": "1cbcccaed55c6ecba07354285bb4c5cc464d0c86744ebc4789e6c01ee731f08e",
     "Palworld.adoc": "da44d95d391af41991d5c7d1d083ea0eadd9e948d4d18e98efb19737f1fc7375",
-    "Path-of-Exile-2.adoc": "5cebc9191accd4f55de750f1ad566222a9f9c26a1a58dbd4190099901807c5ec",
+    "Path-of-Exile-2.adoc": "81bc09e74349004edf5223ee99cd0672082f9bbd7b8dc8a6e95a7f2217d3214b",
     "PAYDAY-3.adoc": "0a3b3394aded165506bdbef18346c067ef2436c0dfadd19b23df7e2ba735047e",
     "Persona-3-Reload.adoc": "dc08501ed295ee08bc4412d9a210236b008c493640431d9dd99e11317ba422b1",
     "Persona-5-Royal.adoc": "c1387468df776c5908ced967df5478e4c7153ec8cd3213a97175479239709c32",
@@ -3580,6 +3580,7 @@
       "reframework": null,
       "unresolved": [],
       "warnings": [
+        "게임 업데이트 이후 OptiScaler 0.9.5 호환 문제가 보고됐습니다. 위키는 서명된 v10을 권장합니다. 최신 개발판이 서명됐는지는 확인되지 않았습니다.",
         "This game has known issues on the wiki that may need steps outside this plugin — read them on the Setup tab before playing."
       ]
     },
@@ -3608,6 +3609,7 @@
       "reframework": null,
       "unresolved": [],
       "warnings": [
+        "게임 업데이트 이후 OptiScaler 0.9.5 호환 문제가 보고됐습니다. 위키는 서명된 v10을 권장합니다. 최신 개발판이 서명됐는지는 확인되지 않았습니다.",
         "This game has known issues on the wiki that may need steps outside this plugin — read them on the Setup tab before playing."
       ]
     },
@@ -8896,7 +8898,7 @@
           "source": "wiki entry, “Notes”"
         },
         {
-          "text": "기본 FSR 3.1 입력은 충돌이 보고되어 위키의 Engine.ini 설정을 먼저 확인하세요. Linux에서 version.dll을 쓰는 경우 dxvk.conf는 선택 사항입니다.",
+          "text": "위키의 테스트 버전은 v10입니다. Linux에서 version.dll을 쓰면 dxvk.conf는 선택 사항입니다.",
           "source": "wiki entry, “Known Issues”"
         },
         {
@@ -9606,6 +9608,7 @@
         }
       ],
       "warnings": [
+        "위키에서는 dxgi.dll을 권장합니다. 다른 파일명은 부정행위로 감지될 수 있습니다.",
         "This game has known issues on the wiki that may need steps outside this plugin — read them on the Setup tab before playing."
       ]
     },
@@ -18644,9 +18647,9 @@
     }
   ],
   "provenance": {
-    "captured_at": "2026-12-26T12:16:32.380877+00:00",
-    "wiki_commit": "5c4546949fa2af1d39d02ec118a1876c106ed4d7",
-    "wiki_commit_date": "2026-12-25T20:32:46+01:00",
+    "captured_at": "2026-12-29T01:40:48.174077+00:00",
+    "wiki_commit": "6c68c7fa68a5d1f2c41fda3c39ef366014da10fc",
+    "wiki_commit_date": "2026-12-28T20:54:59+01:00",
     "compatibility_list_sha256": "f5594fe790af6ecfcdcaf4815f5443767053e73b8a8d4982b34d0e109c07fb9a",
     "raw_row_count": 817,
     "entry_count": 809,

@@ -1,7 +1,7 @@
 [cols="1,1"]
 |===
 |**Last Tested Version**
-|0.9.5-pre3
+|v10
 
 |**Filename**
 |`version.dll`, `winhttp.dll`, `winmm.dll`, `d3d12.dll` (read notes)
@@ -33,15 +33,6 @@ a|
 
 ---
 
-* **FSR3.1 inputs crash by default. Fix it by removing all text from `%LOCALAPPDATA%\HT\Saved_Global\Config\Windows\Engine.ini`, pasting the following lines and making it read-only:**
-```ini
-[SystemSettings]
-r.FidelityFX.FSR3.UseNativeDX12=1
-r.FidelityFX.FSR3.UseRHI=0
-```
-
----
-
 
 * Intel ARC Mobile GPUs cannot spoof in DX12, so they must either use DX12 with FSR3.1 inputs (set `Dxgi=false` in `OptiScaler.ini`) or use DX11 with DLSS inputs (set `Dxgi=auto`).
 
@@ -59,7 +50,6 @@ a|
 * Reflex is unlocked without spoofing by setting `UseNtDllHooks=false`.
 * To enable RT/PT on non-supported cards, set `Dxgi=true` and if your card has less than 12 GB of VRAM, also set `DxgiVRAM=12`.
 ** Spoofing can be disabled after enabling RT/PT by setting `Dxgi=false`.
-* FSR3.1 is still used after selecting FSR3 in-game.
 * The game’s `Engine.ini` file is encrypted, but you don’t need to decrypt it.
 
 |**Reported By**

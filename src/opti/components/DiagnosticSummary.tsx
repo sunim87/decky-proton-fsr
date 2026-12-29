@@ -11,15 +11,16 @@ function label(value: unknown, labels: Record<string, string>) {
     ? labels[value] : unknown;
 }
 function version(value?: string | null) {
+  if (typeof value === "string" && /^v?10\.\d{1,3}\.\d{1,4}(?:-pre\d{1,2})?_\d{8}_[a-f0-9]{7,40}$/i.test(value)) return value;
   return typeof value === "string" && /^v?\d{1,3}\.\d{1,3}\.\d{1,4}(?:-final|-pre\d{1,2})?$/i.test(value)
     ? value : unknown;
 }
 function backend(value?: string | null) {
-  return typeof value === "string" && /^(?:auto|fsr[234]?|(?:fsr(?:21|22|31)|xess)(?:_12)?|dlss|native|off)$/i.test(value)
+  return typeof value === "string" && /^(?:auto|fsr[234]?|(?:fsr(?:21|22|31)|ffx|xess)(?:_12)?|dlss|native|off)$/i.test(value)
     ? value : unknown;
 }
 export function int8Label(value?: string) {
-  return label(value, { auto: "자동", "0": "강제 적용 끔", "1": "INT8", "2": "RDNA 2 INT8", "3": "INT8 Lite" });
+  return label(value, { auto: "자동", FP8: "FP8", "0": "강제 적용 끔", "1": "INT8", "2": "RDNA 2 INT8", "3": "INT8 Lite" });
 }
 export function makeSummary(report: MonitorReport, plugin?: string | null, installed?: string | null) {
   const config = report.configured ?? {};

@@ -1,6 +1,6 @@
 import { ButtonItem, ConfirmModal, DialogButton, Focusable, PanelSection, PanelSectionRow, TextField, showModal } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
-import { FEATURED, TABS, optionById, optionsInSection, sectionTitle } from "../config/tabs";
+import { FEATURED, TABS, configOptions, sectionTitle } from "../config/tabs";
 import { AUTO, countOverrides, isOverridden, labelFor, optionId, effectiveValue } from "../config/values";
 import type { ConfigValues, OptionMeta } from "../types";
 import { Notice } from "./Common";
@@ -23,7 +23,6 @@ interface Props {
 
 const PAGE_SIZE = 8;
 const TAB_TITLES = new Map(TABS.flatMap(tab => tab.sections.map(section => [section, tab.title] as const)));
-const ALL_OPTIONS = Array.from(TAB_TITLES.keys()).flatMap(optionsInSection);
 
 function optionPath(option: OptionMeta) {
   const title = t(TAB_TITLES.get(option.section) ?? "");
@@ -76,8 +75,9 @@ export function ConfigTab({
   const [changed, setChanged] = useState(false);
   const [acrossTabs, setAcrossTabs] = useState(false);
   const [page, setPage] = useState(0);
-  const currentOptions = sections.flatMap(optionsInSection);
-  const options = acrossTabs ? ALL_OPTIONS : currentOptions;
+  const currentOptions = sections.flatMap(section => configOptions(section, values));
+  const allOptions = searching ? Array.from(TAB_TITLES.keys()).flatMap(section => configOptions(section, values)) : [];
+  const options = acrossTabs ? allOptions : currentOptions;
   const overrides = countOverrides(values, options);
   const filter = acrossTabs || changed || Boolean(query.trim());
   const hits = filter ? filterOptions(options, values, query, changed) : [];
@@ -111,7 +111,7 @@ export function ConfigTab({
     setSearching(false);
   };
   const featured = (FEATURED[tabId] ?? [])
-    .map((id) => optionById(id))
+    .map((id) => currentOptions.find(option => optionId(option) === id))
     .filter((option): option is OptionMeta => Boolean(option));
   const featuredSet = new Set(featured.map(optionId));
   const control = (option: OptionMeta) => (
@@ -162,7 +162,7 @@ export function ConfigTab({
               marker="option-scope"
               tabs={[
                 { id: "current", title: "현재 탭", badge: currentOptions.length },
-                { id: "all", title: "전체 탭", badge: ALL_OPTIONS.length },
+                { id: "all", title: "전체 탭", badge: allOptions.length },
               ]}
               active={acrossTabs ? "all" : "current"}
               onChange={(id) => { setAcrossTabs(id === "all"); setPage(0); }}
@@ -298,7 +298,7 @@ export function ResetPreview({ section, values, featured }: {
   featured: Set<string>;
 }) {
   const [page, setPage] = useState(0);
-  const changed = optionsInSection(section).filter(option => isOverridden(values, option));
+  const changed = configOptions(section, values).filter(option => isOverridden(values, option));
   const pageSize = 5;
   return (
     <div style={{ fontSize: 14, lineHeight: 1.45, overflowWrap: "anywhere" }}>
@@ -328,7 +328,7 @@ function CollapsibleSection({
   startOpen?: boolean;
   control: (option: OptionMeta) => React.ReactNode;
 }) {
-  const all = optionsInSection(section);
+  const all = configOptions(section, values);
   const options = all.filter((option) => !skip.has(optionId(option)));
   const [open, setOpen] = useState(Boolean(startOpen));
   const overrides = countOverrides(values, all);

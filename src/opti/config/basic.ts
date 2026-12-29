@@ -8,6 +8,7 @@
 
 import type { ConfigValues, Fsr4Sdk, GpuInfo, LiveStatus, OptionChange } from "../types";
 import { UPSCALER_LABELS } from "./labels";
+import { isNightlyConfig } from "./tabs";
 import { AUTO, asBool, isAuto, providerIndex } from "./values";
 
 export interface Preset {
@@ -67,6 +68,11 @@ function upscalerPreset(
 }
 
 export function requestsLite(values: ConfigValues): boolean {
+  if (get(values, "Upscalers", "Dx12Upscaler") === "ffx") {
+    return providerIndex(get(values, "FSR", "UpscalerIndex")) === "0" &&
+      get(values, "FSR", "Fsr4GpuSupport") === "4" && get(values, "FSR", "Fsr4Model") === "3" &&
+      asBool(get(values, "FSR", "Fsr4DoNotLoadAmdxc64"));
+  }
   return get(values, "Upscalers", "Dx12Upscaler") === "fsr31" &&
     providerIndex(get(values, "FSR", "UpscalerIndex")) === "0" &&
     ["false", "0"].includes(get(values, "FSR", "Fsr4Update")) &&
@@ -75,8 +81,14 @@ export function requestsLite(values: ConfigValues): boolean {
 
 /** Match both DX12 paths and the companion API choices written by the installer. */
 export function liteLayout(values: ConfigValues): Fsr4Sdk | null {
-  if (get(values, "Upscalers", "Dx11Upscaler") !== "fsr31_12") return null;
   const vulkan = get(values, "Upscalers", "VulkanUpscaler");
+  if (get(values, "Upscalers", "Dx11Upscaler") === "ffx_12") {
+    return (vulkan === "ffx" || vulkan === "ffx_12") &&
+      get(values, "Libraries", "FfxDx12Path") === ".\\optiscaler\\amd_fidelityfx_loader_dx12.dll" &&
+      get(values, "Libraries", "FfxDx12SRPath") === ".\\optiscaler\\amd_fidelityfx_upscaler_dx12.dll"
+      ? "nightly" : null;
+  }
+  if (get(values, "Upscalers", "Dx11Upscaler") !== "fsr31_12") return null;
   if (vulkan !== "fsr31" && vulkan !== "fsr31_12") return null;
   const privateSdk = vulkan === "fsr31";
   const dir = privateSdk ? ".\\deckyoptiffx24\\" : ".\\";
@@ -96,12 +108,45 @@ export const UPSCALER_PRESETS: Preset[] = [
     change("Upscalers","Dx12Upscaler","fsr31"),change("Upscalers","Dx11Upscaler","fsr31_12"),change("Upscalers","VulkanUpscaler","fsr31_12"),
     change("FSR","Fsr4Update","false"),change("FSR","Fsr4ForceEnableInt8","3"),change("FSR","UpscalerIndex","0"),
     change("Libraries","FfxDx12Path",".\\amd_fidelityfx_dx12.dll"),change("Libraries","FfxDx12SRPath",".\\amd_fidelityfx_upscaler_dx12.dll")],
-   matches: (values) => requestsLite(values) && liteLayout(values) !== null },
+   matches: (values) => requestsLite(values) && get(values, "Upscalers", "Dx12Upscaler") === "fsr31" &&
+     ["standard", "onimusha"].includes(liteLayout(values) ?? "") },
   upscalerPreset("fsr31","FSR 3.X","FSR 3 계열로 실행합니다.","fsr31","fsr31","fsr31","off"),
   upscalerPreset("fsr22","FSR 2.2.1","기존 FSR 2.2 업스케일러입니다.","fsr22","fsr22","fsr22"),
   upscalerPreset("xess","XeSS","Intel XeSS 업스케일러입니다.","xess","xess_12","xess"),
   upscalerPreset("dlss","DLSS","실제 DLSS 지원 GPU에서 사용합니다.","dlss","dlss","dlss"),
 ];
+
+/** v10 renamed its FidelityFX backends and split the former INT8 override. */
+export function upscalerPresets(values: ConfigValues, nightly = isNightlyConfig(values)): Preset[] {
+  if (!nightly) return UPSCALER_PRESETS;
+  const vulkan = get(values, "Upscalers", "VulkanUpscaler") === "ffx" ? "ffx" : "ffx_12";
+  return UPSCALER_PRESETS.map(preset => {
+    if (preset.id === "fsr4-int8") return {
+      ...preset,
+      description: "v10에 포함된 INT8 Lite 모델을 선택합니다. 변경 후 게임을 재실행하세요.",
+      changes: [
+        change("Upscalers", "Dx12Upscaler", "ffx"), change("Upscalers", "Dx11Upscaler", "ffx_12"),
+        change("Upscalers", "VulkanUpscaler", vulkan), change("FSR", "UpscalerIndex", "0"),
+        change("FSR", "Fsr4GpuSupport", "4"), change("FSR", "Fsr4Model", "3"),
+        change("FSR", "Fsr4DoNotLoadAmdxc64", "true"),
+        change("Libraries", "FfxDx12Path", ".\\OptiScaler\\amd_fidelityfx_loader_dx12.dll"),
+        change("Libraries", "FfxDx12SRPath", ".\\OptiScaler\\amd_fidelityfx_upscaler_dx12.dll"),
+      ],
+      matches: (ini: ConfigValues) => get(ini, "Upscalers", "Dx12Upscaler") === "ffx" &&
+        requestsLite(ini) && liteLayout(ini) === "nightly",
+    };
+    if (preset.id === "fsr31") return {
+      ...preset,
+      changes: [
+        change("Upscalers", "Dx12Upscaler", "ffx"), change("Upscalers", "Dx11Upscaler", "fsr31"),
+        change("Upscalers", "VulkanUpscaler", vulkan), change("FSR", "UpscalerIndex", "1"),
+      ],
+      matches: (ini: ConfigValues) => get(ini, "Upscalers", "Dx12Upscaler") === "ffx" &&
+        providerIndex(get(ini, "FSR", "UpscalerIndex")) === "1",
+    };
+    return preset;
+  });
+}
 
 // -- Frame generation -------------------------------------------------------
 
@@ -210,7 +255,7 @@ export const FFX_UPSCALER_KEY = "UpscalerIndex";
 export const FFX_UPSCALER_ID = `${FFX_UPSCALER_SECTION}.${FFX_UPSCALER_KEY}`;
 
 /** The backend ids that run FidelityFX upscaling, and so have a version. */
-export const FFX_BACKENDS = ["fsr31", "fsr31_12"];
+export const FFX_BACKENDS = ["fsr31", "fsr31_12", "ffx", "ffx_12"];
 
 export function isFfxBackend(code: string | null | undefined): boolean {
   return Boolean(code) && FFX_BACKENDS.includes(String(code).toLowerCase());
@@ -333,8 +378,8 @@ export function activeFgPreset(values: ConfigValues): Preset | undefined {
   return FG_PRESETS.find((preset) => preset.matches(values));
 }
 
-export function activeUpscalerPreset(values: ConfigValues): Preset | undefined {
-  return UPSCALER_PRESETS.find((preset) => preset.matches(values));
+export function activeUpscalerPreset(values: ConfigValues, presets = upscalerPresets(values)): Preset | undefined {
+  return presets.find(preset => preset.matches(values));
 }
 
 export function supportsMultiplier(values: ConfigValues): boolean {

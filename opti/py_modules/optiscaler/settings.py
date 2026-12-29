@@ -280,6 +280,9 @@ class Settings:
             self._sync()
             if expected is not None and expected != self._setup_choices(game_path, mode_key):
                 raise OSError("게임의 설치 폴더 또는 자동 설정이 변경되었습니다. 게임 정보를 다시 열어 주세요.")
+            if enabled is None:  # Manual installation keeps the existing wiki preference.
+                self._set_target(game_path, target_dir)
+                return
             prefs = dict(self._data.get("prefs", {}))
             if enabled:
                 prefs[mode_key] = True
@@ -296,9 +299,14 @@ class Settings:
     def set_target(self, game_path, target_dir):
         with self._lock:
             self._sync()
-            targets = dict(self._collection("game_targets"))
-            if target_dir:
-                targets[str(game_path)] = str(target_dir)
-            else:
-                targets.pop(str(game_path), None)
-            self._commit("game_targets", targets)
+            self._set_target(game_path, target_dir)
+
+    def _set_target(self, game_path, target_dir):
+        targets = dict(self._collection("game_targets"))
+        if target_dir:
+            if targets.get(str(game_path)) == str(target_dir):
+                return
+            targets[str(game_path)] = str(target_dir)
+        else:
+            targets.pop(str(game_path), None)
+        self._commit("game_targets", targets)

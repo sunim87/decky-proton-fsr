@@ -1,6 +1,7 @@
 import { DropdownItem, SliderField, TextField, ToggleField } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ConfigValues, OptionMeta } from "../types";
+import { fp8Conflict } from "../config/tabs";
 import {
   AUTO,
   asBool,
@@ -75,9 +76,11 @@ export function OptionControl({ option, values, onChange, disabled, finishDraft 
   if (dropdown) {
     const limited = option.section === "FrameGen" && option.key === "FTInput" &&
       values.FrameGen?.FGOutput?.toLowerCase() !== "xefg";
+    const restricted = option.options?.some(value => fp8Conflict(values, option, value));
     const choices = conditional
       ? [AUTO, "true", "false"]
-      : [AUTO, ...(option.options ?? []).filter(value => !limited || value !== "2")];
+      : [AUTO, ...(option.options ?? []).filter(value =>
+          (!limited || value !== "2") && !fp8Conflict(values, option, value))];
     // A hand-edited file may already contain the XeFG-only value on another output.
     const incompatible = limited && raw === "2";
     // OptiScaler's ini is case-insensitive and hand-edited files show it, so
@@ -94,9 +97,9 @@ export function OptionControl({ option, values, onChange, disabled, finishDraft 
     const known = choices.includes(selected);
     return (
       <DropdownItem
-        key={selected + (limited ? "-limited" : "")}
+        key={selected + (limited || restricted ? "-limited" : "")}
         label={label}
-        description={description}
+        description={restricted ? "INT8 제한 상태에서는 FP8을 선택할 수 없습니다. GPU 지원 설정 또는 모델을 먼저 자동으로 바꾸세요." : description}
         disabled={disabled}
         bottomSeparator="standard"
         rgOptions={(known ? choices : [...choices, selected]).map((choice) => ({
@@ -110,7 +113,7 @@ export function OptionControl({ option, values, onChange, disabled, finishDraft 
         }))}
         selectedOption={selected}
         onChange={(picked) => {
-          if (disabled || (incompatible && picked.data === "unavailable")) return;
+          if (disabled || (incompatible && picked.data === "unavailable") || fp8Conflict(values, option, String(picked.data))) return;
           onChange(option, String(picked.data), values);
         }}
       />

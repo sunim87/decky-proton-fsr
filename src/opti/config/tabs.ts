@@ -1,7 +1,7 @@
 import { GENERATED_OPTIONS } from "./generatedSchema";
 import { localizeOption } from "./koOptions";
 import { t } from "../../locale";
-import type { OptionMeta } from "../types";
+import type { ConfigValues, OptionMeta } from "../types";
 
 export interface TabDefinition {
   id: string;
@@ -135,6 +135,50 @@ for (const source of GENERATED_OPTIONS) {
 
 export const optionById = (id: string): OptionMeta | undefined => BY_ID.get(id);
 export const optionsInSection = (section: string): OptionMeta[] => BY_SECTION.get(section) ?? [];
+
+/** Detect a v10 template even if a missing loader prevents SDK detection. */
+export const isNightlyConfig = (values: ConfigValues) =>
+  values.FSR?.Fsr4Model !== undefined && values.FSR?.Fsr4GpuSupport !== undefined;
+
+export function fp8Conflict(values: ConfigValues, option: OptionMeta, value: string) {
+  if (option.section !== "FSR" || !isNightlyConfig(values)) return false;
+  const limited = (support: string) => ["2", "3", "4"].includes(support);
+  return (option.key === "Fsr4Model" && value === "0" && limited(values.FSR.Fsr4GpuSupport)) ||
+    (option.key === "Fsr4GpuSupport" && limited(value) && values.FSR.Fsr4Model === "0");
+}
+
+const nightlyFsr: OptionMeta[] = [
+  {
+    section: "FSR", key: "Fsr4GpuSupport", type: "enum", default: "0",
+    get label() { return t("FSR 4 GPU 지원 설정"); },
+    get description() { return t("GPU 자동 감지를 재정의합니다. INT8로 제한하면 FP8을 사용할 수 없습니다."); },
+    options: ["0", "1", "2", "3", "4"],
+  },
+  {
+    section: "FSR", key: "Fsr4Model", type: "enum", default: "auto",
+    get label() { return t("FSR 4 모델"); },
+    get description() { return t("자동은 GPU가 지원하는 모델을 선택합니다."); },
+    options: ["0", "1", "2", "3"],
+  },
+];
+
+// Keep v10's native DX11 fsr31. DX12, Vulkan and the interop variants use ffx.
+const nightlyUpscalers = GENERATED_OPTIONS.filter(option => option.section === "Upscalers").map(option => localizeOption({
+  ...option,
+  options: option.options?.map(value => {
+    if (value === "fsr31_12") return "ffx_12";
+    return value === "fsr31" && option.key !== "Dx11Upscaler" ? "ffx" : value;
+  }),
+}));
+
+export function configOptions(section: string, values: ConfigValues): OptionMeta[] {
+  const stable = optionsInSection(section);
+  if (!isNightlyConfig(values)) return stable;
+  const candidates = section === "Upscalers" ? nightlyUpscalers : section === "FSR" ? [...stable, ...nightlyFsr] : stable;
+  // The latest v10 INI can drop a 0.9.5 key. Keep it out of search and reset as well.
+  return candidates.filter(option => values[section]?.[option.key] !== undefined &&
+    !(section === "FSR" && ["Fsr4ForceEnableInt8", "Fsr4Update", "Fsr4EnableDebugView"].includes(option.key)));
+}
 export const sectionTitle = (section: string): string => t(SECTION_TITLES[section] ?? section);
 
 /** Sections that exist in the INI but are not on any tab. */

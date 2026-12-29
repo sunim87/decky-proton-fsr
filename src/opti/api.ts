@@ -94,9 +94,6 @@ export const setFsr4Build = callable<[targetDir: string, buildId: string], Actio
 export const restoreFsr4Build = callable<[targetDir: string, revision?: string], ActionResult>(
   "restore_fsr4_build"
 );
-export const setGameTarget = callable<[gamePath: string, targetDir: string], ActionResult>(
-  "set_game_target"
-);
 
 /**
  * Keep this game's Steam launch options as they were before the install, so
@@ -153,12 +150,47 @@ export const getAutoPlan = callable<
 export const setAutoMode = callable<[gamePath: string, enabled: boolean], ActionResult>(
   "set_auto_mode"
 );
+export type OptiRelease = "stable" | "nightly";
+export type ReleaseBackup = { name: string; size: number; revision: string; version: string };
+export type ReleaseStatus = ActionResult & {
+  revision?: string;
+  setup_revision?: string;
+  backups?: ReleaseBackup[];
+  active_job?: string;
+  active_target?: string;
+  busy?: boolean;
+  partial?: { version: string; received: number; total: number; revision: string };
+  other_partial?: { target: string; version: string; received: number; total: number; revision: string };
+  free_bytes?: number;
+  cache_free_bytes?: number;
+  latest?: string;
+  download_bytes?: number;
+  update_available?: boolean;
+  installed?: string | null;
+  has_install?: boolean;
+  sdk?: string;
+};
+export type DownloadStatus = ActionResult & {
+  stage: "idle" | "checking" | "downloading" | "verifying" | "extracting" | "installing" | "done" | "cancelled" | "error";
+  received: number;
+  total: number;
+  speed: number;
+  resumed?: number;
+  version?: string;
+};
+export const optiReleaseStatus = callable<[target: string, gamePath: string, check: boolean, owner: string, folders?: string[]], ReleaseStatus>("opti_release_status");
+export const discardPartial = callable<[target: string, gamePath: string, revision: string, owner: string], ActionResult>("opti_discard_partial");
+export const deleteReleaseBackup = callable<[target: string, gamePath: string, name: string, revision: string], ActionResult>("opti_delete_backup");
+export const downloadStatus = callable<[jobId: string, cancel: boolean, owner: string], DownloadStatus>("opti_download_status");
 type InstallResult = ActionResult & {
+  revision?: string;
+  target_error?: string;
+  version?: string;
   reframework?: { installed?: boolean; error?: string | null };
   optipatcher?: { error?: string | null };
 };
 export const autoInstall = callable<
-  [targetDir: string, gamePath?: string, name?: string, extraNames?: string[], applySettings?: boolean],
+  [targetDir: string, gamePath?: string, name?: string, extraNames?: string[], applySettings?: boolean, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string],
   ActionResult & Partial<AutoPlanResult> & { install?: Partial<InstallResult> }
 >("auto_install");
 export const applyAutoSettings = callable<
@@ -169,7 +201,7 @@ export const applyAutoSettings = callable<
 export const listAllGames = callable<[], Game[]>("list_all_games");
 
 export const install = callable<
-  [targetDir: string, filename: string, preserveIni: boolean, optipatcher: boolean, gamePath?: string],
+  [targetDir: string, filename: string, preserveIni: boolean, optipatcher: boolean, gamePath?: string, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string],
   InstallResult
 >("install");
 export const finishLaunchRestore = callable<[targetDir: string, expected: string], ActionResult>(

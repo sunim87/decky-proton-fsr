@@ -10,6 +10,7 @@ import hashlib
 import json
 from contextlib import contextmanager
 import os
+import re
 import shutil
 import time
 import tempfile
@@ -18,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import fsr4build, live, schema, sdk_runtime, ref_menu
-from .inifile import IniConflict, IniFile
+from .inifile import SECTION_RE, IniConflict, IniFile
 from .payload import sha256
 from .constants import (
     OPTIPATCHER_NAME,
@@ -50,6 +51,22 @@ DLL_MARKER = b"OptiScaler"
 MIN_OPTISCALER_SIZE = 4 * 1024 * 1024
 PATCHER_REL = f"{live.PLUGIN_SUBDIR}/{OPTIPATCHER_NAME}"
 CLEANUP_ARTIFACTS = (*RUNTIME_ARTIFACTS, "remove_optiscaler.sh")
+
+
+def is_v10(manifest):
+    return str((manifest or {}).get("optiscaler_version", "")).startswith("10.")
+
+
+def patcher_rel(manifest):
+    return f"OptiScaler/{PATCHER_REL}" if is_v10(manifest) else PATCHER_REL
+
+
+def _backup_name(name):
+    # Both layouts may displace a different DLL with the same basename.
+    path = Path(name)
+    if path.parts[0] == "OptiScaler" and path.suffix.lower() == ".dll":
+        return "--".join(path.parts)
+    return path.name
 
 
 def _nonempty_file(path):
@@ -184,13 +201,40 @@ def _check_install_record(target, manifest):
         raise ValueError("OptiScaler 원본 백업 목록을 확인하세요.")
     for name, saved in backups.items():
         check_path(name)
-        if saved != Path(name).name or (stash / saved).is_symlink():
+        expected = _backup_name(name) if is_v10(manifest) else Path(name).name
+        if saved != expected or (stash / saved).is_symlink():
             raise ValueError(f"OptiScaler 원본 백업 경로를 확인하세요. {name}")
         if not (stash / saved).exists():
             raise FileNotFoundError(f"원본 백업을 찾을 수 없어 변경을 중단했습니다. {stash / saved}")
         if ((name in manifest.get("files", []) and not (stash / saved).is_file())
                 or (name in manifest.get("dirs", []) and not (stash / saved).is_dir())):
             raise ValueError(f"설치 기록과 원본 백업의 파일 형식이 다릅니다. {name}")
+    if is_v10(manifest) or "v10_ini" in manifest:
+        _check_v10_record(manifest)
+
+
+def _check_v10_record(manifest):
+    # A partial record must not turn a changed library into an untracked
+    # original, nor allow a stale root-level DLL to be deleted on removal.
+    from . import nightly
+    files = set(manifest["files"])
+    required = {manifest.get("filename"), *nightly.LIBRARIES}
+    live_rel = f"{live.PLUGIN_SUBDIR}/{live.ASI_NAME}"
+    optional = {INI_NAME, patcher_rel(manifest), REFRAMEWORK_DLL, REFRAMEWORK_PD_PLUGIN,
+                *FSR4_SUPPORT_FILES, live_rel}
+    folders = {p.as_posix() for name in nightly.LIBRARIES for p in Path(name).parents if p.parts}
+    hashes, sizes = manifest.get("payload_sha256"), manifest.get("payload_sizes")
+    if (not is_v10(manifest) or not required <= files or INI_NAME not in files
+            or len(files) != len(manifest["files"])
+            or bool(manifest.get("optipatcher")) != (patcher_rel(manifest) in files)
+            or bool(manifest.get("reframework")) != (REFRAMEWORK_DLL in files)
+            or bool(manifest.get("live_asi")) != (live_rel in files)
+            or (files | manifest.get("backups", {}).keys()) - required - optional
+            or set(manifest.get("dirs", [])) - folders
+            or not isinstance(hashes, dict) or not isinstance(sizes, dict)
+            or any(not isinstance(hashes.get(name), str) or not re.fullmatch("[0-9a-f]{64}", hashes[name])
+                   or type(sizes.get(name)) is not int or sizes[name] <= 0 for name in required)):
+        raise ValueError("OptiScaler 설치 기록의 파일 확인 정보를 읽을 수 없습니다.")
 
 
 def backup_dir(target_dir):
@@ -357,6 +401,17 @@ def detect(target_dir, *, include_fsr4=True):
             break
     if not result["installed"] and (target / MANIFEST_NAME).is_file():
         result["incomplete_install"] = True
+        if _managed_record(manifest) and not (target / MANIFEST_NAME).is_symlink():
+            try:
+                _check_install_record(target, manifest)
+            except (OSError, ValueError, RuntimeError):
+                return result
+            version = manifest.get("optiscaler_version")
+            filename = manifest.get("filename")
+            if (filename in PROXY_FILENAMES and filename in manifest["files"]
+                    and isinstance(version, str) and (version == OPTISCALER_VERSION or
+                    re.fullmatch(r"10\.[0-9]+\.[0-9]+[A-Za-z0-9._-]{0,80}", version))):
+                result.update(recorded_version=version, recorded_filename=filename)
     return result
 
 
@@ -369,6 +424,9 @@ def _recorded_payload_file(manifest, name):
     # A game update can temporarily remove the executable. The SDK location
     # recorded at installation must still win over a native game DLL.
     if name in sdk_runtime.FILES and _managed_record(manifest):
+        if is_v10(manifest):
+            return "OptiScaler/" + name.replace("amd_fidelityfx_dx", "amd_fidelityfx_loader_dx").replace(
+                "amd_fidelityfx_vk", "amd_fidelityfx_loader_vk")
         private = f"{sdk_runtime.ONIMUSHA_SDK_DIR}/{name}"
         if private in manifest["files"]:
             return private
@@ -376,7 +434,7 @@ def _recorded_payload_file(manifest, name):
 
 
 def _check_sdk_layout(target, manifest):
-    if (_recorded_payload_file(manifest, FFX_UPSCALER_DLL) != FFX_UPSCALER_DLL
+    if (not is_v10(manifest) and _recorded_payload_file(manifest, FFX_UPSCALER_DLL) != FFX_UPSCALER_DLL
             and not sdk_runtime.onimusha(target)):
         raise ValueError("귀무자 실행 파일이 없습니다. 게임 업데이트가 끝난 뒤 다시 시도하세요.")
 
@@ -384,9 +442,10 @@ def _check_sdk_layout(target, manifest):
 def sdk_revision(target_dir):
     """Track only the installed SDK, INI and install identity across a confirmation."""
     target = Path(target_dir)
-    folder = installed_upscaler(target).parent
+    manifest = read_manifest(target)
+    folder = (target / _recorded_payload_file(manifest, FFX_UPSCALER_DLL)).parent
     identity = [install_revision(target), str(folder.resolve())]
-    for path in [target / INI_NAME, *(folder / name for name in sdk_runtime.FILES)]:
+    for path in [target / INI_NAME, *(target / _recorded_payload_file(manifest, n) for n in sdk_runtime.FILES)]:
         try:
             info = path.lstat()
         except FileNotFoundError:
@@ -596,6 +655,8 @@ def _sdk_destinations(target, manifest, names, update_ini):
     """Use the same ownership and layout checks for the UI and actual switch."""
     if not _managed_record(manifest):
         raise ValueError("플러그인에서 OptiScaler를 먼저 설치하세요.")
+    if is_v10(manifest):
+        raise ValueError("OptiScaler v10의 SDK는 개발판을 다시 설치해 복구하세요.")
     _check_sdk_layout(target, manifest)
     files = manifest["files"]
     proxy = manifest.get("filename")
@@ -805,20 +866,21 @@ def set_optipatcher(target_dir, source, logger=None):
     return _change_patcher(target, manifest, source, logger)
 
 
-def _remove_empty_plugin_folder(target):
+def _remove_empty_plugin_folder(target, manifest):
     try:
-        (target / live.PLUGIN_SUBDIR).rmdir()
+        (target / patcher_rel(manifest)).parent.rmdir()
     except OSError:
         pass  # It may be shared with another mod, or already gone.
 
 
 def _change_patcher(target, manifest, source, logger, *, standalone=True):
-    destination = target / PATCHER_REL
+    rel = patcher_rel(manifest)
+    destination = target / rel
     ini_path = target / INI_NAME
     saved = backup_dir(target) / OPTIPATCHER_NAME
     files = list(manifest["files"])
     backups = dict(manifest.get("backups") or {})
-    managed = PATCHER_REL in files
+    managed = rel in files
     enabling = source is not None
     if not enabling and not managed:
         if destination.exists():
@@ -836,7 +898,7 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
         raise ValueError("OptiPatcher checksum mismatch")
     if not destination.resolve().is_relative_to(target.resolve()) or destination.is_symlink():
         raise ValueError("OptiPatcher 경로를 확인하세요.")
-    restore = not enabling and PATCHER_REL in backups
+    restore = not enabling and rel in backups
     if restore and not saved.is_file():
         raise FileNotFoundError(f"Missing OptiPatcher backup: {saved}")
     new_folder = (enabling or restore) and not destination.parent.exists()
@@ -845,41 +907,43 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
     if displacing and saved.exists():
         raise ValueError("기존 OptiPatcher 백업을 먼저 확인하세요.")
 
-    changed = {PATCHER_REL, MANIFEST_NAME}
+    changed = {rel, MANIFEST_NAME}
     if enabling:
         changed.add(INI_NAME)
     if displacing or restore:
         changed.add(Path(BACKUP_DIR) / OPTIPATCHER_NAME)
     hashes = _tracked_hashes(manifest)
-    replacing = {PATCHER_REL} if standalone else set()
+    replacing = {rel} if standalone else set()
     with _protect_replacements(target, manifest, changed, logger, replacing=replacing) as (_, preserved):
         if displacing:
             saved.parent.mkdir(exist_ok=True)
             atomic_copy(destination, saved)
-            backups[PATCHER_REL] = saved.name
+            backups[rel] = saved.name
         if enabling or restore:
-            destination.parent.mkdir(exist_ok=True)
+            destination.parent.mkdir(parents=True, exist_ok=True)
             atomic_copy(source if enabling else saved, destination)
         else:
             destination.unlink(missing_ok=True)
         if enabling:
             if ini.get("Plugins", "LoadAsiPlugins") != "true":
                 ini.set("Plugins", "LoadAsiPlugins", "true")
+            if is_v10(manifest):
+                ini.set("Plugins", "Path", "auto")
             ini.save()  # Also checks a no-op against the file seen before the copy.
             if not managed:
-                files.append(PATCHER_REL)
-            hashes[PATCHER_REL] = OPTIPATCHER_SHA256
+                files.append(rel)
+            hashes[rel] = OPTIPATCHER_SHA256
         else:
-            hashes.pop(PATCHER_REL, None)
-            files.remove(PATCHER_REL)
-            backups.pop(PATCHER_REL, None)
+            hashes.pop(rel, None)
+            files.remove(rel)
+            backups.pop(rel, None)
         updated = dict(manifest, files=files, backups=backups, payload_sha256=hashes, optipatcher=enabling,
                        plugins_created=enabling and owns_folder)
         _write_manifest(target, updated)
         if restore:
             saved.unlink()
     if not enabling and owns_folder:
-        _remove_empty_plugin_folder(target)
+        _remove_empty_plugin_folder(target, manifest)
     manifest.update(updated)
     if logger:
         logger.info("OptiPatcher managed=%s, restored=%s at %s", enabling, restore, target)
@@ -890,13 +954,13 @@ def _stash(target, path, logger=None):
     """Move a file or directory into the backup folder; returns its name."""
     stash = backup_dir(target)
     stash.mkdir(parents=True, exist_ok=True)
-    destination = stash / path.name
+    destination = stash / _backup_name(path.relative_to(target))
     if destination.exists() or destination.is_symlink():
         raise ValueError(f"이전 백업이 이미 있습니다. {destination}")
     shutil.move(str(path), str(destination))
     if logger:
         logger.info("backed up %s to %s/", path.name, BACKUP_DIR)
-    return path.name
+    return destination.name
 
 
 # The active 0.9.5 preset uses Fsr4ForceEnableInt8=3 with the bundled SDK.
@@ -936,6 +1000,149 @@ def _apply_deck_fsr4_preset(ini_path, logger=None):
         return
     ini.update(accepted)
     ini.save()
+
+
+def _upscaler_for_channel(key, value, v10):
+    meta = schema.option("Upscalers", key)
+    if v10:
+        from . import nightly
+        return nightly.setting("Upscalers", key, value, meta)
+    return meta, {"ffx": "fsr31", "ffx_12": "fsr31_12"}.get(value, value)
+
+
+def _channel_repairs(ini, v10, values):
+    """Find settings we can fix in place without discarding the rest of the INI."""
+    repairs = {}
+    fsr = values.get("FSR", {})
+    if v10:
+        from . import nightly
+        model_keys = ("Fsr4Model", "Fsr4GpuSupport")
+        partial = any(k in fsr for k in model_keys) and "Fsr4ForceEnableInt8" not in fsr
+        for key in model_keys:
+            value = fsr.get(key)
+            meta, _ = nightly.setting("FSR", key, value, None)
+            if (partial and value is None) or (value is not None and not schema.valid(meta, value)):
+                repairs["FSR", key] = "auto"
+        if nightly.model_conflict(ini):
+            repairs["FSR", "Fsr4Model"] = "auto"
+    elif "Fsr4ForceEnableInt8" in fsr:
+        meta = schema.option("FSR", "Fsr4ForceEnableInt8")
+        if meta and not schema.valid(meta, fsr["Fsr4ForceEnableInt8"]):
+            repairs["FSR", "Fsr4ForceEnableInt8"] = "auto"
+
+    for key, value in values.get("Upscalers", {}).items():
+        meta, mapped = _upscaler_for_channel(key, value, v10)
+        if mapped != value and meta and schema.valid(meta, mapped):
+            repairs["Upscalers", key] = mapped
+
+    libraries = values.get("Libraries")
+    if not libraries:
+        return repairs
+    target = ini.path.parent
+    stable = sdk_runtime.defaults_for(target)["Libraries"]
+    nested = sdk_runtime.v10_defaults(target)["Libraries"]
+    for key in ("FfxDx12Path", "FfxDx12SRPath", "FfxVkPath"):
+        value = libraries.get(key)
+        if not value:
+            continue
+        # Leave custom SDK locations intact, even if the DLL name matches.
+        default = sdk_runtime.DEFAULTS["Libraries"].get(key, r".\amd_fidelityfx_vk.dll")
+        old = (default, stable.get(key, default)) if v10 else (nested[key],)
+        if not v10 and stable.get(key, default) != default:
+            old += (default,)  # Onimusha no longer uses the flat 0.9.5 layout.
+        relative = value.replace("/", "\\").removeprefix(".\\").lower()
+        if any(relative == path.removeprefix(".\\").lower() for path in old):
+            repairs["Libraries", key] = nested[key] if v10 else stable.get(key, "auto")
+    return repairs
+
+
+def _matching_ini(ini, v10):
+    values = ini.to_dict()
+    if not ini.has_settings(values) or _channel_repairs(ini, v10, values):
+        return False
+    fsr = values.get("FSR", {})
+    upscalers = values.get("Upscalers", {})
+    if v10:
+        return ({"Fsr4GpuSupport", "Fsr4Model"} <= fsr.keys()
+                and not {"Fsr4ForceEnableInt8", "Fsr4Update", "Fsr4EnableDebugView"} & fsr.keys()
+                and all(value != "fsr31_12" and (key == "Dx11Upscaler" or value != "fsr31")
+                        for key, value in upscalers.items()))
+    # Older managed INIs can be partial. Only reject explicit v10 indicators.
+    return (not {"Fsr4GpuSupport", "Fsr4Model"} & fsr.keys()
+            and not {"ffx", "ffx_12"}.intersection(upscalers.values()))
+
+
+def _copy_external_sections(source, destination, previous_template):
+    """Keep third-party sections without bringing back retired OptiScaler keys."""
+    known = {section.casefold() for section, _ in schema.SCHEMA}
+    previous = previous_template.splitlines() if isinstance(previous_template, str) else ()
+    for lines in (previous, destination.lines):
+        for line in lines:
+            if match := SECTION_RE.match(line):
+                known.add(match.group(1).strip().casefold())
+    # Copy whole sections so repeated assignments, comments and quoting survive.
+    extra = []
+    copying = False
+    for line in source.lines:
+        if match := SECTION_RE.match(line):
+            name = match.group(1).strip().casefold()
+            copying = bool(name) and name not in known
+        if copying:
+            extra.append(line)
+    if extra:
+        destination._insert(len(destination.lines), ["", *extra])
+
+
+def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_template=None):
+    """Switch layouts using the destination template, never stale SDK paths."""
+    from . import nightly
+    if preserve and (repairs := _channel_repairs(initial_ini, v10, initial_ini.to_dict())):
+        initial_ini.update(repairs)
+        if _matching_ini(initial_ini, v10):
+            # Keep unrelated settings, comments and third-party sections.
+            initial_ini.save()
+            return
+    ini = _require_config(payload / INI_NAME)
+    ini.update(sdk_runtime.v10_defaults(target) if v10 else sdk_runtime.defaults_for(target))
+    if preserve:
+        available = ini.to_dict()
+        previous = initial_ini.to_dict()
+        for section, fields in previous.items():
+            if section == "Libraries":
+                continue
+            for key, value in fields.items():
+                if ((value == "auto" and section != "Upscalers" and key not in ("Fsr4Model", "Fsr4GpuSupport"))
+                        or key not in available.get(section, {})
+                        or (section == "Plugins" and key == "Path")):
+                    continue
+                if section == "Upscalers":
+                    meta, value = _upscaler_for_channel(key, value, v10)
+                else:
+                    meta = schema.option(section, key)
+                    if v10:
+                        meta, value = nightly.setting(section, key, value, meta)
+                if meta and schema.valid(meta, value):
+                    ini.set(section, key, value)
+        fsr = previous.get("FSR", {})
+        # Only explicit INT8 models have matching IDs. Zero means disabled
+        # on 0.9.5 and FP8 on v10, so never copy it as a model number.
+        if v10 and "Fsr4Model" not in fsr and fsr.get("Fsr4ForceEnableInt8") in ("auto", "0", "1", "2", "3"):
+            model = fsr["Fsr4ForceEnableInt8"]
+            ini.update({"FSR": {"Fsr4Model": model if model != "0" else "auto",
+                                "Fsr4GpuSupport": model if model in ("auto", "0") else str(int(model) + 1)}})
+        if v10 and nightly.model_conflict(ini):
+            ini.set("FSR", "Fsr4Model", "auto")
+        if not v10 and fsr.get("Fsr4Model") in ("0", "1", "2", "3"):
+            ini.set("FSR", "Fsr4ForceEnableInt8", fsr["Fsr4Model"])
+        elif not v10 and fsr.get("Fsr4Model") == "auto":
+            # Auto uses the GPU override. In particular, 0 means that an
+            # explicit "disable INT8" must survive a round trip through v10.
+            model = {"0": "0", "1": "0", "2": "1", "3": "2", "4": "3"}.get(fsr.get("Fsr4GpuSupport"), "auto")
+            ini.set("FSR", "Fsr4ForceEnableInt8", model)
+        ini.update(sdk_runtime.v10_compatibility(target) if v10 else sdk_runtime.compatibility_defaults(target))
+        _copy_external_sections(initial_ini, ini, previous_template)
+    ini.path = target / INI_NAME
+    ini.save(before_commit=initial_ini.require_unchanged)
 
 
 # Older 0.9.5 manifests recorded only the two directory names. These are the
@@ -1036,22 +1243,23 @@ def _drop_stale(old_files, old_dirs, keep_files, keep_dirs, target, backups,
         if name in keep_files or name in STALE_KEEP:
             continue
         path = target / name
-        if backups.pop(name, None):
-            stashed = backup_dir(target) / Path(name).name
-            if stashed.is_file():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                # Both entries are on the game filesystem. shutil.move may
-                # fall back to overwriting the existing inode, corrupting the
-                # hard-linked rollback copy when the proxy name changes.
-                os.replace(stashed, path)
-                if logger:
-                    logger.info("restored original %s while upgrading", name)
+        if saved := backups.pop(name, None):
+            stashed = backup_dir(target) / saved
+            if stashed.is_symlink() or not stashed.is_file():
+                raise FileNotFoundError(f"원본 백업을 찾을 수 없어 변경을 중단했습니다. {stashed}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Both entries are on the game filesystem. shutil.move may
+            # fall back to overwriting the existing inode, corrupting the
+            # hard-linked rollback copy when the proxy name changes.
+            os.replace(stashed, path)
+            if logger:
+                logger.info("restored original %s while upgrading", name)
             continue
         if path.is_file():
             path.unlink(missing_ok=True)
             if logger:
                 logger.info("removed stale %s", name)
-    for name in sorted(old_dirs):
+    for name in sorted(old_dirs, key=lambda n: (-len(Path(n).parts), n)):
         if name in keep_dirs:
             continue
         if _remove_payload_dir(target, name, backups) and logger:
@@ -1076,13 +1284,40 @@ def _snapshot_file(source, destination):
     shutil.copy2(source, destination)
 
 
+def _copy_bytes(path):
+    if path.is_symlink():
+        return 0
+    if path.is_dir():
+        return sum(p.stat().st_size for p in path.rglob("*") if not p.is_symlink() and p.is_file())
+    return path.stat().st_size if path.is_file() else 0
+
+
+def _restore_additions(root, folder, name, managed):
+    """Keep concurrent additions absent from both restored trees and the payload."""
+    if folder.is_symlink():
+        raise OSError("Unexpected link in rollback directory")
+    for item in folder.iterdir():
+        relative = name / item.name
+        if not item.is_symlink() and item.is_dir():
+            _restore_additions(root, item, relative, managed)
+            continue
+        dest = root / relative
+        if relative in managed or os.path.lexists(dest) or os.path.lexists(backup_dir(root) / relative):
+            continue
+        if dest.parent.resolve() != dest.parent:
+            raise OSError("Unexpected link in restored directory")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(item, dest)
+
+
 @contextmanager
-def _recoverable_changes(target, names):
+def _recoverable_changes(target, names, *, install_bytes=None):
     """Keep only the paths touched by one operation until the manifest commits."""
     root = target.resolve()
     paths = []
     missing_parents = set()
-    for name in sorted({Path(n) for n in names}, key=lambda n: (len(n.parts), str(n))):
+    managed = {Path(n) for n in names}
+    for name in sorted(managed, key=lambda n: (len(n.parts), str(n))):
         path = root / name
         if (not name.parts or name.is_absolute() or ".." in name.parts
                 or path.is_symlink() or path.resolve() != path):
@@ -1092,6 +1327,15 @@ def _recoverable_changes(target, names):
         paths.append(name)
         missing_parents.update(root / parent for parent in name.parents if not (root / parent).exists())
 
+    if install_bytes is not None:
+        # Rollback falls back to full copies on e.g. exFAT. Budget before
+        # creating staging files, using this game's disk, not Decky's cache.
+        mib = 1024**2
+        required = install_bytes + sum(_copy_bytes(root / name) for name in paths)
+        required += mib + required // 100  # metadata, compression and block rounding
+        free = shutil.disk_usage(root).free
+        if required > free:
+            raise ValueError(f"게임 저장 공간이 부족합니다. 필요 {(required + mib - 1) // mib} MiB · 여유 {free // mib} MiB. 공간을 확보한 뒤 다시 시도하세요.")
     stage = Path(tempfile.mkdtemp(prefix=".decky-", dir=root))
     cleanup = True
     try:
@@ -1111,6 +1355,7 @@ def _recoverable_changes(target, names):
             yield stage
         except Exception as exc:
             failed = []
+            parked = {}
             for index, name in enumerate(paths):
                 current, saved = root / name, before / name
                 # Reverting a separately saved configuration would undo the very
@@ -1127,10 +1372,19 @@ def _recoverable_changes(target, names):
                                 continue
                         # Never recursively delete a game directory to make room.
                         os.replace(current, stage / str(index))
+                        if name.as_posix() in (*PAYLOAD_DIRS, sdk_runtime.ONIMUSHA_SDK_DIR):
+                            parked[name] = stage / str(index)
                     if saved.exists():
                         current.parent.mkdir(parents=True, exist_ok=True)
                         os.replace(saved, current)
                 except OSError:
+                    failed.append(str(name))
+            # Check additions only after the active and original folders are both back.
+            for name, folder in parked.items():
+                try:
+                    if folder.is_dir():
+                        _restore_additions(root, folder, name, managed)
+                except (OSError, RuntimeError):
                     failed.append(str(name))
             for parent in sorted(missing_parents, key=lambda path: -len(path.parts)):
                 try:
@@ -1183,8 +1437,8 @@ def _tracked_hashes(manifest):
                     legacy[key] = build["file_sha256"]
             for name, digest in legacy.items():
                 known.setdefault(name, digest)
-        if manifest.get("optipatcher"):
-            known.setdefault(PATCHER_REL, OPTIPATCHER_SHA256)
+    if manifest.get("optipatcher") and (is_v10(manifest) or manifest.get("optiscaler_version") == "0.9.5"):
+        known.setdefault(patcher_rel(manifest), OPTIPATCHER_SHA256)
     if manifest.get("reframework_revision") == REFRAMEWORK_NIGHTLY_REVISION:
         known.setdefault(REFRAMEWORK_DLL, REFRAMEWORK_NIGHTLY_DLL_SHA256)
     return {name: digest for name, digest in known.items()
@@ -1196,8 +1450,17 @@ def _preservation_info(folder):
 
 
 @contextmanager
-def _protect_replacements(target, manifest, paths, logger, *, replacing=None):
+def _protect_replacements(target, manifest, paths, logger, *, replacing=None, install_bytes=None,
+                          retiring=False):
     """Preserve modified files only if this operation is about to replace or remove them."""
+    if is_v10(manifest) or retiring:
+        # When retiring an SDK layout we remove shared folders only if empty.
+        # Roll back managed members individually so concurrent mods survive.
+        # A displaced original directory still needs both complete trees.
+        shared = set(manifest.get("dirs", [])) - manifest.get("backups", {}).keys()
+        paths = paths.difference(shared)
+        if retiring:
+            paths.update(_recorded_files(manifest))
     changed = []
     for name, expected in _tracked_hashes(manifest).items():
         if replacing is not None and name not in replacing:
@@ -1212,7 +1475,9 @@ def _protect_replacements(target, manifest, paths, logger, *, replacing=None):
     folder = _unused_backup_name(target, "decky-modified-files") if changed else None
     if folder:
         paths.add(folder)
-    with _recoverable_changes(target, paths) as stage:
+    if install_bytes is not None:
+        install_bytes += sum(_copy_bytes(target / name) for name in changed)
+    with _recoverable_changes(target, paths, install_bytes=install_bytes) as stage:
         if folder:
             saved = target / folder
             saved.mkdir()
@@ -1229,7 +1494,7 @@ def _protect_replacements(target, manifest, paths, logger, *, replacing=None):
 
 def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
             logger=None, live_asi=None, optipatcher=None, reframework_files=None,
-            reframework_revision=None, *, check_paths=None):
+            reframework_revision=None, *, check_paths=None, version=OPTISCALER_VERSION):
     """Copy OptiScaler into target_dir under the given proxy filename.
 
     ``live_asi`` is the path to the compiled live-control plugin; when given it
@@ -1259,7 +1524,16 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
     source_dll = payload / "OptiScaler.dll"
     if not _nonempty_file(source_dll):
         raise FileNotFoundError(f"payload incomplete, missing {source_dll}")
-    if (not preserve_ini or not _nonempty_file(target / INI_NAME)) and not _nonempty_file(payload / INI_NAME):
+    build = {"optiscaler_version": version}
+    v10 = is_v10(build)
+    if v10:
+        from . import nightly
+        payload_files, payload_dirs = nightly.files(payload), ()
+    elif version == OPTISCALER_VERSION:
+        payload_files, payload_dirs = PAYLOAD_FILES, PAYLOAD_DIRS
+    else:
+        raise ValueError(f"Unsupported OptiScaler version: {version}")
+    if (v10 or not preserve_ini or not _nonempty_file(target / INI_NAME)) and not _nonempty_file(payload / INI_NAME):
         raise FileNotFoundError(f"payload incomplete, missing {INI_NAME}")
 
     old_manifest = _replacement_manifest(target) or {}
@@ -1291,17 +1565,17 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
             if (target / original).is_file():
                 legacy[name] = original
                 paths.add(original)
-    paths.update(sdk_runtime.installed_file(target, n) for n in PAYLOAD_FILES if (payload / n).is_file())
-    paths.update(n for n in PAYLOAD_DIRS if (payload / n).is_dir())
+    paths.update(sdk_runtime.installed_file(target, n) for n in payload_files if (payload / n).is_file())
+    paths.update(n for n in payload_dirs if (payload / n).is_dir())
     paths.update(Path(source).name for source in reframework_files)
-    if sdk_runtime.onimusha(target):
+    if not v10 and sdk_runtime.onimusha(target):
         paths.add(sdk_runtime.ONIMUSHA_SDK_DIR)
     saved = set(old_manifest.get("backups", {}).values())
     for name in paths:
         # Only a pre-existing game file can become a new backup. Avoid
         # copying unrelated (even very large) items that share the stash.
-        if (target / name).exists() and not (backup_dir(target) / Path(name).name).exists():
-            saved.add(Path(name).name)
+        if (target / name).exists() and not (backup_dir(target) / _backup_name(name)).exists():
+            saved.add(_backup_name(name))
     paths.update(Path(BACKUP_DIR) / name for name in saved)
     if old_manifest.get("sdk24") or (target / ".decky-sdk24-backup").exists():
         from . import sdk24
@@ -1317,7 +1591,7 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
             disabled_live[rel] = _unused_backup_name(target, "decky-disabled-live-v15/" + rel)
             paths.add(disabled_live[rel])
     if optipatcher:
-        paths.update([PATCHER_REL, Path(BACKUP_DIR) / OPTIPATCHER_NAME])
+        paths.update([patcher_rel(build), Path(BACKUP_DIR) / OPTIPATCHER_NAME])
     # A proxy repair retains imported driver DLLs and the old framework if
     # no replacement was downloaded. Do not copy or re-fingerprint those files.
     retaining = {REFRAMEWORK_DLL, REFRAMEWORK_PD_PLUGIN, *FSR4_SUPPORT_FILES}
@@ -1325,19 +1599,50 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
     replacing.update(Path(src).name for src in reframework_files if _nonempty_file(Path(src)))
     if check_paths:
         check_paths(target, paths.union(replacing, _cleanup_artifacts(old_manifest)))
-    with _protect_replacements(target, old_manifest, paths, logger, replacing=replacing) as (stage, preserved):
+    if not v10:
+        # Only an original directory about to be displaced needs a full tree
+        # snapshot. For a fresh or shared folder, undo our members and let
+        # _recoverable_changes remove their parents only if still empty.
+        for folder in (*payload_dirs, sdk_runtime.ONIMUSHA_SDK_DIR):
+            if folder not in paths or (target / folder).is_symlink():
+                continue
+            members = {name for name in replacing if name.startswith(folder + "/")}
+            if folder in payload_dirs:
+                members.update(p.relative_to(payload).as_posix() for p in (payload / folder).rglob("*")
+                               if p.is_file())
+            else:
+                # The private SDK paths have already been added as individual files.
+                members.update(n for n in paths if isinstance(n, str) and n.startswith(folder + "/"))
+            if members:
+                if (folder not in old_manifest.get("backups", {})
+                        and (not (target / folder).exists() or folder in old_manifest.get("dirs", []))):
+                    paths.remove(folder)
+                paths.update(members)
+    migrate = (old_manifest and old_manifest.get("optiscaler_version") != version
+               and not (v10 and is_v10(old_manifest)))
+    # Include the same known legacy folder members that _drop_stale removes.
+    archive_names = [*_recorded_files(old_manifest), MANIFEST_NAME] if migrate else []
+    sources = [source_dll, payload / INI_NAME, optipatcher, live_asi, *reframework_files,
+               *(payload / name for name in (*payload_files, *payload_dirs))]
+    install_bytes = sum(_copy_bytes(Path(p)) for p in sources if p)
+    install_bytes += sum(_copy_bytes(target / name) for name in archive_names)
+    with _protect_replacements(target, old_manifest, paths, logger, replacing=replacing,
+                               install_bytes=install_bytes, retiring=v10 and not is_v10(old_manifest)) as (stage, preserved):
         # Only publish a complete migration archive when the install succeeds.
         archive = None
-        if old_manifest and old_manifest.get("optiscaler_version") != OPTISCALER_VERSION:
+        if migrate:
             import zipfile
-            archive = stage / f"decky-before-v15-{time.time_ns()}.zip"
-            with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=1) as saved_zip:
-                for name in [*old_manifest.get("files", []), MANIFEST_NAME]:
+            label = "v10" if v10 or is_v10(old_manifest) else "v15"
+            archive = stage / f"decky-before-{label}-{time.time_ns()}.zip"
+            with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=1,
+                                 strict_timestamps=False) as saved_zip:
+                for name in archive_names:
                     source = target / name
                     if source.is_file() and source.resolve().is_relative_to(target.resolve()):
                         saved_zip.write(source, name)
         result = _install(target, payload, filename, preserve_ini, logger, live_asi, optipatcher,
-                          reframework_files, reframework_revision, old_manifest, previous, disabled_live, legacy, initial_ini)
+                          reframework_files, reframework_revision, old_manifest, previous, disabled_live,
+                          legacy, initial_ini, build, payload_files, payload_dirs)
         if archive:
             destination = target / archive.name
             if destination.exists() or destination.is_symlink():
@@ -1349,7 +1654,11 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
 
 
 def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatcher,
-             reframework_files, reframework_revision, old_manifest, previous, disabled_live, legacy, initial_ini):
+             reframework_files, reframework_revision, old_manifest, previous, disabled_live, legacy, initial_ini,
+             build_info, payload_files, payload_dirs):
+    version = build_info["optiscaler_version"]
+    v10 = is_v10(build_info)
+    patcher = patcher_rel(build_info)
     source_dll = payload / "OptiScaler.dll"
     ini_path = target / INI_NAME
     if old_manifest.get("sdk24") or (target / ".decky-sdk24-backup").exists():
@@ -1360,8 +1669,9 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
         initial_ini = IniFile(ini_path)
         old_manifest = _replacement_manifest(target) or {}
     require_base_runtime(target, old_manifest)
+    switching = v10 != is_v10(old_manifest)
     selected_build = (old_manifest.get("fsr4_build") or {}
-                      if old_manifest.get("optiscaler_version") == OPTISCALER_VERSION else {})
+                      if not v10 and old_manifest.get("optiscaler_version") == version else {})
     previous_upscaler = installed_upscaler(target)
     if selected_build:
         build = fsr4build.find(selected_build.get("id"))
@@ -1382,9 +1692,9 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     # Do not discard a current game file if an interrupted or external
     # installation left an untracked file of the same name in our stash.
     if backup_dir(target).is_dir():
-        replacing = {filename, INI_NAME, *PAYLOAD_DIRS, *PAYLOAD_FILES}
+        replacing = {filename, INI_NAME, *payload_dirs, *payload_files}
         replacing.update(Path(path).name for path in reframework_files or [])
-        if sdk_runtime.onimusha(target):
+        if not v10 and sdk_runtime.onimusha(target):
             replacing.difference_update(sdk_runtime.FILES)
             replacing.add(sdk_runtime.ONIMUSHA_SDK_DIR)
         for name in (replacing & pre_existing) - old_files - old_dirs - backups.keys():
@@ -1447,6 +1757,9 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
                 backups[dest_name] = _stash(target, dest, logger)
         atomic_copy(src, dest)
         payload_hashes[dest_name] = sdk_runtime.digest(src)
+        if v10 and (not _nonempty_file(dest) or sdk_runtime.digest(dest) != payload_hashes[dest_name]):
+            from . import nightly
+            raise ValueError(nightly.INVALID)
         if dest_name not in created:
             created.append(dest_name)
 
@@ -1454,13 +1767,16 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
 
     initial_ini.require_unchanged()
     ini_preserved = preserve_ini and _nonempty_file(ini_path)
-    upgrading = bool(old_manifest) and old_manifest.get("optiscaler_version") != OPTISCALER_VERSION
-    if not ini_preserved:
-        atomic_copy(payload / INI_NAME, ini_path)
-    created.append(INI_NAME)
-    if not ini_preserved or upgrading:
+    upgrading = bool(old_manifest) and not switching and not v10 and old_manifest.get("optiscaler_version") != version
+    # A retained INI can outlive its manifest, or be replaced independently.
+    if ((switching and old_manifest) or (ini_preserved and not _matching_ini(initial_ini, v10))
+            or (v10 and not ini_preserved)):
+        _install_channel_ini(payload, target, initial_ini, ini_preserved, v10, old_manifest.get("v10_ini"))
+    elif not v10 and (not ini_preserved or upgrading):
+        if not ini_preserved:
+            atomic_copy(payload / INI_NAME, ini_path)
         _apply_deck_fsr4_preset(ini_path, logger)
-    elif sdk_runtime.onimusha(target):
+    if not v10 and ini_preserved and sdk_runtime.onimusha(target):
         # These paths must follow the isolated SDK even when an existing
         # flat install migrates to Onimusha's private library directory.
         ini = IniFile(ini_path)
@@ -1468,6 +1784,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
         ini.update(patch if sdk_runtime.ONIMUSHA_SDK_DIR not in old_dirs
                    else {"Libraries": patch["Libraries"]})
         ini.save()
+    created.append(INI_NAME)
     if selected_build and not ini_preserved:
         selected_ini = IniFile(ini_path)
         selected_ini.update({'FSR': {'Fsr4Update':'auto', 'Fsr4ForceEnableInt8':'1'}})
@@ -1491,13 +1808,19 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
                     ini.set(section, key, '.\\' + value[len('.\\OptiScaler\\'):])
         ini.save()
 
-    if sdk_runtime.onimusha(target):
+    if v10:
+        # Shared OptiScaler folders may contain user plugins. Own only new
+        # directories and files, never the whole existing directory tree.
+        folders = {parent for name in payload_files for parent in Path(name).parents if parent.parts}
+        created_dirs.extend(folder.as_posix() for folder in sorted(folders, key=lambda p: -len(p.parts))
+                            if not (target / folder).exists() or folder.as_posix() in old_dirs)
+    elif sdk_runtime.onimusha(target):
         sdk_dir = sdk_runtime.ONIMUSHA_SDK_DIR
         if sdk_dir in pre_existing and sdk_dir not in old_dirs and sdk_dir not in backups:
             backups[sdk_dir] = _stash(target, target / sdk_dir, logger)
         created_dirs.append(sdk_dir)
 
-    for name in PAYLOAD_FILES:
+    for name in payload_files:
         destination = sdk_runtime.installed_file(target, name)
         if name == FFX_UPSCALER_DLL and selected_build:
             if previous_upscaler != target / destination:
@@ -1506,10 +1829,10 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
                 created.append(destination)
             continue
         src = payload / name
-        if src.is_file():
+        if v10 or src.is_file():
             place(src, destination)
 
-    for name in PAYLOAD_DIRS:
+    for name in payload_dirs:
         src = payload / name
         if not src.is_dir():
             continue
@@ -1546,7 +1869,9 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     if REFRAMEWORK_DLL in backups and not (target / REFRAMEWORK_DLL).exists():
         keep_ref.add(REFRAMEWORK_DLL)
     # The patcher transaction below owns both the ASI and its original backup.
-    _drop_stale(old_files - {PATCHER_REL}, old_dirs, set(created) | restored_proxies | keep_ref,
+    if switching and old_manifest.get("plugins_created"):
+        old_dirs.add(Path(patcher_rel(old_manifest)).parent.as_posix())
+    _drop_stale(old_files - {patcher}, old_dirs, set(created) | restored_proxies | keep_ref,
                 set(created_dirs), target, backups, logger)
 
     # REFramework, for the games whose wiki entry says OptiScaler does nothing
@@ -1597,9 +1922,9 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
 
     # Commit the base install first. Even if the optional ASI fails, the game
     # retains a complete manifest for the files we have already installed.
-    had_patcher = PATCHER_REL in old_files
+    had_patcher = patcher in old_files
     if had_patcher:
-        created.append(PATCHER_REL)
+        created.append(patcher)
     # Older managed PD companions stay in place during repair. Keep their
     # ownership too, so uninstall can put the displaced original back.
     if REFRAMEWORK_PD_PLUGIN in old_files and REFRAMEWORK_PD_PLUGIN not in created:
@@ -1617,11 +1942,11 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
         "plugin": "decky-optiscaler",
         "live_asi": live_result["installed"],
         "optipatcher": had_patcher,
-        "plugins_created": bool(old_manifest.get("plugins_created")),
+        "plugins_created": not switching and bool(old_manifest.get("plugins_created")),
         "reframework": REFRAMEWORK_DLL in created,
         "reframework_revision": ref_result["revision"],
         "fsr4_build": selected_build,
-        "optiscaler_version": OPTISCALER_VERSION,
+        "optiscaler_version": version,
         "filename": filename,
         "installed_at": time.time(),
         "files": created,
@@ -1631,8 +1956,11 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
         "backup_dir": BACKUP_DIR,
         "preserved_artifacts": preserved,
     }
+    if v10:
+        manifest["v10_ini"] = (payload / INI_NAME).read_bytes().decode("utf-8-sig")
+        manifest["payload_sizes"] = {name: (target / name).stat().st_size for name in (filename, *payload_files)}
     _write_manifest(target, manifest)
-    patcher_result = {"installed": had_patcher and (target / PATCHER_REL).is_file(),
+    patcher_result = {"installed": had_patcher and (target / patcher).is_file(),
                       "error": None}
     if optipatcher or had_patcher:
         try:
@@ -1645,7 +1973,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     return {
         "path": str(target),
         "filename": filename,
-        "version": OPTISCALER_VERSION,
+        "version": version,
         "ini_preserved": ini_preserved,
         "optipatcher": patcher_result,
         "reframework": ref_result,
@@ -1696,7 +2024,7 @@ def uninstall(target_dir, remove_ini=True, logger=None, *, keep_launch=False, ch
             if not remove_ini and (target / INI_NAME).is_file():
                 affected.discard(INI_NAME)
             check_paths(target, affected)
-        with _protect_replacements(target, manifest, paths, logger) as (_, preserved):
+        with _protect_replacements(target, manifest, paths, logger, retiring=True) as (_, preserved):
             if initial_ini:
                 initial_ini.require_unchanged()
             removed, restored = _remove_managed(target, manifest, remove_ini, keep_original, logger, keep_launch=keep_launch)
@@ -1750,7 +2078,9 @@ def _remove_managed(target, manifest, remove_ini, keep_original, logger, *, keep
         if path.is_file():
             path.unlink()
             removed.append(name)
-    for name in manifest.get("dirs", []):
+    if manifest.get("plugins_created") and not manifest.get("live_asi"):
+        _remove_empty_plugin_folder(target, manifest)
+    for name in sorted(manifest.get("dirs", []), key=lambda n: -len(Path(n).parts)):
         if _remove_payload_dir(target, name, manifest.get("backups", {})):
             removed.append(name + "/")
     for name in _cleanup_artifacts(manifest):
@@ -1767,8 +2097,6 @@ def _remove_managed(target, manifest, remove_ini, keep_original, logger, *, keep
         for name in live.remove_asi(target, logger).get("removed", []):
             if name not in removed:
                 removed.append(name)
-    elif manifest.get("plugins_created"):
-        _remove_empty_plugin_folder(target)
     (target / MANIFEST_NAME).unlink()
     return removed, restored
 
@@ -1868,11 +2196,21 @@ def verify_install(target_dir, payload_root):
     game shipped?" by comparing size and content against the payload.
     """
     target = Path(target_dir)
-    payload = Path(payload_root)
     manifest = read_manifest(target)
     entries = []
 
     _check_install_record(target, manifest)
+    v10 = is_v10(manifest)
+    if v10:
+        from . import nightly
+        # The download is temporary. Check against the hashes from the
+        # installed build, even if GitHub has published a newer one since.
+        libraries, folders = nightly.LIBRARIES, ()
+        sizes = manifest.get("payload_sizes", {})
+    else:
+        libraries, folders = PAYLOAD_FILES, PAYLOAD_DIRS
+        payload = Path(payload_root)
+    hashes = _tracked_hashes(manifest or {})
     try:
         require_base_runtime(target, manifest)
         _sdk_destinations(target, manifest, sdk_runtime.FILES, update_ini=True)
@@ -1885,7 +2223,15 @@ def verify_install(target_dir, payload_root):
     if proxy not in PROXY_FILENAMES:
         proxy = next((name for name in PROXY_FILENAMES if _looks_like_optiscaler(target / name)),
                      DEFAULT_PROXY)
-    for name in [proxy, *PAYLOAD_FILES]:
+    for name in [proxy, *libraries]:
+        if v10:
+            path = target / name
+            size = path.stat().st_size if path.is_file() else 0
+            expected = sizes.get(name, 0)
+            entries.append({"name": name, "present": path.is_file(),
+                            "matches_payload": size > 0 and size == expected and sdk_runtime.digest(path) == hashes.get(name),
+                            "size": size, "expected_size": expected})
+            continue
         source = payload / ("OptiScaler.dll" if name == proxy else name)
         destination = target / _recorded_payload_file(manifest, name)
         record = {
@@ -1920,12 +2266,11 @@ def verify_install(target_dir, payload_root):
     config = target / INI_NAME
     size = config.stat().st_size if config.is_file() else 0
     entries.append({"name": INI_NAME, "present": config.is_file(),
-                    "matches_payload": size > 0 and IniFile(config).has_settings(),
+                    "matches_payload": size > 0 and _matching_ini(IniFile(config), v10),
                     "size": size, "expected_size": 0})
     # The plugin can own more than the bundled DLLs. Check only the optional
     # files it actually installed; an unrelated manual mod is not a failure.
     managed = set((manifest or {}).get("files", []))
-    hashes = _tracked_hashes(manifest or {})
     for name in (REFRAMEWORK_DLL, REFRAMEWORK_PD_PLUGIN, *FSR4_SUPPORT_FILES):
         if name not in managed:
             continue
@@ -1937,16 +2282,17 @@ def verify_install(target_dir, payload_root):
         matches = size > 0 and (not expected or sdk_runtime.digest(path) == expected)
         entries.append({"name": name, "present": path.is_file(), "matches_payload": matches,
                         "size": size, "expected_size": 0})
-    if PATCHER_REL in (manifest or {}).get("files", []):
-        patcher = target / PATCHER_REL
+    rel = patcher_rel(manifest)
+    if rel in managed:
+        patcher = target / rel
         entries.append({
-            "name": PATCHER_REL, "present": patcher.is_file(),
+            "name": rel, "present": patcher.is_file(),
             "matches_payload": patcher.is_file() and sha256(patcher) == OPTIPATCHER_SHA256,
             "size": patcher.stat().st_size if patcher.is_file() else 0,
             "expected_size": 0,
         })
 
-    for name in PAYLOAD_DIRS:
+    for name in folders:
         destination = target / name
         folder = payload / name
         complete = destination.is_dir() and folder.is_dir()

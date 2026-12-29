@@ -275,7 +275,7 @@ function InstallPill({
   if (!install.installed) return <Pill>미설치</Pill>;
   const warning = installWarning(install);
   if (warning) return <Pill color="#84521d">점검 필요 · {warning}</Pill>;
-  return <Pill color="#245747">설치됨{install.filename ? " · " + install.filename : ""}</Pill>;
+  return <Pill color="#245747">설치됨{install.version ? " · " + install.version : ""}{install.filename ? " · " + install.filename : ""}</Pill>;
 }
 
 /** Whether the in-game plugin is answering, shown wherever the game is. */

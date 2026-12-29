@@ -61,6 +61,31 @@ def defaults_for(target):
     return defaults
 
 
+def v10_compatibility(target):
+    overrides = compatibility_defaults(target)
+    if "Libraries" in overrides:
+        # v10 already isolates the SDK in its own subfolder, including Onimusha.
+        del overrides["Libraries"]
+        overrides["Upscalers"]["VulkanUpscaler"] = "ffx"
+    return overrides
+
+
+def v10_defaults(target):
+    defaults = {
+        "Upscalers": {"Dx12Upscaler": "ffx", "Dx11Upscaler": "ffx_12", "VulkanUpscaler": "ffx_12"},
+        "FSR": {"UpscalerIndex": "0", "Fsr4GpuSupport": "4", "Fsr4Model": "3",
+                "Fsr4DoNotLoadAmdxc64": "true"},
+        "Libraries": {"OptiDllPath": "auto",
+                      "FfxDx12Path": r".\OptiScaler\amd_fidelityfx_loader_dx12.dll",
+                      "FfxDx12SRPath": r".\OptiScaler\amd_fidelityfx_upscaler_dx12.dll",
+                      "FfxVkPath": r".\OptiScaler\amd_fidelityfx_loader_vk.dll"},
+        "Plugins": {"Path": "auto"},
+    }
+    for section, values in v10_compatibility(target).items():
+        defaults.setdefault(section, {}).update(values)
+    return defaults
+
+
 def file_identity(path):
     """Detect replacements and in-place edits even when mtime is preserved."""
     info = path.stat()

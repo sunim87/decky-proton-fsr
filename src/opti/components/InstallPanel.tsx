@@ -15,7 +15,7 @@ import {
 } from "@decky/ui";
 import { toaster } from "../../locale/toast";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { install, setGameTarget, setWikiEntry } from "../api";
+import { install, setWikiEntry } from "../api";
 import {
   currentLaunchOptions,
 
@@ -30,11 +30,14 @@ import { useAutoPlan } from "../hooks/useAutoPlan";
 import type { GameDetail, LiveStatus, PayloadStatus } from "../types";
 import { blockedPlanTitle, notifyPreservedFiles, KeyValue, Mono, Notice, Pill } from "./Common";
 import { Fsr4Panel } from "./Fsr4Panel";
+import { ReleaseActivity, isNightly, ReleasePicker, useReleasePanel, type ReleaseChoice } from "./ReleasePicker";
+import { WikiNotes } from "./SetupChecklist";
 import { LivePanel } from "./LivePanel";
 import { OptipatcherPanel, readPatcher } from "./OptipatcherPanel";
 import { WikiSearch } from "./WikiSearch";
 
 interface Props {
+  releaseChoice: ReleaseChoice;
   detail: GameDetail;
   wiki?: ReturnType<typeof useAutoPlan>;
   status: PayloadStatus | null;
@@ -107,24 +110,31 @@ function LaunchOptionsPrompt({
  * launch options. Reached from "Manual setup" on the setup checklist,
  * which is where the majority of games never have to come.
  */
-export function InstallPanel({ detail, status, appid, live, onChanged, running = false, savingConfig = false, wiki }: Props) {
+export function InstallPanel({ detail, status, appid, live, onChanged, running = false, savingConfig = false, wiki, releaseChoice }: Props) {
   const steamOwner=account();
   const manualFilename = useRef(false);
   const launchRequest = useRef(0);
-  const [filename, setFilename] = useState(detail.install.filename ?? "dxgi.dll");
-  const installPath = detail.install.installed ? detail.install.path : detail.target;
+  const recorded = detail.install.recorded_filename;
+  const [filename, setFilename] = useState(detail.install.filename ?? recorded ?? "dxgi.dll");
+  const installPath = detail.install.installed || recorded ? detail.install.path : detail.target;
   const [target, setTarget] = useState(installPath);
   const [preserveIni, setPreserveIni] = useState(true);
+  const [installError, setInstallError] = useState<string | null>(null);
   const writable = target === detail.target ? detail.writable
     : detail.candidates.find(folder => folder.path === target)?.writable ?? false;
   const operation = useRef(0);
   const installing = useRef(false);
   const refreshingInstall = useRef(false);
-  const [offer, setOffer] = useState<{ id: number; previous?: string } | null>(null);
+  const [offer, setOffer] = useState<{ id: number; previous?: string; revision?: string } | null>(null);
   const [optipatcher, setOptipatcher] = useState<boolean | null>(null);
   const [parentBusy, setBusy] = useState(false);
   const [panelBusy, setPanelBusy] = useState(false);
-  const busy = parentBusy || panelBusy;
+  const versionPanel = useReleasePanel(releaseChoice, detail, target, parentBusy || panelBusy || running || savingConfig,
+    onChanged, JSON.stringify([filename, preserveIni, optipatcher, writable]));
+  const busy = parentBusy || panelBusy || versionPanel.occupied;
+  const savedFolder = versionPanel.status?.other_partial;
+  const canSelectSaved = savedFolder && !detail.install.installed && !recorded && !versionPanel.occupied
+    && savedFolder.target !== target && detail.candidates.some(c => c.writable && c.path === savedFolder.target);
   const [inspection, setInspection] = useState(0);
   const [searching, setSearching] = useState(false);
   /**
@@ -165,8 +175,8 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   useEffect(() => {
     setTarget(installPath);
     setPreserveIni(true);
-    if (detail.install.filename) setFilename(detail.install.filename);
-  }, [installPath, detail.install.filename]);
+    if (detail.install.filename || recorded) setFilename(detail.install.filename ?? recorded!);
+  }, [installPath, detail.install.filename, recorded]);
 
   useEffect(() => {
     if (selectedFolderLabel === undefined) {
@@ -178,9 +188,9 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   useEffect(() => {
     // A failed lookup after changing the pin invalidates the old suggestion.
     // Never discard a filename explicitly chosen by the user or already installed.
-    if (manualFilename.current || detail.install.installed) return;
+    if (manualFilename.current || detail.install.installed || recorded) return;
     setFilename(recommendation?.filename || detail.install.filename || "dxgi.dll");
-  }, [recommendation, detail.install.installed, detail.install.filename]);
+  }, [recommendation, detail.install.installed, detail.install.filename, recorded]);
 
   const refreshLaunch = () => {
     const id = ++launchRequest.current;
@@ -214,8 +224,9 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   }
   // A wiki refresh may alter the Steam command without changing the proxy.
   useLayoutEffect(() => () => { ++operation.current; }, [
-    appid, steamOwner, detail.path, target, filename, running, launchOption,
+    appid, steamOwner, detail.path, target, filename, releaseChoice.release, running, launchOption,
   ]);
+  useLayoutEffect(() => setInstallError(null), [steamOwner, target, filename, releaseChoice.release]);
   // Reinstalling triggers our own INI reload, which can keep savingConfig
   // true for a render. Do not invalidate that install's pending decision.
   // A subsequent replacement in the same folder must invalidate a modal.
@@ -248,39 +259,45 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
     if (locked || loadingWiki || !writable || installing.current) return;
     const id = ++operation.current;
     installing.current = true;
+    setInstallError(null);
     setBusy(true);
     try {
       const patcher = detail.install.installed
         ? (await readPatcher(target)).managed
         : optipatcher ?? Boolean(plan?.available && plan.optipatcher);
-      if (operation.current !== id) return;
-      const result = await install(target, filename, preserveIni, patcher, detail.path);
+      if (operation.current !== id || (appid && account() !== steamOwner)) return;
+      const result = await versionPanel.execute((...extra) =>
+        install(target, filename, preserveIni, patcher, detail.path, releaseChoice.release, ...extra));
+      if (!result) return;
       if (result.ok) {
         notifyPreservedFiles(detail.name, result.preserved_folder);
         // A reset is for this installation only, even on the same DLL and path.
         setPreserveIni(true);
         toaster.toast({
           title: result.optipatcher?.error ? "OptiScaler 설치 완료 · OptiPatcher 오류" : "OptiScaler 설치 완료",
-          body: result.optipatcher?.error || `${filename} · 위치: ${target.split("/").slice(-2).join("/")}`,
+          body: result.optipatcher?.error || [result.version, filename, `위치: ${target.split("/").slice(-2).join("/")}`].filter(Boolean).join(" · "),
         });
-        try {
-          const saved = await setGameTarget(detail.path, target);
-          if (saved?.ok === false) throw new Error(saved.error || "설치 폴더 선택을 저장하지 못했습니다.");
-        } finally {
-          await refreshAfterChange();
+        await refreshAfterChange();
+        if (result.target_error) {
+          setInstallError(result.target_error);
+          toaster.toast({ title: "설치 폴더 선택을 저장하지 못했습니다.", body: result.target_error });
+          return;
         }
-        if (operation.current === id && appid) {
+        if (operation.current === id && appid && account() === steamOwner) {
           const old = detail.install;
           const previous = old.installed && old.managed && old.filename && old.filename !== filename
             && old.path === target && old.launch_record?.recorded
             ? launchForInstalledProxy(old.filename, activePlan, zenlessMode(launchNow) ?? true)
             : undefined;
-          if (needsLaunch || previous) setOffer({ id, previous });
+          if (needsLaunch || previous) setOffer({ id, previous, revision: result.revision });
         }
       } else {
-        toaster.toast({ title: "설치 실패", body: String(result.error) });
+        const error = result.error || "설치 폴더와 설정 파일을 확인하세요.";
+        setInstallError(error);
+        toaster.toast({ title: "설치 실패", body: error });
       }
     } catch (err) {
+      setInstallError(String(err));
       toaster.toast({ title: "설치 상태를 확인해 주세요", body: String(err) });
     } finally {
       installing.current = false;
@@ -349,6 +366,10 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
     if (!offer || busy || savingConfig || loadingWiki) return;
     setOffer(null);
     if (operation.current !== offer.id || running) return;
+    if (offer.revision && detail.install.revision !== offer.revision) {
+      toaster.toast({ title: "설치 상태를 다시 확인하세요.", body: detail.name });
+      return;
+    }
     // Legacy clients can still have their original, unversioned snapshot.
     if (detail.install.revision && (detail.install.filename !== filename || detail.install.path !== target)) return;
     void offerLaunchOptions(offer.id, offer.previous);
@@ -532,18 +553,37 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
           </PanelSectionRow>
         ) : null}
 
+        {!detail.install.installed && detail.install.recorded_version && <PanelSectionRow>
+          <Notice title={displayText("설치 기록") + " · " + detail.install.recorded_version}>
+            설치 기록의 DLL이 없습니다. 이전에 설치한 버전을 선택했습니다.
+          </Notice>
+        </PanelSectionRow>}
+        <ReleasePicker panel={versionPanel} />
+        {canSelectSaved && <PanelSectionRow>
+          <Notice tone="info" title="다른 설치 폴더에 저장된 다운로드가 있습니다.">
+            <KeyValue label={savedFolder.version} value={shorten(savedFolder.target)} />
+          </Notice>
+          <ButtonItem layout="below" disabled={versionPanel.disabled} onClick={() => {
+            if (versionPanel.disabled || account() !== steamOwner) return;
+            setPreserveIni(true);
+            setTarget(savedFolder.target);
+            releaseChoice.select("nightly");
+          }}>저장된 폴더 선택</ButtonItem>
+        </PanelSectionRow>}
+        {plan && <WikiNotes plan={plan} />}
+
         {!detail.install.installed && folders.length > 1 ? (
           <PanelSectionRow>
             <DropdownItem
               key={JSON.stringify([target, selectedFolderLabel])}
               label="설치 위치"
               description="위키에서 설치 위치를 따로 안내하지 않으면 게임 실행 파일이 있는 폴더를 선택하세요."
-              disabled={busy || detail.install.installed}
+              disabled={(busy && !versionPanel.stale) || detail.install.installed}
               bottomSeparator="standard"
               rgOptions={folders}
               selectedOption={target}
               onChange={(selected) => {
-                if (busy || detail.install.installed || selected.data === target) return;
+                if ((busy && !versionPanel.stale) || detail.install.installed || selected.data === target) return;
                 setPreserveIni(true);
                 setTarget(String(selected.data));
               }}
@@ -635,21 +675,29 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
 
 
         {running && <PanelSectionRow><Notice tone="warn">게임을 종료한 뒤 설치 파일을 변경하세요.</Notice></PanelSectionRow>}
+        {installError && <PanelSectionRow><Notice tone="error">{installError}</Notice></PanelSectionRow>}
+        <ReleaseActivity panel={versionPanel} />
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={locked || loadingWiki || !writable} onClick={doInstall}>
-            {busy
-              ? "작업 중…"
+          <ButtonItem layout="below" disabled={versionPanel.disabled || loadingWiki || !writable} onClick={() => versionPanel.submit(doInstall)}>
+            {busy && !versionPanel.stale
+              ? installing.current && releaseChoice.release === "nightly" ? "v10 다운로드 및 설치 중…" : "작업 중…"
+              : versionPanel.recheck ? displayText("다시 확인")
+              : versionPanel.resume ? displayText(versionPanel.resume) + " · " + filename
+              : installError && releaseChoice.release === "nightly" ? displayText("다시 시도") + " · " + filename
+              : versionPanel.update ? displayText("업데이트") + " · " + filename
+              : releaseChoice.switching ? displayText("버전 전환") + " · " + filename
               : detail.install.installed
                 ? detail.install.filename === filename
                   ? `재설치: ${filename}`
                   : `전환: ${filename}`
                 : `설치: ${filename}`}
+            {!busy && !versionPanel.recheck && (releaseChoice.release === "nightly" ? " · v10" : releaseChoice.switching ? " · 0.9.5" : "")}
           </ButtonItem>
         </PanelSectionRow>
 
       </PanelSection>
 
-      {detail.install.installed ? (
+      {detail.install.installed && releaseChoice.release === "stable" && !isNightly(detail.install.version) ? (
         <Fsr4Panel
           {...fileControls}
           sources={detail.fsr4_sources ?? []}

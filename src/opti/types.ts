@@ -129,6 +129,8 @@ export interface LaunchRecord {
 export interface InstallInfo {
   path: string;
   installed: boolean;
+  recorded_version?: string | null;
+  recorded_filename?: string | null;
   filename: string | null;
   managed: boolean;
   version: string | null;
@@ -394,7 +396,7 @@ export interface AutoPlanResult {
 
 export type ConfigValues = Record<string, Record<string, string>>;
 
-export type Fsr4Sdk = "standard" | "onimusha";
+export type Fsr4Sdk = "standard" | "onimusha" | "nightly" | "nightly_other";
 
 export interface ConfigPreview {
   revision: string;

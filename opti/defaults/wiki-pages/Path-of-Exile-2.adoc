@@ -4,7 +4,7 @@
 |0.9.4
 
 |**Filename**
-|dxgi.dll
+|**dxgi.dll** (other filenames might get detected as cheats)
 
 |**OS**
 |W11 24H2, Linux

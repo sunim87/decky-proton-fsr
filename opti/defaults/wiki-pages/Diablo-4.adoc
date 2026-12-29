@@ -1,7 +1,7 @@
 [cols="1,1"]
 |===
 |**Last Tested Version**
-|0.9.3
+|Opti v10.0.1-pre1_20261225 Signed
 
 |**Filename**
 |`dxgi.dll`
@@ -24,7 +24,8 @@ a|
 
 ---
 
-* Game detects unsupported software and shuts down. Use signed builds of OptiScaler (most of them are).
+* Game detects unsupported software and shuts down. Use signed OptiScaler v10 builds! (as 0.9.5 is broken after a game update).
+** _Available on the Discord server or under Actions-Build ReleaseDebug (when signed in)_
 ** `winmm.dll` is detected. Use `dxgi.dll`.
 ** Fakenvapi doesn't get loaded.
 ** Unsigned DLLs such as FSR 4.0.2 INT8 get detected and blocked.

@@ -18,10 +18,72 @@ const app = (
         readFileSync("tests/preview.tsx", "utf8") +
         `
 w.api = api;
+w.installCalls = [];
+w.checkCalls = [];
+w.cancelCalls = [];
+w.discards = [];
+w.polled = [];
+w.transfer = {};
+w.deleted = [];
+w.latest = "10.0.1-pre1_20261229_1234abcd";
+w.backups = [
+  {name:"decky-before-v10-11.zip", revision:"rev-11", version:"0.9.5", size:65536},
+  {name:"decky-before-v10-22.zip", revision:"rev-22", version:"10.0.1", size:32768}
+];
 const mockCall = api.callable;
 api.callable = method => method === "record_launch_options"
   ? async (_path, value, _appid, expected) => { w.backup = {value, expected}; return {ok:true, recorded:true, value}; }
   : method === "get_game" ? async () => w.recoverableGame
+  : method === "get_optipatcher_status" ? async () => ({installed:false, managed:false})
+  : method === "opti_release_status" ? async (target, game, check, owner, folders) => {
+      w.checkCalls.push([target,game,check,owner,folders]);
+      if (w.holdRead) {
+        w.holdRead=false;
+        return new Promise(resolve=>{w.releaseRead=resolve;});
+      }
+      if (w.transfer.busy || w.transfer.active_job) return {ok:true,...w.transfer};
+      if (check && w.offline) return {ok:false, error:"Offline test"};
+      const transfer = w.transfer.other_partial?.target === target ? {partial:w.transfer.other_partial} : w.transfer;
+      return {ok:true, revision:"r1", setup_revision:target===game?"s1":"s-bin", backups:w.backups, free_bytes: 512 * 1024 ** 2, ...transfer, ...(check && {
+        latest:w.latest, update_available: w.activeVersion !== w.latest, download_bytes: 73059242,
+      })};
+    }
+  : method === "opti_discard_partial" ? async (...args) => {
+      w.discards.push(args);
+      if(args[2]!==w.transfer.partial.revision) return {ok:false,error:"Changed"};
+      w.transfer={};
+      return {ok:true};
+    }
+  : method === "opti_download_status" ? async (id,cancel,owner) => {
+      w.polled.push([id,cancel,owner]);
+      if(w.losePoll && !cancel) {
+        w.losePoll=false;
+        return new Promise(()=>{});
+      }
+      if (cancel) {
+        w.cancelCalls.push(id);
+        if (w.loseCancel) {
+          w.loseCancel=false;
+          return new Promise(()=>{});
+        }
+        w.transfer={partial:{version:w.latest,received:2097152,total:4194304,revision:"partial-1"}};
+        if (w.finishDownload) w.finishDownload({ok:false,error:"OptiScaler v10 다운로드를 취소했습니다."});
+        w.finishDownload=null;
+      }
+      return {ok:true, stage:cancel?"cancelled":w.stage||"downloading", received:2097152,total:4194304,speed:1048576,resumed:w.resumed||0};
+    }
+  : method === "opti_delete_backup" ? async (...args) => {
+      w.deleted.push(args);
+      w.backups=w.backups.filter(b=>b.revision!==args[3]);
+      return {ok:true};
+    }
+  : method === "auto_install" || method === "install" ? async (...args) => {
+      w.installCalls.push([method, ...args]);
+      if(w.holdDownload) return new Promise(resolve=>{ w.finishDownload=resolve; });
+      if(args.at(-3) && args.at(-3)!==w.latest)
+        return {ok:false, error:"최신 v10 빌드가 변경되었습니다. 업데이트를 다시 확인하세요."};
+      return {ok:false, error:"Test install stopped"};
+    }
   : method === "preview_config_change" ? async () => ({ok:true, revision:"r1", ini_revision:"ini1", recorded:w.original})
   : method === "uninstall" ? async (_dir,_remove,backup) => { w.retainedBackup = backup; return {ok:true}; }
   : method === "finish_launch_restore" ? async () => { ++w.cleanups; return {ok:true}; }
@@ -37,9 +99,22 @@ w.hold = () => {
   };
 };
 w.hold();
-void import("../src/opti/components/SetupChecklist").then(({SetupChecklist}) => {
+void import("../src/opti/components/SetupChecklist").then(async ({SetupChecklist:Checklist}) => {
+  const {useReleaseChoice} = await import("../src/opti/components/ReleasePicker");
+  const {InstallPanel:Manual} = await import("../src/opti/components/InstallPanel");
+  const SetupChecklist = props => <Checklist {...props} releaseChoice={useReleaseChoice(props.detail)}/>;
+  const InstallPanel = props => <Manual {...props} releaseChoice={useReleaseChoice(props.detail)}/>;
   const detail = {name:"Game", path:"/games/test", target:"/games/test", install:{installed:false}, writable:true};
   const plan = {available:true, game:"Game", filename:"dxgi.dll", settings:[]};
+  // GameDetail keeps one release choice while switching the installed view.
+  const SharedSetup = ({manual}) => {
+    const choice=useReleaseChoice(detail);
+    const candidates=[{path:detail.path+"/Bin",relative:"Bin",executables:[],writable:true}];
+    const props={detail:{...detail,candidates},appid:"3489700",releaseChoice:choice,onChanged:()=>{}};
+    return manual ? <Manual {...props} wiki={{plan,loading:false}}/>
+      : <Checklist {...props} plan={plan} running={false} onReloadPlan={()=>{}}/>;
+  };
+  w.showShared = manual => {view=<SharedSetup manual={manual}/>;render();};
   w.cleanups = 0;
   w.recoverableGame = {...detail,pending_launch:{target:detail.target,value:"%command% -backup"}};
   w.showRecovery = running => {
@@ -47,21 +122,36 @@ void import("../src/opti/components/SetupChecklist").then(({SetupChecklist}) => 
       running={running} onChanged={()=>{}}/>;
     render();
   };
-  w.showManual = async () => {
-    const {InstallPanel} = await import("../src/opti/components/InstallPanel");
-    const install = {installed:true, path:detail.target, filename:plan.filename, backed_up:[], extra_proxies:[], managed:true};
+  w.showManual = async (version="0.9.5", incomplete=false) => {
+    w.activeVersion=version;
+    const install = {installed:true, version, revision:"r1", path:detail.target, filename:plan.filename, backed_up:[], extra_proxies:[], managed:true,
+      ...(incomplete && {installed:false,version:null,filename:null,incomplete_install:true,recorded_version:version,recorded_filename:"d3d12.dll"})};
     const candidates = [{path:detail.target, relative:".", executables:[], writable:true}];
-    view = <InstallPanel detail={{...detail,install,candidates}} appid="3489700" wiki={{plan,loading:false}} onChanged={()=>{}}/>;
+    view = <InstallPanel detail={{...detail,install,candidates}} appid="3489700" wiki={{plan,loading:false}}
+      onChanged={()=>{w.manualRefresh=(w.manualRefresh||0)+1;}}/>;
+    render();
+  };
+  w.showFolders = () => {
+    const candidates = [".","Bin","ReadOnly"].map(relative=>({
+      relative, path:relative==="."?detail.path:detail.path+"/"+relative,
+      executables:[], writable:relative!=="ReadOnly"
+    }));
+    view=<InstallPanel key="folders" detail={{...detail,candidates,install:{installed:false,path:detail.target}}}
+      appid="3489700" wiki={{plan,loading:false}} onChanged={()=>{}}/>;
     render();
   };
   w.showInstalled = (managed=true) => {
     const install = {installed:true, path:detail.target, filename:plan.filename, revision:"r1", backed_up:[], managed};
     view = <SetupChecklist key={String(managed)} detail={{...detail,install}} appid="3489700" plan={plan} running={false}
-      onChanged={()=>{w.changed=true}}/>;
+      onManual={()=>{w.wantedManual=true}} onChanged={()=>{w.changed=true}}/>;
     render();
   };
-  view = <SetupChecklist detail={detail} appid="3489700" plan={plan} running={false}/>;
-  render();
+  w.showSetup = () => {
+    view = <SetupChecklist detail={detail} appid="3489700" plan={plan} running={false}
+      onChanged={()=>{}} onReloadPlan={()=>{}}/>;
+    render();
+  };
+  w.showSetup();
 });
 `,
       resolveDir: process.cwd() + "/tests",
@@ -128,6 +218,38 @@ try {
   await page.locator(".code").filter({ hasText: "-dx12" }).waitFor();
   assert.ok(await mako.isEnabled());
   assert.ok(await install.isEnabled());
+  const stable = btn("0.9.5 · 내장"), nightly = btn("v10 · 최신 개발판");
+  assert.equal(await stable.getAttribute("aria-pressed"), "true");
+  await install.click();
+  await page.getByText("Test install stopped").waitFor();
+  await nightly.click();
+  await page.getByText(/공식 GitHub/).waitFor();
+  assert.equal(await page.getByText("Test install stopped").count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.installCalls.map(call => call.slice(-5))), [["stable","","","42","s1"]]);
+  assert.equal(await page.evaluate(() => window.checkCalls.some(call => call[2])), false);
+  assert.equal(await page.evaluate(() => window.checkCalls.every(call => call[3] === "42")), true);
+  await btn("업데이트 확인").click();
+  await page.getByText("10.0.1-pre1_20261229_1234abcd", {exact:true}).waitFor();
+  assert.equal(await page.evaluate(() => window.installCalls.length), 1);
+  await page.evaluate(() => {window.holdDownload=true;});
+  await install.click();
+  await page.waitForFunction(() => window.installCalls.length === 2);
+  await page.getByText("50% · 1.0 MiB/s").waitFor();
+  await btn("다운로드 취소").click();
+  await page.getByText("다운로드를 취소했습니다.",{exact:true}).waitFor();
+  assert.equal(await page.getByText("OptiScaler v10 다운로드를 취소했습니다.",{exact:true}).count(),0);
+  const jobId = await page.evaluate(() => window.cancelCalls[0]);
+  assert.match(jobId,/^[a-f\d]{32}$/);
+  assert.deepEqual(await page.evaluate(() => window.installCalls[1]),
+    ["auto_install", "/games/test", "/games/test", "Game", ["test"], true, "nightly",jobId,"10.0.1-pre1_20261229_1234abcd","42","s1"]);
+  await page.getByText("저장된 다운로드",{exact:true}).waitFor();
+  assert.match(await install.innerText(), /이어받기 및 설치/);
+  assert.deepEqual(await page.evaluate(() => window.polled.at(-1)), [jobId,true,"42"]);
+  await page.evaluate(() => {window.holdDownload=false;window.transfer={};});
+  await install.click();
+  await page.getByText("Test install stopped").waitFor();
+  assert.notEqual(await page.evaluate(() => window.installCalls[2].at(-4)), jobId);
+  await stable.click();
   const toggle = page.getByRole("button", { name: /Steam 시작 옵션 설정/ });
   await toggle.click();
   await toggle.click();
@@ -326,9 +448,301 @@ try {
   assert.deepEqual(await page.evaluate(() => window.writes), [
     'SteamDeck=0 WINEDLLOVERRIDES="d3d11=n,b" %command% -another',
   ]);
+  await page.evaluate(() => window.showManual("10.0.1-pre1_20261228_43c528c9"));
+  assert.equal(await nightly.getAttribute("aria-pressed"), "true");
+  await page.getByText(/공식 GitHub/).waitFor();
+  await page.getByText("10.0.1-pre1_20261228_43c528c9", {exact:true}).waitFor();
+  await page.getByText("2026-12-28", {exact:true}).waitFor();
+  await btn("업데이트 확인").click();
+  await page.getByText("업데이트 가능", {exact:true}).waitFor();
+  // GitHub replaced the build between the check and the download. The
+  // next action must fetch metadata only, not replay the rejected pin.
+  const changedBuild = await page.evaluate(()=>{
+    window.latest="10.0.1-pre1_20261230_87654321";
+    return window.installCalls.length;
+  });
+  await page.getByRole("button", {name:/^업데이트 · dxgi.dll/}).click();
+  await page.getByText(/최신 v10 빌드가 변경되었습니다/).waitFor();
+  await page.getByText("10.0.1-pre1_20261229_1234abcd",{exact:true}).waitFor({state:"hidden"});
+  await page.evaluate(()=>{window.offline=true;});
+  await btn("다시 확인").click();
+  await page.getByText("Offline test",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.installCalls.length),changedBuild+1);
+  // A check racing a second installation can return only a busy flag.
+  // Once free, it must still require a real metadata check.
+  await page.evaluate(()=>{window.offline=false;window.transfer={busy:true};});
+  await btn("다시 확인").click();
+  await page.getByText(/이 게임에서 다른 작업이 진행 중/).waitFor();
+  await page.evaluate(()=>{window.transfer={};});
+  await btn("상태 다시 확인").click();
+  await page.getByText(/최신 v10 빌드가 변경되었습니다/).waitFor();
+  await btn("다시 확인").click();
+  await page.getByText("10.0.1-pre1_20261230_87654321",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.installCalls.length),changedBuild+1);
+  assert.equal(await page.getByText(/최신 v10 빌드가 변경되었습니다/).count(),0);
+  await page.getByRole("button", {name:/^업데이트 · dxgi.dll/}).click();
+  await page.getByText("Test install stopped").waitFor();
+  assert.equal(await page.evaluate(()=>window.installCalls.at(-1).at(-3)),"10.0.1-pre1_20261230_87654321");
+  assert.deepEqual(await page.evaluate(() => window.installCalls.at(-1).slice(0,-4)),
+    ["install", "/games/test", "dxgi.dll", true, false, "/games/test", "nightly"]);
+  assert.deepEqual(await page.evaluate(() => window.installCalls.at(-1).slice(-2)),["42","s1"]);
+  await page.getByRole("button", {name:/^버전 전환 백업/}).click();
+  await btn("백업 삭제").first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("decky-before-v10-11.zip", {exact:false}).waitFor();
+  await dialog.getByRole("button", {name:"취소"}).click();
+  assert.deepEqual(await page.evaluate(() => window.deleted), []);
+  await btn("백업 삭제").last().click();
+  await dialog.getByRole("button", {name:"백업 삭제"}).click();
+  await page.getByText("decky-before-v10-22.zip", {exact:true}).waitFor({state:"hidden"});
+  assert.deepEqual(await page.evaluate(() => window.deleted), [["/games/test","/games/test","decky-before-v10-22.zip","rev-22"]]);
+  await page.getByText("업데이트 가능", {exact:true}).waitFor();
+  await page.evaluate(() => { window.offline=true; });
+  await btn("다시 확인").click();
+  await page.getByText("Offline test", {exact:true}).waitFor();
+  await page.getByText("decky-before-v10-11.zip", {exact:true}).waitFor();
+  assert.equal(await page.getByText("업데이트 가능", {exact:true}).count(), 0);
+  await page.evaluate(() => { window.offline=false; });
+  await stable.click();
+  await page.getByRole("button", {name:/^버전 전환 · dxgi.dll/}).click();
+  await dialog.getByRole("button", {name:"버전 전환"}).click();
+  await page.getByText("Test install stopped").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.installCalls.at(-1).slice(-5)),["stable","","","42","s1"]);
+  await page.evaluate(() => window.showManual(window.latest));
+  await page.getByText(/공식 GitHub/).waitFor();
+  await btn("업데이트 확인").click();
+  await page.getByText(/현재 최신 빌드입니다/).waitFor();
+  await page.getByRole("button", {name:/^재설치: dxgi.dll/}).click();
+  await page.getByText("Test install stopped").waitFor();
+  await page.evaluate(() => window.showManual("10.0.43",true));
+  await page.getByText(/설치 기록의 DLL/).waitFor();
+  assert.equal(await nightly.getAttribute("aria-pressed"), "true");
+  await page.getByRole("button", {name:/^설치: d3d12.dll/}).waitFor();
+  const previous = await page.evaluate(() => [window.writes.length,window.installCalls.length]);
+  await page.evaluate(() => {
+    window.transfer={active_job:"reattach123",active_target:"/games/test/sub"};
+    window.stage="downloading";
+    window.resumed=1048576;
+    window.losePoll=true;
+    window.showManual("0.9.5");
+  });
+  await page.getByText(/기존 다운로드에 다시 연결했습니다/).waitFor();
+  await page.getByText("이어서 받은 용량").waitFor({timeout:6700});
+  assert.equal(await stable.isDisabled(),true);
+  assert.equal(await nightly.getAttribute("aria-pressed"),"true");
+  // A missed cancel reply must not freeze polling or automatically retry.
+  await page.evaluate(()=>{window.loseCancel=true;});
+  await btn("다운로드 취소").click();
+  await btn("취소 요청 중…").waitFor();
+  await page.evaluate(()=>{window.stage="verifying";});
+  await page.getByText("파일 검증 중…",{exact:true}).waitFor({timeout:2000});
+  await btn("다운로드 취소").waitFor({timeout:5200});
+  assert.deepEqual(await page.evaluate(()=>window.cancelCalls),[jobId,"reattach123"]);
+  await page.evaluate(()=>{window.stage="downloading";});
+  await page.evaluate(() => {window.changed=false;window.showInstalled();});
+  await btn("다운로드 취소").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.polled.at(-1)),["reattach123",false,"42"]);
+  await page.evaluate(() => {window.stage="done";window.transfer={};});
+  await page.getByText(/위키 설정과 Steam 시작 옵션도 확인하세요/).waitFor();
+  await page.waitForFunction(()=>window.changed===true);
+  assert.deepEqual(await page.evaluate(() => [window.writes.length,window.installCalls.length]),previous);
+  await page.evaluate(() => {
+    window.transfer={busy:true};window.showManual(window.latest);
+  });
+  await page.getByText(/이 게임에서 다른 작업이 진행 중/).waitFor();
+  assert.equal(await btn("다운로드 취소").count(),0);
+  assert.equal(await stable.isDisabled(),true);
+  await page.evaluate(() => {
+    window.transfer={partial:{version:window.latest,received:4194304,total:4194304,revision:"ready-1"}};
+  });
+  await btn("상태 다시 확인").click();
+  await page.getByRole("button",{name:/^저장된 파일로 설치/}).waitFor();
+  await btn("다운로드 초기화").click();
+  await dialog.getByRole("button",{name:"취소"}).click();
+  assert.deepEqual(await page.evaluate(()=>window.discards),[]);
+  await btn("다운로드 초기화").click();
+  await dialog.getByRole("button",{name:"다운로드 초기화"}).click();
+  await btn("다운로드 초기화").waitFor({state:"hidden"});
+  assert.deepEqual(await page.evaluate(()=>window.discards),[["/games/test","/games/test","ready-1","42"]]);
+  await page.evaluate(() => {
+    window.transfer={cache_free_bytes:0,partial:{version:"10.0.1-pre1_20261215_1234abcd",received:2097152,total:4194304,revision:"old-1"}};
+    window.showManual("10.0.1-pre1_20261228_43c528c9");
+  });
+  await page.getByRole("button",{name:/^이어받기 및 설치/}).waitFor();
+  await page.getByText("게임 드라이브 여유 공간",{exact:true}).waitFor();
+  await page.getByText("임시 저장소 여유 공간",{exact:true}).waitFor();
+  assert.equal(await page.getByText("사용 가능한 공간",{exact:true}).count(),0);
+  await btn("업데이트 확인").click();
+  await page.getByText(/처음부터 다운로드합니다/).waitFor();
+  await page.getByRole("button",{name:/^업데이트 · dxgi.dll/}).waitFor();
+  await page.evaluate(() => window.showInstalled());
+  await page.getByText("저장된 다운로드",{exact:true}).waitFor();
+  await btn("버전 변경 · 재설치").click();
+  assert.ok(await page.evaluate(()=>window.wantedManual));
+  await page.evaluate(() => {
+    window.transfer={other_partial:{target:"/games/test/Bin",version:window.latest,received:1048576,total:4194304,revision:"saved-bin"}};
+    window.showFolders();
+  });
+  const restoreLocation=btn("저장된 폴더 선택");
+  await restoreLocation.waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.checkCalls.at(-1)),["/games/test","/games/test",false,"42",["/games/test","/games/test/Bin"]]);
+  await restoreLocation.click();
+  await page.getByRole("button",{name:/^이어받기 및 설치/}).waitFor();
+  assert.equal(await page.evaluate(()=>window.checkCalls.at(-1)[0]),"/games/test/Bin");
+  assert.equal(await nightly.getAttribute("aria-pressed"),"true");
+  // A suspended prompt must not delete a file after the UI returns.
+  await btn("다운로드 초기화").click();
+  await dialog.getByText("저장된 다운로드를 삭제할까요?").waitFor();
+  await page.evaluate(()=>{
+    window.holdRead=true;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForFunction(()=>!!window.releaseRead);
+  await dialog.getByRole("button",{name:"다운로드 초기화"}).click();
+  assert.equal(await page.evaluate(()=>window.discards.length),1);
+  // The previous folder's late local read must never enable a stale cancel button.
+  await page.getByRole("combobox",{name:/설치 위치/}).selectOption("/games/test");
+  await restoreLocation.waitFor();
+  await page.evaluate(()=>window.releaseRead({ok:true,active_job:"wrong-folder-job"}));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(()=>window.polled.some(([id])=>id==="wrong-folder-job")),false);
+  assert.equal(await btn("다운로드 취소").count(),0);
+  assert.deepEqual(await page.evaluate(() => [window.writes.length,window.installCalls.length]),previous);
+  // A separate panel can install a different version in a candidate after
+  // this game was opened. Never replace it as if the folder were empty.
+  await page.evaluate(()=>{window.transfer={installed:window.latest,revision:"other-2"};});
+  const folder=page.getByRole("combobox",{name:/설치 위치/});
+  await folder.selectOption("/games/test/Bin");
+  await btn("게임 정보 다시 읽기").waitFor();
+  assert.equal(await page.getByRole("button",{name:/^설치: dxgi.dll/}).isDisabled(),true);
+  await page.evaluate(()=>{window.transfer={};});
+  await folder.selectOption("/games/test");
+  await btn("게임 정보 다시 읽기").waitFor({state:"hidden"});
+  assert.equal(await stable.isEnabled(),true);
+  // Older and unmanaged copies may have no version at all. Detect them
+  // both in another candidate and in the original target on refresh.
+  await page.evaluate(()=>{window.transfer={has_install:true,installed:null};});
+  await folder.selectOption("/games/test/Bin");
+  await btn("게임 정보 다시 읽기").waitFor();
+  await page.evaluate(()=>{window.transfer={has_install:false,installed:null};});
+  await folder.selectOption("/games/test");
+  await btn("게임 정보 다시 읽기").waitFor({state:"hidden"});
+  await page.evaluate(()=>{
+    window.transfer={has_install:true,installed:null};
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await btn("게임 정보 다시 읽기").waitFor();
+  assert.equal(await page.getByRole("button",{name:/^설치: dxgi.dll/}).isDisabled(),true);
+  // A terminal backend result must release the originating panel even if the
+  // original RPC never replies. A late success cannot replay target/Steam writes.
+  await page.evaluate(()=>{
+    window.transfer={};
+    window.manualRefresh=0;
+    window.holdDownload=true;
+    window.stage="done";
+    window.showManual(window.latest);
+  });
+  const reinstall = page.getByRole("button",{name:/^재설치: dxgi.dll/});
+  await reinstall.click();
+  await page.getByText(/파일 설치를 확인했습니다/).waitFor({timeout:4200});
+  await reinstall.waitFor();
+  assert.equal(await page.evaluate(()=>window.manualRefresh),1);
+  await page.evaluate(()=>{window.finishDownload({ok:true});window.holdDownload=false;});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  assert.equal(await page.evaluate(()=>window.manualRefresh),1);
+  assert.deepEqual(await page.evaluate(()=>[window.writes.length,window.installCalls.length]),[previous[0],previous[1]+1]);
+  // A second panel already switched the actual installation, so this stale
+  // snapshot must not offer the old build for an unconfirmed reinstall.
+  await page.evaluate(()=>{
+    window.transfer={installed:window.latest};
+    window.showManual("0.9.5");
+  });
+  await btn("게임 정보 다시 읽기").waitFor();
+  assert.equal(await reinstall.isDisabled(),true);
+  await btn("게임 정보 다시 읽기").click();
+  await page.waitForFunction(()=>window.manualRefresh===2);
+  await page.evaluate(()=>{
+    window.transfer={installed:window.latest,revision:"r2"};
+    window.showManual(window.latest);
+  });
+  await btn("게임 정보 다시 읽기").waitFor();
+  assert.equal(await reinstall.isDisabled(),true);
+  assert.equal(await page.evaluate(()=>window.installCalls.length),previous[1]+1);
+  // Idle before registration is normal. Once known, a missing job after a
+  // backend restart must trigger a reread without resubmitting the install.
+  await page.evaluate(()=>{
+    window.transfer={};
+    window.holdDownload=true;
+    window.stage="idle";
+    window.showManual("10.0.1-pre1_20261225_6543abcd");
+  });
+  await reinstall.click();
+  await page.getByText("다운로드 준비 중…",{exact:true}).waitFor();
+  await page.evaluate(()=>{window.stage="downloading";});
+  await btn("다운로드 취소").waitFor();
+  await page.evaluate(()=>{window.stage="idle";});
+  await page.getByText("설치 상태를 다시 확인하세요.",{exact:true}).waitFor({timeout:4500});
+  await reinstall.waitFor();
+  assert.equal(await page.evaluate(()=>window.manualRefresh),3);
+  assert.deepEqual(await page.evaluate(()=>[window.writes.length,window.installCalls.length]),[previous[0],previous[1]+2]);
+  // Closing the auto installer invalidates the original Steam decision.
+  // Reopening the manual view can observe the transfer, never replay it.
+  await page.evaluate(()=>{
+    window.stage="downloading";
+    window.SteamClient.Apps.RegisterForAppDetails=(_id,cb)=>{
+      cb({strLaunchOptions:"%command% -keep"});
+      return {unregister(){}};
+    };
+    window.showSetup();
+  });
+  await nightly.click();
+  await install.click();
+  await page.waitForFunction(()=>window.installCalls.at(-1)[0]==="auto_install");
+  await page.evaluate(()=>{
+    window.transfer={active_job:window.installCalls.at(-1).at(-4)};
+    window.showManual(window.latest);
+  });
+  await page.getByText(/기존 다운로드에 다시 연결했습니다/).waitFor();
+  await page.evaluate(()=>{
+    window.transfer={};
+    window.stage="done";
+    window.finishDownload({ok:true,install:{revision:"r2",version:window.latest}});
+  });
+  await page.getByText(/위키 설정과 Steam 시작 옵션도 확인하세요/).waitFor();
+  await page.waitForFunction(()=>window.manualRefresh===4);
+  assert.deepEqual(await page.evaluate(()=>[window.writes.length,window.installCalls.length]),[previous[0],previous[1]+3]);
+  // The release decision belongs to this game, not the automatic or manual
+  // view. Changing views must not erase the pin or skip a required check.
+  await page.evaluate(()=>{
+    window.holdDownload=false;
+    window.stage="downloading";
+    window.showShared(false);
+  });
+  await nightly.click();
+  await btn("업데이트 확인").click();
+  const approved=await page.evaluate(()=>window.latest);
+  await page.getByText(approved,{exact:true}).waitFor();
+  const queries=await page.evaluate(()=>{
+    window.latest="10.0.1-pre1_20261231_22222222";
+    window.showShared(true);
+    return window.checkCalls.filter(row=>row[2]).length;
+  });
+  await folder.selectOption("/games/test/Bin");
+  await page.getByRole("button",{name:/^설치: dxgi.dll/}).click();
+  assert.deepEqual(await page.evaluate(()=>[window.installCalls.at(-1)[1],window.installCalls.at(-1).at(-1)]),["/games/test/Bin","s-bin"]);
+  assert.equal(await page.evaluate(()=>window.installCalls.at(-1).at(-3)),approved);
+  await page.getByText(/최신 v10 빌드가 변경되었습니다/).waitFor();
+  await page.evaluate(()=>window.showShared(false));
+  await page.locator(".optiSubmit").filter({hasText:"다시 확인"}).click();
+  await page.getByText("10.0.1-pre1_20261231_22222222",{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>window.checkCalls.filter(row=>row[2]).length),queries+1);
+  assert.equal(await page.evaluate(()=>window.installCalls.length),previous[1]+4);
+  await page.evaluate(()=>{window.g_AccountID=43;window.showShared(true);});
+  await nightly.click();
+  assert.equal(await page.getByText("10.0.1-pre1_20261231_22222222",{exact:true}).count(),0);
   assert.deepEqual(errors, []);
   console.log(
-    "Opti launch reads, re-enabled step, delayed Steam and status, external wrapper, failed read, retry, MAKO choice, manual preview, account switch, merge conflicts, backup races, recovery and stale override removal passed.",
+    "Opti channels, repair, folder recovery, lost replies, job disappearance, stale versions and confirmations, download reattachment, cancel timeout, partial resume/reset, account isolation, launch reads, close/reopen and backup races passed.",
   );
 } finally {
   await browser.close();
