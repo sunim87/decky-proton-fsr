@@ -44,6 +44,35 @@ class DiscoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "게임을 완전히 종료"):
                 self.manager.stopped(str(2**32-123),self.home)
 
+    def test_running_wine_game_matches_directory_not_prefix(self):
+        proc = self.base / "proc"
+        pid = proc / "789"
+        pid.mkdir(parents=True)
+        (pid / "environ").write_bytes(b"")
+        root = "/home/deck/steamapps/common/Example"
+        with patch.object(eclipse, "Path", return_value=proc):
+            (pid / "cmdline").write_bytes(b"wine\0/home/deck/steamapps/common/Example Demo/Game.exe\0")
+            self.manager.stopped("123", root)
+            for path in [root + "/Game.exe", "Z:" + root.replace("/", "\\") + "\\Game.exe", root + "\0Game.exe"]:
+                (pid / "cmdline").write_bytes(b"wine\0" + path.encode() + b"\0")
+                with self.assertRaisesRegex(ValueError, "게임을 완전히 종료"):
+                    self.manager.stopped("123", root)
+
+    def test_wine_game_is_detected_even_when_process_environment_denied(self):
+        proc = self.base / "proc"
+        pid = proc / "789"
+        pid.mkdir(parents=True)
+        (pid / "cmdline").write_bytes(b"wine\0/home/deck/Example/Game.exe\0")
+        read = Path.read_bytes
+        def restricted(path):
+            if path.name == "environ":
+                raise PermissionError("environment unreadable")
+            return read(path)
+        with patch.object(eclipse, "Path", return_value=proc), patch.object(Path, "read_bytes", restricted):
+            with self.assertRaisesRegex(ValueError, "게임을 완전히 종료"):
+                self.manager.stopped("123", "/home/deck/Example")
+            self.manager.stopped("123", "/home/deck/Other")
+
     def test_only_root_steam_fields_select_game_and_build(self):
         self.steam("42", "True Game", "101")
         (self.apps / "common/Other Game").mkdir()

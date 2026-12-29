@@ -27,7 +27,7 @@ const downloadOnly = callable<[string,string],Result>("eclipse_download");
 const downloadControl = callable<[string, string], boolean>("eclipse_download_control");
 const fetchStatus = callable<[], Progress>('eclipse_status');
 const status = () => readWithin(fetchStatus(), 6000, '이클립스 진행 상태');
-const apply = callable<[slug: string, appid: string, launch_before: string | null, allow_build_mismatch: boolean, owner: number|null], Result>('eclipse_apply');
+const apply = callable<[slug: string, appid: string, launch_before: string | null, allow_build_mismatch: boolean, owner: number|null, expected_build: string, expected_path: string], Result>('eclipse_apply');
 const restoreFiles = callable<[appid:string,owner:number,revision:string|null],Result>("eclipse_restore");
 export const restore = (id:string,revision?:string)=>restoreFiles(id,account(),revision??null);
 const active = (p: Progress) => !['idle', 'done', 'cancelled', 'error', 'launch'].includes(p.phase);
@@ -593,7 +593,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
       const before = game.launch_required ? await currentLaunchOptions(game.appid) : null;
       if(before!==null && game.launch_spec) eclipseChange(game.appid,before,game.launch_spec,false,[before]);
       if(before!==null && (!owner||owner!==account()))throw Error("Steam 계정이 바뀌었습니다. 다시 확인하세요.");
-      return apply(game.mod_slug!, game.appid, before, confirmed,before===null?null:owner);
+      return apply(game.mod_slug!, game.appid, before, confirmed,before===null?null:owner,game.build,game.path);
     });
     if (!game.build_mismatch) { void install(false); return; }
     confirmInstall((ok,cancel)=><ConfirmModal
@@ -705,7 +705,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
       </DialogButton>
       <DialogButton className={selected.installed ? "b primary eclipseRestore" : "b eclipseRestore"} disabled={busy || !selected.installed}
         onClick={() => run(selected, selected.restore_pending ? undefined : () => restore(selected.appid,selected.journal_revision))}> <Icon name="restore" /> {selected.restore_pending ? "시작 옵션 복구 재시도" : "원상 복구"}</DialogButton>
-      {selected.launch_pending && <DialogButton className="b eclipseRestore" disabled={busy}
+      {selected.launch_pending && !selected.restore_pending && <DialogButton className="b eclipseRestore" disabled={busy}
         onClick={() => run(selected)}>
         시작 옵션 설정 다시 시도
       </DialogButton>}

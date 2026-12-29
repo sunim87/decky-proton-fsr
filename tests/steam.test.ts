@@ -966,6 +966,84 @@ test("FullSweep 1 unconfirmed first write still references original DLL",()=>{
   assert.deepEqual(linked(path),[game.name]);
 });
 
+test("Audit4 stale shortcut list cannot replace a newer list after two overlapping refreshes", async()=>{
+  const apps=glob.SteamClient.Apps;
+  let done!: (list:unknown[])=>void;
+  apps.GetAllShortcuts=()=>new Promise(resolve=>{done=resolve;});
+  const first=library();
+  apps.GetAllShortcuts=async()=>[{appid:2345}];
+  await library();
+  done([{appid:5678}]);
+  await first;
+  assert.equal(optionGame("2345").shortcut,true);
+  assert.equal(optionGame("5678").shortcut,false);
+});
+
+test("Audit4 a shortcut discovered during a live read must not receive the normal app setter",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const apps=glob.SteamClient.Apps;
+  apps.RegisterForAppDetails=(_:number,cb:Function)=>{
+    glob.collectionStore={deckDesktopApps:{allApps:[{appid:game.id,app_type:1073741824}]}};
+    cb({strLaunchOptions:value,strShortcutLaunchOptions:"-mine"});
+  };
+  await assert.rejects(commit(game,"","-new"));
+  assert.equal(called,0);
+  assert.equal(backup(game),null);
+});
+
+test("Audit4 a shortcut that becomes a normal app during verification keeps both fields",async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const entry={appid:1234,app_type:1073741824};
+  const shortcut={...game,id:1234,shortcut:true};
+  glob.collectionStore={localGamesCollection:{allApps:[entry]}};
+  glob.SteamClient.Apps.RegisterForAppDetails=(_:number,cb:Function)=>{
+    entry.app_type=1;
+    cb({strLaunchOptions:"-mine",strShortcutLaunchOptions:value});
+  };
+  glob.SteamClient.Apps.SetShortcutLaunchOptions=(_:number,next:string)=>{called++;value=next};
+  await assert.rejects(commit(shortcut,"","-new"));
+  assert.equal(called,0);
+  assert.equal(backup(shortcut),null);
+});
+
+for (const wasShortcut of [true,false]) test("Audit4 do not mix Steam fields across a type change "+wasShortcut,async()=>{
+  const entry={appid:1234,app_type:wasShortcut?1073741824:1};
+  glob.collectionStore={localGamesCollection:{allApps:[entry]}};
+  glob.SteamClient.Apps.RegisterForAppDetails=(_:number,cb:Function)=>{
+    entry.app_type=wasShortcut?1:1073741824;
+    cb({strLaunchOptions:"-normal",strShortcutLaunchOptions:"-mine"});
+  };
+  assert.equal(await liveOptions("1234"),null);
+});
+
+for (const source of ["collection","installed","running","shortcuts"]) {
+  test("Audit4 mod tabs read and edit the same low-ID shortcut as Combo via "+source, async()=>{
+    const row={appid:1234,display_name:"Example",app_type:1073741824};
+    glob.appStore={GetAppOverviewByAppID:()=>({appid:1234,app_type:1})};
+    const apps=glob.SteamClient.Apps;
+    if (source==="collection") glob.collectionStore={localGamesCollection:{allApps:[row]}};
+    if (source==="installed") glob.appStore.allApps=[{...row,BIsInstalled:()=>true}];
+    if (source==="running") (Router as any).MainRunningApp=row;
+    if (source==="shortcuts") apps.GetAllShortcuts=async()=>[{appid:1234,data:{strAppName:row.display_name}}];
+    apps.RegisterForAppDetails=(_:number,cb:Function)=>cb({strLaunchOptions:"",strShortcutLaunchOptions:"-saved"});
+    apps.SetShortcutLaunchOptions=(id:number,v:string)=>{assert.equal(id,1234);value=v;};
+    const [game]=await library();
+    assert.equal(game.shortcut,true);
+    assert.equal(await liveOptions("1234"),"-saved");
+    await sendOptions("1234","-updated");
+    assert.equal(value,"-updated");
+    assert.equal(called,0);
+    if (source==="shortcuts") {
+      glob.g_AccountID=16;
+      assert.equal(optionGame("1234").shortcut,false);
+      glob.g_AccountID=15;
+      apps.GetAllShortcuts=async()=>[];
+      await library();
+      assert.equal(optionGame("1234").shortcut,false);
+    }
+  });
+}
+
 test("FrameFix4 collection and mod tabs agree on low shortcut IDs while appStore reconnects", async()=>{
   const entry={appid:1234, display_name:"Custom", app_type:1073741824};
   glob.collectionStore={deckDesktopApps:{allApps:[entry]}};

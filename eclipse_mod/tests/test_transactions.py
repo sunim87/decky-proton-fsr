@@ -104,6 +104,33 @@ class TransactionTests(unittest.TestCase):
     def change_build(self):
         self.manifest.write_text(self.manifest.read_text(encoding='utf8').replace('456', '789'), encoding='utf8')
 
+    def test_mismatch_confirmation_is_bound_to_the_displayed_build(self):
+        self.recipe['builds'] = ['123']
+        displayed = self.manager.games()[0]
+        self.assertTrue(displayed['build_mismatch'])
+        self.change_build()
+        with patch.object(self.manager, 'download') as download:
+            result = self.manager.apply('test', '123', allow_build_mismatch=True, expected_build=displayed['build'])
+            self.assertFalse(result['ok'])
+            download.assert_not_called()
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse(self.journal.exists())
+        self.assertTrue(self.manager.apply('test', '123', allow_build_mismatch=True, expected_build='789')['ok'])
+
+    def test_same_build_moved_before_install_needs_new_selection(self):
+        displayed = self.manager.games()[0]
+        next_root = self.root.with_name('Other Game')
+        next_root.mkdir()
+        (next_root/'game.exe').write_bytes(b'OTHER')
+        self.manifest.write_text(self.manifest.read_text().replace('Test Game', 'Other Game'))
+        with patch.object(self.manager, 'download') as download:
+            result = self.manager.apply('test', '123', expected_build=displayed['build'], expected_path=displayed['path'])
+            self.assertFalse(result['ok'])
+            download.assert_not_called()
+        self.assertEqual((next_root/'game.exe').read_bytes(), b'OTHER')
+        self.assertFalse(self.journal.exists())
+        self.assertTrue(self.manager.apply('test', '123', expected_path=self.manager.games()[0]['path'])['ok'])
+
     def test_game_update_during_download_aborts_before_backup_even_with_confirmation(self):
         def update(asset, target):
             self.change_build()
@@ -113,6 +140,69 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse(result['ok'])
         self.assertEqual(self.exe.read_bytes(), b'UPDATE')
         self.assertFalse(self.backup.exists())
+        self.assertFalse(self.journal.exists())
+
+    def test_install_preserves_preexisting_backup_without_a_journal(self):
+        self.backup.parent.mkdir(parents=True)
+        self.backup.write_bytes(b'PREVIOUS BACKUP')
+        result = self.manager.apply('test', '123')
+        self.assertFalse(result['ok'])
+        self.assertEqual(self.backup.read_bytes(), b'PREVIOUS BACKUP')
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse(self.journal.exists())
+
+    def test_backup_appearing_during_copy_survives_install_failure(self):
+        copy = self.manager.copy_progress
+        def change(src, dst, phase, *args):
+            result = copy(src, dst, phase, *args)
+            if phase == 'backup':
+                self.backup.write_bytes(b'OTHER BACKUP')
+            return result
+        with patch.object(self.manager, 'copy_progress', side_effect=change):
+            self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(self.backup.read_bytes(), b'OTHER BACKUP')
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse(self.journal.exists())
+
+    def test_changed_backup_before_commit_aborts_without_deleting_it(self):
+        def change(appid, root):
+            if self.backup.exists():
+                self.backup.write_bytes(b'REPLACEMENT')
+        self.manager.stopped = change
+        self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(self.backup.read_bytes(), b'REPLACEMENT')
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse(self.journal.exists())
+
+    def test_backup_lost_during_mod_copy_keeps_original(self):
+        copy = self.manager.copy_progress
+        def change(src, dst, phase, *args):
+            copied = copy(src, dst, phase, *args)
+            if phase == 'apply':
+                self.backup.unlink(missing_ok=True)
+            return copied
+        with patch.object(self.manager, 'copy_progress', side_effect=change):
+            result = self.manager.apply('test', '123')
+        self.assertFalse(result['ok'])
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse((self.root/'mods/new.pak').exists())
+        self.assertFalse(self.journal.exists())
+
+    def test_changed_published_backup_prevents_removal(self):
+        target = self.root/'old.pak'
+        target.write_bytes(b'ORIGINAL')
+        self.recipe['remove'] = [{'path': target.name}]
+        backup = self.backup.with_name(target.name)
+        update = self.manager.update
+        def edit(phase, message, *args):
+            if phase == 'apply' and message.endswith(target.name):
+                backup.write_bytes(b'REPLACED BACKUP')
+            update(phase, message, *args)
+        with patch.object(self.manager, 'update', side_effect=edit):
+            self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(target.read_bytes(), b'ORIGINAL')
+        self.assertEqual(backup.read_bytes(), b'REPLACED BACKUP')
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
         self.assertFalse(self.journal.exists())
 
     def test_existing_or_added_file_change_during_backup_cancels_install(self):
@@ -151,6 +241,50 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse(self.manager.apply('test', '123')['ok'])
         self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
         self.assertFalse(self.journal.exists())
+
+    def test_damaged_install_copy_does_not_replace_game_file(self):
+        copy = self.manager.copy_progress
+        def corrupt(src, dst, phase, *args):
+            result = copy(src, dst, phase, *args)
+            if phase == 'apply':
+                dst.write_bytes(b'BROKEN')
+            return result
+        with patch.object(self.manager, 'copy_progress', side_effect=corrupt):
+            self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse(self.journal.exists())
+
+    def test_remove_preserves_file_changed_during_last_check(self):
+        target = self.root/'old.pak'
+        target.write_bytes(b'ORIGINAL')
+        self.recipe['remove'] = [{'path': target.name}]
+        update = self.manager.update
+        def edit(phase, message, *args):
+            if phase == 'apply' and message.endswith(target.name):
+                target.write_bytes(b'MANUAL EDIT')
+            update(phase, message, *args)
+        with patch.object(self.manager, 'update', side_effect=edit):
+            self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(target.read_bytes(), b'MANUAL EDIT')
+        self.assertEqual(self.backup.read_bytes(), b'ORIGINAL')
+        self.assertTrue(self.journal.exists())
+
+    def test_game_start_during_restore_prevents_first_deletion(self):
+        self.assertTrue(self.manager.apply('test', '123')['ok'])
+        update = self.manager.update
+        running = False
+        def started(phase, *args):
+            nonlocal running
+            running = running or phase == 'restore'
+            update(phase, *args)
+        def stopped(*args):
+            if running:
+                raise ValueError('game running')
+        with patch.object(self.manager, 'update', side_effect=started), patch.object(self.manager, 'stopped', stopped):
+            self.assertFalse(self.manager.restore('123')['ok'])
+        self.assertEqual(self.exe.read_bytes(), b'MODDED')
+        self.assertTrue((self.root/'mods/new.pak').exists())
+        self.assertTrue(self.journal.exists())
 
     def test_faulty_restore_copy_keeps_backup_and_can_retry(self):
         self.assertTrue(self.manager.apply('test', '123')['ok'])
@@ -220,6 +354,16 @@ class TransactionTests(unittest.TestCase):
         self.assertTrue(self.manager.restore('123', owner=15)['ok'])
         self.assertEqual(self.manager.launch_task('123')['owner'],15)
 
+    def test_restore_ack_does_not_delete_replaced_backup(self):
+        self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
+        self.assertTrue(self.manager.apply('test', '123', '')['launch_pending'])
+        self.assertTrue(self.manager.restore('123')['launch_pending'])
+        task = self.manager.launch_task('123')
+        self.backup.write_bytes(b'NEW BACKUP')
+        self.manager.finish_launch('123', task['task_id'], task['phase'])
+        self.assertEqual(self.backup.read_bytes(), b'NEW BACKUP')
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+
     def test_late_install_ack_cannot_finish_restore(self):
         self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
         self.assertTrue(self.manager.apply('test', '123', '')['launch_pending'])
@@ -235,6 +379,20 @@ class TransactionTests(unittest.TestCase):
         self.manager.finish_launch('123', restore['task_id'], restore['phase'])
         self.assertFalse(self.backup.exists())
         self.assertFalse(self.journal.exists())
+
+    def test_suspended_install_does_not_hide_another_pending_restore(self):
+        suspended = {'appid': '1222680', 'slug': 'need-for-speed-heat',
+                     'launch_before': '', 'launch_after': 'test', 'phase': 'install_launch_pending'}
+        other = dict(suspended, appid='999', slug='test', phase='restore_launch_pending')
+        for state in (suspended, other):
+            path = self.manager.journal(state['appid'])
+            path.parent.mkdir(parents=True)
+            operations.save(path, state)
+        self.assertIsNone(self.manager.launch_task('1222680'))
+        self.assertEqual(self.manager.launch_task()['appid'], '999')
+        suspended['phase'] = 'restore_launch_pending'
+        operations.save(self.manager.journal('1222680'), suspended)
+        self.assertEqual(self.manager.launch_task()['appid'], '1222680')
 
     def test_unrelated_pending_and_corrupt_record_do_not_block_install(self):
         for appid in ['001', '999']:

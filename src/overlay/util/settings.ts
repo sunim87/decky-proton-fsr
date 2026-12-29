@@ -353,6 +353,7 @@ export class Settings {
   // Older configs can contain both forms of a shortcut ID. Preserve the
   // original unsigned entry while editing the same signed entry as before.
   private static shortcutConflicts = new Map<string,perAppSetting>();
+  private static pendingClears = new Map<string,perAppSetting>();
   private static rememberGlobal(current:number) {
     if (this.hasGlobalLevel || current === -1) return;
     this._instance.perAppSetting[DEFAULT_APP].index = current;
@@ -376,6 +377,7 @@ export class Settings {
     // the async read. The user may change it while the editor is loading.
     this.hasGlobalLevel=false;
     this.shortcutConflicts.clear();
+    this.pendingClears.clear();
     // A failed first probe should not prevent the polling listener from
     // reconnecting once Steam and MangoApp finish starting.
     const initial=current===-1 ? await Backend.getSteamIndex().catch(()=>-1) : current;
@@ -396,8 +398,18 @@ export class Settings {
   public static unregister() {
     this.editing=false;
     this.settingChangeEventBus.dispatchEvent(new Event("overlay-closed"));
-    prefStore.cancelDeferred();
-    if(this.saveTimer!==undefined) void this.saveSettingsToStorage();
+    prefStore.supersedeDeferred(prefStore.getSteamIndex());
+    // A reset can't be confirmed once this editor closes. Queue its rollback
+    // before Backend.finish drains (or retries) the last settings snapshot.
+    const profiles=this._instance.perAppSetting;
+    let restored=false;
+    for(const [id,entry] of this.pendingClears) {
+      if(Object.prototype.hasOwnProperty.call(profiles,id)) continue;
+      profiles[id]=entry;
+      restored=true;
+    }
+    this.pendingClears.clear();
+    if(restored || this.saveTimer!==undefined) void this.saveSettingsToStorage();
     RunningApps.unregister();
     prefStore.removeOverlayLevelListener(this.overlayLevelUpdate);
   }
@@ -906,8 +918,11 @@ export class Settings {
     if(this.shortcutConflicts.has(id)) return false;
     const profiles=this._instance.perAppSetting, entry=profiles[id];
     if(!entry?.overwrite || entry.index!==index) return false;
+    this.pendingClears.set(id,entry);
     delete profiles[id];
     const saved=await this.saveSettingsToStorage();
+    if(this.pendingClears.get(id)!==entry) return false;
+    this.pendingClears.delete(id);
     // Both success and failure belong to the editor and profile that started this write.
     if(!this.editing || profiles!==this._instance.perAppSetting || Object.prototype.hasOwnProperty.call(profiles,id)) return false;
     // Steam can start the game while the delete RPC is in flight. Restore

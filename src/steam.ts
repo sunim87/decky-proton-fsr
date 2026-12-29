@@ -129,8 +129,13 @@ export function appPage(): number {
 function isShortcut(row: Overview) {
   return row.app_type === 1073741824 || !!row.BIsShortcut?.();
 }
+// A low-ID shortcut may appear only in the asynchronous Steam shortcut list.
+let shortcutRequest = 0;
+let listedShortcuts = { owner: 0, ids: new Set<number>() };
 export async function library(retry = true): Promise<Game[]> {
   const owner = account();
+  const request = ++shortcutRequest;
+  if (owner !== listedShortcuts.owner) listedShortcuts = { owner, ids: new Set() };
   const list = new Map<number, Game>();
   const collect = (row?: Overview, force = false) => {
     if (!row) return;
@@ -167,9 +172,16 @@ export async function library(retry = true): Promise<Game[]> {
   } catch {}
   try {
     const shortcuts = await response(steam.SteamClient?.Apps?.GetAllShortcuts?.(), 900);
+    const ids = new Set<number>();
     for (const sc of shortcuts || []) {
-      try { collect({ appid: sc.appid, display_name: sc.data?.strAppName, app_type: 1073741824 }); } catch {}
+      try {
+        collect({ appid: sc.appid, display_name: sc.data?.strAppName, app_type: 1073741824 });
+        const id = appId(sc.appid);
+        if (id && id < 0x80000000) ids.add(id);
+      } catch {}
     }
+    if (owner && owner === account() && request === shortcutRequest && Array.isArray(shortcuts))
+      listedShortcuts = { owner, ids };
   } catch {}
   // GetAllShortcuts can finish after the user has changed Steam accounts.
   if (owner !== account()) return retry ? library(false) : [];
@@ -289,19 +301,19 @@ async function readOptions(g: Game, owner: number, verifying?: { conflict: boole
 export function optionGame(appid: string): Game {
   const id = appId(appid);
   if (!id || !/^-?[1-9]\d*$/.test(appid)) throw Error("Steam 게임 ID를 확인하세요.");
-  let shortcut = id >= 0x80000000;
+  let shortcut = id >= 0x80000000 || (listedShortcuts.ids.has(id) && listedShortcuts.owner === account());
   if (!shortcut) {
-    // Steam can publish the library before the overview lookup is ready.
-    // Do not cache this across users or use a row from a different game.
-    let resolved = false;
+    // Steam's generic overview can arrive before the shortcut metadata.
+    // As in library(), positive shortcut evidence takes priority.
+    try {
+      const active = Router.MainRunningApp as Overview | undefined;
+      if (active && appId(active.appid) === id) shortcut = isShortcut(active);
+    } catch {}
     try {
       const row = steam.appStore?.GetAppOverviewByAppID?.(id);
-      if (row && appId(row.appid) === id) {
-        shortcut = isShortcut(row);
-        resolved = shortcut || typeof row.BIsShortcut === "function" || !!row.app_type;
-      }
+      if (row && appId(row.appid) === id) shortcut ||= isShortcut(row);
     } catch { /* Try the local collections below. */ }
-    if (!resolved) {
+    if (!shortcut) {
       for (const source of ["localGamesCollection", "deckDesktopApps"] as const) {
         try {
           shortcut = !!steam.collectionStore?.[source]?.allApps?.some(row =>
@@ -318,8 +330,10 @@ export function optionGame(appid: string): Game {
   return {id, shortcut, name:appid, last:0};
 }
 export async function liveOptions(appid:string){
-  const snap=await read(optionGame(appid));
-  return snap&&!snap.disk&&!snap.launcher?snap.value:null;
+  const game = optionGame(appid);
+  const snap = await read(game);
+  if (!snap || snap.disk || snap.launcher || game.shortcut !== optionGame(appid).shortcut) return null;
+  return snap.value;
 }
 // Sample the live client at absolute offsets. A setter reply or a single
 // matching notification can be an optimistic echo, not a committed value.
@@ -330,7 +344,7 @@ export const verificationClock = {
   },
 };
 export async function verifyLaunchWrite(
-  g: Game, before: string, wanted: string, valid: () => boolean,
+  g: Game, before: string, wanted: string, valid: () => boolean, restore = false,
 ): Promise<{ confirmed: boolean; current: string | null; reverted: boolean }> {
   const start = performance.now();
   let current: string | null = null;
@@ -347,7 +361,7 @@ export async function verifyLaunchWrite(
     const snap = await readOptions(g, account(), readers);
     lastRead = performance.now();
     if (!valid()) return {confirmed:false,current:null,reverted:false};
-    current = snap && !snap.disk && !snap.launcher ? snap.value : null;
+    current = snap && !snap.disk && (!snap.launcher || restore) ? snap.value : null;
     if (current !== null && current !== before && current !== wanted) return failed();
     matches = current === wanted ? matches + 1 : 0;
     seen ||= matches > 0;
@@ -394,10 +408,12 @@ export async function verifySource(
 ) {
   const changed = "Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.";
   if (account() !== owner) throw Error(changed);
+  const id = String(g.id);
+  const shortcut = optionGame(id).shortcut;
   const now = await read(g);
   if (account() !== owner) throw Error(changed);
   if (now?.disk) throw Error(diskWarning);
-  if (!now || now.value !== expected)
+  if (!now || now.value !== expected || (shortcut && !g.shortcut) || shortcut !== optionGame(id).shortcut)
     throw Error("시작 옵션이 바뀌었습니다. 다시 읽은 후 확인해 주세요.");
   if (now.launcher && !restore) throw Error("별도 런처를 사용 중입니다. 복사 후 직접 적용하세요.");
   if (shownBackup !== undefined && JSON.stringify(backup(g)) !== JSON.stringify(shownBackup))
@@ -523,7 +539,8 @@ export async function confirmPending(g: Game, value: string, owner: number, unch
 export type LaunchDispatch = { submitted: boolean; checkStatus?: (status: Status) => void };
 export async function commit(
   g: Game, expected: string, next: string, restore = false,
-  expectedAccount = account(), expectedBackup = backup(g), beforeWrite?:()=> (()=>void),
+  expectedAccount = account(), expectedBackup = backup(g),
+  beforeWrite?: () => { rollback: () => void; check: () => void },
   dispatch?: LaunchDispatch,
 ): Promise<void> {
   if (!expectedAccount) throw Error("Steam 계정을 확인한 뒤 다시 시도하세요.");
@@ -571,7 +588,7 @@ export async function commit(
       previousAfter: prior && expected !== prior.before ? expected : undefined,
     });
     if (!submitted) throw Error("복원할 백업을 다시 확인하세요.");
-    const rejected=beforeWrite?.();
+    const history = beforeWrite?.();
     if (!restore) {
       try {
         localStorage.setItem(k, submitted);
@@ -579,7 +596,7 @@ export async function commit(
           throw Error("원래 시작 옵션의 백업을 확인하지 못해 적용을 중단했습니다.");
       } catch (err) {
         // No Steam setter has run. A pending layer would claim an unrelated later edit.
-        rejected?.();
+        history?.rollback();
         throw err;
       }
     }
@@ -587,7 +604,7 @@ export async function commit(
     const result = await writeReply(setter(g.id, next));
     if (result === false) {
       if (dispatch) dispatch.submitted = false;
-      rejected?.();
+      history?.rollback();
       if (!restore && localStorage.getItem(k) === submitted) {
         if (prior) localStorage.setItem(k, JSON.stringify(prior));
         else localStorage.removeItem(k);
@@ -595,7 +612,7 @@ export async function commit(
       throw Error("Steam에서 변경을 거절했습니다.");
     }
     const sameOwner = () => key(g) + ":undo" === k;
-    const verified = await verifyLaunchWrite(g, expected, next, sameOwner);
+    const verified = await verifyLaunchWrite(g, expected, next, sameOwner, restore);
     if (!sameOwner()) throw Error("Steam 계정이 바뀌었습니다. 원래 계정에서 저장 결과를 확인하세요.");
     if (!verified.confirmed) {
       if (verified.reverted) throw Error("Steam 시작 옵션이 저장 직후 원래 값으로 돌아갔습니다.");
@@ -603,6 +620,7 @@ export async function commit(
     }
     if (localStorage.getItem(k) !== submitted)
       throw Error("Steam 저장 확인 중 백업이 바뀌었습니다. 시작 옵션과 백업을 다시 확인하세요.");
+    history?.check();
     if (restore || record.before === next) {
       localStorage.removeItem(k);
       if (localStorage.getItem(k) !== null)

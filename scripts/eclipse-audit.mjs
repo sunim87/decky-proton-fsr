@@ -4,16 +4,18 @@ import assert from "node:assert/strict";
 export async function verifyEclipse(page, errors) {
   const focus=selector=>page.waitForFunction(s=>document.activeElement?.matches(s),selector);
   const detail=page.locator('[data-eclipse-id="3489700"] button').first();
-  const start=async()=>{
+  const start=async(pending=null)=>{
     await page.goto("http://localhost/");
     await page.locator(".launchToggle").waitFor();
-    await page.evaluate(()=>{
+    await page.evaluate(pending=>{
       const base={appid:"3489700",name:"Stellar Blade",build:"123",path:"/mock/game",
         mod_available:true,installed:false,mod_slug:"stellar",mod_version:"1",can_install:true};
-      window.mockEclipseGames=[{...base,variants:[base,{...base,mod_slug:"second",mod_version:"2"}]}];
+      window.mockEclipseGames=[pending
+        ? {...base,installed:true,launch_pending:true,restore_pending:pending==="restore"}
+        : {...base,variants:[base,{...base,mod_slug:"second",mod_version:"2"}]}];
       window.holdEclipseCatalog=true;
       window.holdInstall=true;
-    });
+    },pending);
     await page.getByRole("button",{name:"이클립스",exact:true}).click();
     await detail.waitFor();
   };
@@ -95,4 +97,14 @@ export async function verifyEclipse(page, errors) {
   assert.equal(await page.evaluate(()=>window.installCalls),3);
   assert.deepEqual(errors,[]);
   console.log("Preflight failure, identical retry and cancellation release controls without resubmitting.");
+  for (const pending of ["install","restore"]) {
+    await start(pending);
+    await detail.click();
+    const retry=page.locator(".eclipseRestore").filter({hasText:/시작 옵션/});
+    await retry.first().waitFor();
+    assert.equal(await retry.count(),1);
+    assert.match(await retry.innerText(),pending==="restore"?/복구 재시도/:/설정 다시 시도/);
+  }
+  assert.deepEqual(errors,[]);
+  console.log("Installation and restoration each show only their own pending launch retry.");
 }

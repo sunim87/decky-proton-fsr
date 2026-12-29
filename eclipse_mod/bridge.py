@@ -53,8 +53,8 @@ class Plugin:
                 await worker
                 raise
 
-    async def eclipse_apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None):
-        return await self._change_mod(self.eclipse_manager.apply, slug, appid, launch_before, allow_build_mismatch, owner)
+    async def eclipse_apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None, expected_build=None, expected_path=None):
+        return await self._change_mod(self.eclipse_manager.apply, slug, appid, launch_before, allow_build_mismatch, owner, expected_build, expected_path)
 
     async def eclipse_restore(self, appid, owner=None, revision=None):
         return await self._change_mod(self.eclipse_manager.restore, appid, owner, revision)

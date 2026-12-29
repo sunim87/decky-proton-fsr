@@ -1,5 +1,5 @@
 import { gameSearchText } from "./opti/gameSearch";
-import { AppliedGames } from "./AppliedGames";
+import { AppliedGames, type RestoreCombo } from "./AppliedGames";
 import { LanguagePicker } from "./locale/LanguagePicker";
 import { TextField } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -344,6 +344,7 @@ export function Games({
 }
 export function Manage({
   library,
+  restoreCombo,
   status: st,
   setup,
   erase,
@@ -353,16 +354,17 @@ export function Manage({
   games,
 }: {
   library: Game[];
+  restoreCombo: RestoreCombo;
   status: Status;
   setup: () => void;
   erase: () => void;
-  refresh: () => void;
+  refresh: (review?: Game) => Promise<void>;
   checking: boolean;
   checked: string;
   games: () => void;
 }) {
   return (
-    <AppliedGames games={library} checked={checked} checking={checking} refresh={refresh}>
+    <AppliedGames games={library} restoreCombo={restoreCombo} checked={checked} checking={checking} refresh={refresh}>
       <LanguagePicker />
       <SharedDll key={st.state + st.path} status={st} setup={setup} erase={erase} games={games} checking={checking} />
     </AppliedGames>

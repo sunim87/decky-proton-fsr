@@ -1,6 +1,6 @@
 import { language } from "./locale/language";
 import { LiveStatus, useBuilds } from "./Diagnostics";
-import { commitCombo as commit, reconcile } from "./layers";
+import { reconcile } from "./layers";
 import { call } from "@decky/api";
 import { t } from "./locale";
 import { toaster } from "./locale/toast";
@@ -35,6 +35,9 @@ type Entry = {
   level?: number;
 };
 const changed = "dfsr-recovery-changed";
+export function notifyRecoveryChange() {
+  window.dispatchEvent(new Event(changed));
+}
 let busy = false;
 const conflict = "기록이 바뀌었습니다. 새로고침 후 다시 확인하세요.";
 const profiles = async () => {
@@ -147,18 +150,22 @@ function labels(item: Entry) {
   return result.join(" · ");
 }
 
+export type RestoreCombo = (g: Game, owner: number, current: string, record: NonNullable<ReturnType<typeof backup>>) => Promise<void>;
+
 export function AppliedGames({
   children,
   games,
+  restoreCombo,
   checked,
   checking,
   refresh,
 }: {
   children: ReactNode;
   games: Game[];
+  restoreCombo: RestoreCombo;
   checked: string;
   checking: boolean;
-  refresh: () => void;
+  refresh: (review?: Game) => Promise<void>;
 }) {
   const root = useRef<HTMLDivElement>(null),
     previous = useRef(""),
@@ -254,7 +261,7 @@ export function AppliedGames({
       async () => {
         if (busy || refreshing.current) return;
         busy = true;
-        window.dispatchEvent(new Event(changed));
+        notifyRecoveryChange();
         let body = label + " 완료";
         try {
           if (data.owner !== account()) throw Error(conflict);
@@ -264,9 +271,9 @@ export function AppliedGames({
           body = err instanceof Error ? err.message : String(err);
         } finally {
           busy = false;
-          window.dispatchEvent(new Event(changed));
+          notifyRecoveryChange();
         }
-        toaster.toast({ title: item.name, body }, true);
+        if (data.owner === account()) toaster.toast({ title: item.name, body }, true);
       },
       true,
     );
@@ -334,8 +341,8 @@ export function AppliedGames({
               };
               report("");
               setData(undefined);
-              reload((v) => v + 1);
-              refresh();
+              const review = b && data?.owner === account() ? game : undefined;
+              void refresh(review).finally(() => reload((v) => v + 1));
             }}
           >
             <Icon name="refresh" size={14} />
@@ -409,7 +416,7 @@ export function AppliedGames({
                       "시작 옵션 복구",
                       <>조합 탭의 변경을 되돌립니다. 복구할 시작 옵션을 확인하세요.{"\n"}
                         <span translate="no">{b.before || t("시작 옵션 없음")}</span></>,
-                      () => commit(game, live!, b.before, true, data!.owner, b),
+                      () => restoreCombo(game, data!.owner, live!, b),
                     )
                   }
                 >

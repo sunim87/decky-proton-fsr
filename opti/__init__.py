@@ -75,8 +75,8 @@ class Plugin:
         return await self.service.get_launch_options(appid)
 
     async def record_launch_options(self, target_dir: str, options: str = None,
-                                    appid: str = None) -> dict:
-        return await self.service.record_launch_options(target_dir, options, appid)
+                                    appid: str = None, expected: dict = None) -> dict:
+        return await self.service.record_launch_options(target_dir, options, appid, expected)
 
     async def get_pref(self, key: str, default=None) -> dict:
         return await self.service.get_pref(key, default)

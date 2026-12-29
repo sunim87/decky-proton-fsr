@@ -553,6 +553,7 @@ class EclipseManager:
         proc = Path('/proc')
         if not proc.exists():
             return
+        directory = str(root).replace('\\', '/').rstrip('/')
         for pid in proc.iterdir():
             if not pid.name.isdigit():
                 continue
@@ -560,8 +561,11 @@ class EclipseManager:
                 env = (pid / 'environ').read_bytes().split(b'\0')
                 if not markers.isdisjoint(env):
                     raise ValueError('게임을 완전히 종료한 뒤 다시 시도하세요.')
-                cmd = (pid / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
-                if str(root) in cmd and '.exe' in cmd.lower():
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                pass  # The executable path can still be visible without environment access.
+            try:
+                cmd = (pid / 'cmdline').read_bytes().decode(errors='replace').replace('\\', '/')
+                if '.exe' in cmd.lower() and (directory + '/' in cmd or directory + '\0' in cmd):
                     raise ValueError('게임을 완전히 종료한 뒤 다시 시도하세요.')
             except (FileNotFoundError, PermissionError, ProcessLookupError):
                 pass
@@ -633,7 +637,7 @@ class EclipseManager:
             return str(bundled)
         return shutil.which('7zz') or shutil.which('7z')
 
-    def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None):
+    def apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None, expected_build=None, expected_path=None):
         if slug in BLOCKED_SLUGS or str(appid) == BLOCKED_APPID:
             return {'ok': False, 'error': BLOCKED_SLUGS['need-for-speed-heat']}
         if not self.lock.acquire(blocking=False):
@@ -646,7 +650,7 @@ class EclipseManager:
                 recipe = self.recipes.get(slug)
                 if recipe:
                     self.install_marker = dict(hash=recipe["sha256"], slug=slug, appid=str(appid))
-                return apply(self, slug, str(appid), launch_before, allow_build_mismatch, owner)
+                return apply(self, slug, str(appid), launch_before, allow_build_mismatch, owner, expected_build, expected_path)
             finally:
                 self.__dict__.pop("install_marker", None)
                 self.downloads.release()
@@ -670,11 +674,7 @@ class EclipseManager:
 
     def launch_task(self, appid=None):
         from .operations import pending_launch
-        task = pending_launch(self, appid)
-        if task and task['phase'] == 'install_launch_pending' and (
-                task.get('slug') in BLOCKED_SLUGS or task['appid'] == BLOCKED_APPID):
-            return None  # A previous version left options for a suspended mod.
-        return task
+        return pending_launch(self, appid)
 
     def finish_launch(self, appid, task_id=None, phase=None):
         from .operations import finish_launch

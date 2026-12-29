@@ -453,7 +453,7 @@ export function SetupChecklist({
   // Invalidate them on changes, including a game that started and stopped.
   const confirmation = useRef(0);
   useLayoutEffect(() => () => { ++confirmation.current; }, [
-    appid, detail.path, target, installed, detail.install.installed_at, detail.install.managed, detail.install.revision,
+    appid, steamOwner, detail.path, target, installed, detail.install.installed_at, detail.install.managed, detail.install.revision,
     filename, launchWanted, planned?.game, running, savingConfig, recovery?.value, recovery?.target,
   ]);
   const stillCurrent = (id: number) => {
@@ -480,6 +480,7 @@ export function SetupChecklist({
     setLaunchLoading(false);
   }, [appid, steamOwner]);
 
+  useLayoutEffect(() => setSkipChoice(undefined), [appid, steamOwner]);
   useLayoutEffect(() => {
     setSavedLaunch(null);
     setLaunchNow(null);
@@ -544,9 +545,10 @@ export function SetupChecklist({
     hasLaunchFlags(launchNow, planned?.launch_flags ?? []);
 
   let installedPreview: string | undefined;
-  if (installed && appid && launchNow !== null && needsLaunch) {
+  let previewError: string | undefined;
+  if (installed && !overrideSet && appid && launchNow !== null && needsLaunch) {
     try { installedPreview = previewOpti(appid,launchNow,{wanted:launchWanted},steamOwner); }
-    catch { /* The write path will report the exact reason after a fresh read. */ }
+    catch (err) { previewError = err instanceof Error ? err.message : String(err); }
   }
 
   /**
@@ -579,8 +581,10 @@ export function SetupChecklist({
     }
     let value = requested ? (!installed ? await frame.verify(current, requested)
       : previewOpti(appid,current,{wanted:requested},steamOwner)) : stripOverride(current, filename);
-    if (installed && requested && requested === launchWanted && installedPreview !== undefined && value !== installedPreview)
+    if (installed && !overrideSet && requested && requested === launchWanted && value !== installedPreview) {
+      await refreshLaunch();
       return changed;
+    }
     if (id !== confirmation.current) return changed;
     if (!requested) {
       const original = savedLaunch ?? recordedValue(detail.install.launch_record);
@@ -592,7 +596,7 @@ export function SetupChecklist({
     if (value !== current || requested || layered !== undefined) {
       if (requested) {
         checkOptiAccount(appid,steamOwner);
-        const saved = await backupLaunchOptions(appid, target, current);
+        const saved = await backupLaunchOptions(appid, target, current, filename, installed ? detail.install.revision : undefined);
         if (id !== confirmation.current) return changed;
         setSavedLaunch(saved);
       }
@@ -619,6 +623,7 @@ export function SetupChecklist({
 
   const applyLaunchOptions = async (requested: string) => {
     if (!beginWork()) return;
+    const id = confirmation.current;
     try {
       const error = await updateLaunch(requested);
       toaster.toast({
@@ -627,6 +632,8 @@ export function SetupChecklist({
         body: error || detail.name,
       });
     } catch (exc) {
+      // Steam can change during the backup, after the first toggle check.
+      if (id === confirmation.current && account() === steamOwner) await refreshLaunch();
       toaster.toast({ title: "시작 옵션 설정 실패", body: String(exc) });
     } finally {
       endWork();
@@ -925,7 +932,9 @@ export function SetupChecklist({
       // Keeping an unreadable field is not a decision to discard its backup.
       const deferred = (state.current === null || state.preserveOnly) && edit == null && state.recorded !== null;
       const keepingLayer = !!appid && state.layered!==undefined && edit==null && state.current!==null;
-      const backup = deferred || (appid && (edit != null || keepingLayer) && detail.install.managed) ? state.recorded : null;
+      // Steam backups can be created by this panel even for a manually
+      // installed proxy. Keep them until the same post-write check succeeds.
+      const backup = deferred || (appid && (edit != null || keepingLayer)) ? state.recorded : null;
       const expected = {...preview, recorded: state.recorded};
       const result = await uninstall(detail.install.path, true, backup, expected);
       if (!result.ok) throw new Error(result.error || "게임 폴더를 확인하세요.");
@@ -1029,12 +1038,14 @@ export function SetupChecklist({
               if ((current !== desired || layered!==undefined) && !await verifiedSteamEdit(id, current, desired))
                 throw new Error("Steam에 저장된 시작 옵션을 확인하지 못해 백업을 유지했습니다.");
             }
-            if(!stillCurrent(id))return;
             if(!restore && before!==null && (await currentLaunchOptions(appid))!==before)
               throw Error("현재 시작 옵션이 변경되었습니다. 다시 확인하세요.");
+            if (!stillCurrent(id)) return;
             checkOptiAccount(appid,steamOwner,true);
-            if(!restore&&before!==null&&optiRemoval(appid,before).layered!==undefined)
+            if (!restore && before !== null && optiRemoval(appid,before).layered !== undefined) {
               await keepOptiChecked(appid,before,steamOwner);
+              if (!stillCurrent(id)) return;
+            }
             if (await cleanupLaunchRecord(recovery.target, recovery.value)) {
               toaster.toast({ title: restore ? "시작 옵션 복원 완료" : "시작 옵션 백업 삭제 완료", body: detail.name });
             }
@@ -1557,7 +1568,7 @@ export function SetupChecklist({
         ) : needsLaunch && appid ? (
           launchLoading ? (
             <PanelSectionRow><div style={{ fontSize: 13 }}>Steam 시작 옵션 확인 중…</div></PanelSectionRow>
-          ) : launchReadable && asi ? (
+          ) : launchReadable && !previewError && asi ? (
             <PanelSectionRow>
               <Field
                 label={<StepLabel done={overrideSet}>{overrideSet ? "시작 옵션 설정 완료" : "시작 옵션 미설정"}</StepLabel>}
@@ -1570,7 +1581,7 @@ export function SetupChecklist({
                 {!overrideSet && <Pill>설정</Pill>}
               </Field>
             </PanelSectionRow>
-          ) : launchReadable ? (
+          ) : launchReadable && !previewError ? (
             <PanelSectionRow>
               <ToggleField
                 label={
@@ -1593,7 +1604,7 @@ export function SetupChecklist({
             <PanelSectionRow>
               <Field
                 label={<StepLabel>Steam 시작 옵션</StepLabel>}
-                description="Steam에서 기존 옵션을 읽지 못했습니다. 다시 확인해도 옵션은 변경되지 않습니다."
+                description={previewError || "Steam에서 기존 옵션을 읽지 못했습니다. 다시 확인해도 옵션은 변경되지 않습니다."}
                 onClick={() => void refreshLaunch()}
                 onActivate={() => void refreshLaunch()}
                 focusable

@@ -4,6 +4,7 @@ from collections import deque
 from pathlib import Path
 import re
 import shutil
+import stat
 import threading
 import time
 import uuid
@@ -15,6 +16,22 @@ WORKERS = 6
 
 class Cancelled(Exception):
     pass
+
+
+def complete_parts(root, size):
+    """Return the local parts that can be assembled without writing new parts."""
+    if not size or root.parent.is_symlink() or root.is_symlink() or not root.is_dir():
+        return None
+    def present(i, length):
+        try:
+            info = (root / f"{i}.part").lstat()
+            return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size == length
+        except OSError:
+            return False
+    ranges = [(i, pos, min(pos+PART, size)) for i, pos in enumerate(range(0, size, PART))]
+    if all(present(i, end-start) for i, start, end in ranges):
+        return ranges
+    return [(-1, 0, size)] if present(-1, size) else None
 
 
 class Transfer:
@@ -119,12 +136,13 @@ class Transfer:
                             self.check()
                             if offset + len(block) > (end-start if end else self.limit):
                                 raise ValueError("다운로드 크기 제한을 초과했습니다.")
-                            if out.write(block) != len(block):
-                                raise OSError("저장 공간을 확인하세요.")
-                            offset += len(block)
+                            written = out.write(block) or 0
+                            offset += written
                             with self.lock:
                                 self.sizes[index] = offset
                                 self.report()
+                            if written != len(block):
+                                raise OSError("저장 공간을 확인하세요.")
                     if not offset or (end and offset != end-start) or (not end and length and offset != length):
                         raise OSError("다운로드가 완전하지 않습니다.")
                     return
@@ -170,19 +188,12 @@ class Transfer:
         staging = self.root / "assembling.tmp"
         staging.unlink(missing_ok=True)
         try:
-            ranges = [(i, pos, min(pos+PART, self.size)) for i, pos in enumerate(range(0,self.size,PART))]
-            complete = bool(ranges) and all(self.part(i).is_file() and self.part(i).stat().st_size == end-start
-                                            for i, start, end in ranges)
-            # A non-range response can survive a restart before assembly.
-            # Reuse it offline, still checking the full digest before publication.
-            if self.size and not complete:
-                whole = self.part(-1)
-                if whole.is_file() and whole.stat().st_size == self.size:
-                    ranges = [(-1, 0, self.size)]
-                    complete = True
-            ranged = bool(self.size) and (complete or self.size <= PART or self.supports_ranges())
+            ranges = complete_parts(self.root, self.size)
+            ranged = bool(self.size) and (bool(ranges) or self.size <= PART or self.supports_ranges())
             if not ranged:
                 ranges = [(-1,0,self.size)]
+            elif not ranges:
+                ranges = [(i, pos, min(pos+PART, self.size)) for i, pos in enumerate(range(0,self.size,PART))]
             pending = []
             with self.lock:
                 for i, start, end in ranges:

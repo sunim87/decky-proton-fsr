@@ -23,7 +23,9 @@ export class prefStore {
   private static deferred?: PendingLevel;
   // At most one superseded request per Steam level, each with its original
   // expiry. A second click can arrive while several earlier writes are in flight.
-  private static readonly superseded = new Map<number, PendingLevel & { observed?: boolean }>();
+  // A quick detach/reconnect keeps the same Steam object. Retain its guards
+  // without keeping a replaced Steam store (or an old editor callback) alive.
+  private static readonly superseded = new WeakMap<PerfStore, Map<number, PendingLevel & { observed?: boolean }>>();
   private static generation = 0;
   private static waiting = false;
 
@@ -91,7 +93,6 @@ export class prefStore {
 
   public static init() {
     this.cancelDeferred();
-    this.superseded.clear();
     this.legacy = undefined;
     this.nextSearch = 0;
     this.sample(true);
@@ -115,11 +116,19 @@ export class prefStore {
     this.deferred = undefined;
   }
 
-  public static supersedeDeferred(live: number) {
+  public static supersedeDeferred(live: number, source?: PerfStore) {
     // Steam may publish the old choice after the next click or game switch.
-    // A level already visible has been acknowledged and needs no such guard.
+    // A matching value only acknowledges a request on the original store.
     const old = this.deferred;
-    if (old && old.index !== live) this.superseded.set(old.index, old);
+    if (old && (old.index !== live || old.store !== (source ?? this.sample().store))) {
+      old.confirm = undefined;
+      let guards = this.superseded.get(old.store);
+      if (!guards) {
+        guards = new Map();
+        this.superseded.set(old.store, guards);
+      }
+      guards.set(old.index, old);
+    }
     this.cancelDeferred();
   }
 
@@ -129,20 +138,23 @@ export class prefStore {
     try {
       const result = store.SetPerfOverlayLevel(steamLevels[index]);
       if (result === false) return false;
-      this.supersedeDeferred(level);
-      this.superseded.delete(index);
+      this.supersedeDeferred(level, store);
       const observed = this.sample();
       const confirmed = observed.store === store && observed.level === index;
       // A void return may mean either "ignored" or "queued". Keep showing
       // Steam's live value until the requested level is actually observable.
-      if (!confirmed && observed.store === store && observed.level === level) {
+      // Steam may publish an intermediate sample or replace the store
+      // during the setter. Neither is an acknowledgement of this request.
+      if (!confirmed && index !== level) {
+        this.superseded.get(store)?.delete(index);
         this.deferred = {store, index, from:level, until:performance.now()+1500, confirm:onDeferred};
       }
       if (result && typeof (result as PromiseLike<unknown>).then === "function") {
         const pending = this.deferred;
         const cancel = () => {
           if (pending === this.deferred) this.cancelDeferred();
-          if (pending && pending === this.superseded.get(index)) this.superseded.delete(index);
+          const guards = this.superseded.get(store);
+          if (pending && guards?.get(index) === pending) guards.delete(index);
         };
         void Promise.resolve(result).then(value=>{ if (value===false) cancel(); },cancel);
       }
@@ -172,12 +184,15 @@ export class prefStore {
     const now = performance.now();
     // Losing the store for one sample does not cancel queued Steam writes.
     // Retain the original deadline and never carry them into a different store.
-    for (const [index, old] of this.superseded) {
-      if ((store && store !== old.store) || (old.observed && store ? level !== index : now > old.until))
-        this.superseded.delete(index);
+    const guards = store && this.superseded.get(store);
+    if (guards) for (const [index, old] of guards) {
+      if ((old.observed && level !== index) || (now > old.until && !(old.observed && this.deferred)))
+        guards.delete(index);
     }
-    if (this.deferred && (now > this.deferred.until || (store && store !== this.deferred.store)))
-      this.cancelDeferred();
+    if (this.deferred && now > this.deferred.until) this.cancelDeferred();
+    // The original store can return with its queued write still in flight.
+    // Only that object should ignore the late reply.
+    if (this.deferred && store && store !== this.deferred.store) this.supersedeDeferred(-1);
     if (level >= 0) {
       // Invalidate a fallback still in flight, including when Steam drops
       // out again before the previous request resolves.
@@ -186,21 +201,25 @@ export class prefStore {
         this.waiting = false;
       }
       const pending = this.deferred;
-      const stale = this.superseded.get(level);
+      const stale = guards?.get(level);
       if (stale) {
+        // A newer synchronous selection of this same level is already
+        // reflected in lastLevel. Its repeat is not the old reply.
+        if (!pending && this.connectedStore === store && this.lastLevel === level) return;
         // Ignore repeats while the newer request is still pending.
         if (pending) {
           stale.observed = true;
           return;
         }
-        this.superseded.delete(level);
+        guards?.delete(level);
       }
       // A click on a newly available store may precede the first poll. Do
       // not reload the old profile over that click before Steam responds.
       if (pending && pending.from === level && this.connectedStore !== store) return;
       const acknowledged = pending?.index === level;
       if (pending && pending.from !== level) {
-        this.cancelDeferred();
+        // A third level does not rule out a late reply after a game switch.
+        this.supersedeDeferred(level, store);
         if (acknowledged) pending.confirm?.();
       }
       this.notify(level, store, !!stale, acknowledged);
@@ -237,7 +256,6 @@ export class prefStore {
     this.listeners.delete(callback);
     if (this.listeners.size) return;
     this.cancelDeferred();
-    this.superseded.clear();
     window.clearInterval(this.timer);
     this.generation++;
     this.waiting = false;

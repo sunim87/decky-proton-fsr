@@ -11,6 +11,7 @@ import pkg from "../package.json";
 import { CommandText, CommandNotes } from "./CommandText";
 import { usePanelNavigation, useRequestFocus } from "./usePanelNavigation";
 import { LaunchPreview } from "./LaunchPreview";
+import { notifyRecoveryChange } from "./AppliedGames";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options, type GamePicker } from "./panels";
 import {frameStatus,checkComboPreview,comboPlan,commitCombo,confirmCombo,discardCombo,reconcile} from "./layers";
@@ -81,16 +82,17 @@ function checkProfile(s: Settings, expected: Status | undefined, fresh: Status) 
 // Use the confirmed game, account and preview throughout, even if a different
 // game is selected on reopen. commitCombo rechecks Steam and the undo record.
 function saveConfirmed(
-  game: Game, owner: number, current: string, next: string, undo: boolean,
-  record: ReturnType<typeof backup>, plan: Plan | undefined, s: Settings,
-  status: Status | undefined, preview: string,
+  game: Game, owner: number, current: string, next: string, record: ReturnType<typeof backup>,
+  apply?: { plan: Plan | undefined; s: Settings; status: Status | undefined; preview: string },
 ) {
+  const undo = !apply;
   const key = writeKey(owner, game);
   if (writes.has(key) || dllChange) throw Error("이미 변경 중입니다.");
   writeFailures.delete(key);
   const dispatch = {
     submitted: false,
     checkStatus: undo ? undefined : (fresh: Status) => {
+      const { s, status, preview } = apply;
       checkProfile(s, status, fresh);
       const missing = blocked(s, fresh);
       if (missing) throw Error(missing);
@@ -102,14 +104,17 @@ function saveConfirmed(
   };
   const saving = Promise.resolve().then(async () => {
     if (owner !== account()) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
-    await commitCombo(game, current, next, undo, owner, record, plan, dispatch);
+    await commitCombo(game, current, next, undo, owner, record, apply?.plan, dispatch);
     const now = Date.now();
     for (const [id, entry] of recentWrites) if (entry.until <= now) recentWrites.delete(id);
     recentWrites.set(key, {value: next, until: now + 10000});
   }).catch(err => {
     if (owner === account()) writeFailures.set(key, { undo, message: problem(err), submitted: dispatch.submitted });
     throw err;
-  }).finally(() => writes.delete(key));
+  }).finally(() => {
+    writes.delete(key);
+    if (owner === account()) notifyRecoveryChange();
+  });
   writes.set(key, saving);
   watchSave?.(key);
   return saving;
@@ -139,12 +144,16 @@ async function panelOptions(g: Game, owner: number, manual = false) {
   }
   if(owner===account() && result && !result.disk){
     try {
-      if (manual && !result.launcher && !await confirmCombo(g, result.value, owner)) return null;
+      if (manual && (!result.launcher || backup(g)?.before === result.value) &&
+          !await confirmCombo(g, result.value, owner)) return null;
       if (owner !== account()) return null;
       reconcile(g,result.value);
     } catch { return null; }
   }
   return result;
+}
+function verifiedRead(g: Game, result: Snapshot | null, before?: string) {
+  return result && !result.disk && (!result.launcher || (before === result.value && !backup(g)));
 }
 let toggleManagement: (() => void) | undefined;
 // Decky mounts title and content separately. Keep the gear's disabled
@@ -259,6 +268,7 @@ function Panel() {
       selectionRevision++;
     }
     const priorFailure = writeFailures.get(key);
+    const before = manual && g ? backup(g)?.before : undefined;
     cancelCopy();
     setChecked("");
     const sameSelection = owner === loadedAccount && game?.id === g?.id && !!game?.shortcut === !!g?.shortcut;
@@ -295,7 +305,7 @@ function Panel() {
     }
     const got = await fetchOptions;
     if (k === gen.current) {
-      if (manual && g && owner === account() && got && !got.disk && !got.launcher) {
+      if (manual && g && owner === account() && verifiedRead(g, got, before)) {
         if (priorFailure === writeFailures.get(key)) writeFailures.delete(key);
       }
       received(owner === account() ? got : null);
@@ -442,7 +452,7 @@ function Panel() {
       setBusy("");
     }
   }
-  async function refreshStatus() {
+  async function refreshStatus(review?: Game) {
     if (lock.current || checkingStatus.current) return;
     checkingStatus.current = true;
     setChecking(true);
@@ -451,9 +461,20 @@ function Panel() {
     const k = gen.current;
     const request = ++statusRequest.current;
     try {
-      const data = await statusFor(id);
-      if (k !== gen.current || request !== statusRequest.current) return;
+      // Confirm a lost restore on explicit refresh, independently of the DLL status.
+      const key = review && writeKey(loadedAccount, review);
+      const before = review && backup(review)?.before;
+      const failure = key ? writeFailures.get(key) : undefined;
+      const [data, result] = await Promise.all([
+        statusFor(id),
+        review && loadedAccount === account() ? panelOptions(review, loadedAccount, true).catch(() => null) : null,
+      ]);
+      if (k !== gen.current || request !== statusRequest.current || loadedAccount !== account()) return;
       show(data);
+      if (review && key) {
+        if (!verifiedRead(review, result, before)) return setChecked("Steam에서 시작 옵션을 확인할 수 없습니다.");
+        if (failure === writeFailures.get(key)) writeFailures.delete(key);
+      }
       const time = new Date().toTimeString().slice(0, 8);
       setChecked(data.ok ? "새로고침 완료 · " + time : data.message);
     } catch {
@@ -592,7 +613,8 @@ function Panel() {
           if (selection !== selectionRevision || account() !== loadedAccount ||
               (!undo && JSON.stringify(prefs(game)) !== preferences))
             throw Error("선택한 게임이나 Steam 계정이 바뀌었습니다. 다시 확인하세요.");
-          const saving = saveConfirmed(game, loadedAccount, current.value, next, undo, prev, plan, s, st, preview);
+          const saving = saveConfirmed(game, loadedAccount, current.value, next, prev,
+            undo ? undefined : { plan, s, status: st, preview });
           try {
             await saving;
             if (loadedAccount === account())
@@ -786,11 +808,12 @@ function Panel() {
           </>
         ) : tab === 3 ? (
           <Manage library={games}
+            restoreCombo={(g, owner, current, record) => saveConfirmed(g, owner, current, record.before, record)}
             status={st}
             setup={() => manage()}
             erase={() => manage(true)}
             games={() => {setHistoryPath(st.path); setTab(1);}}
-            refresh={() => void refreshStatus()}
+            refresh={refreshStatus}
             checking={checking}
             checked={checked}
           />

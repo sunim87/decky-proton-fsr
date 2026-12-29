@@ -42,6 +42,83 @@ export async function verifyComboClose(page, errors) {
     await hide();
   }
 
+  async function managedRestore(disconnect) {
+    const values = await setup();
+    await page.evaluate(([id,key,{before,target},disconnect]) => {
+      window.options[id]=target;
+      localStorage.setItem(key,JSON.stringify({name:"Stellar Blade™",before,after:target,pending:false}));
+      const apps=window.SteamClient.Apps, set=apps.SetAppLaunchOptions;
+      apps.SetAppLaunchOptions=disconnect
+        ? (...args)=>{set(...args);throw Error("Disconnected after restore");}
+        : (...args)=>new Promise(resolve=>{window.finishRecovery=()=>{set(...args);resolve(true)};});
+    },[id,undo,values,disconnect]);
+    await click("관리");
+    await click(/Stellar Blade/);
+    await click("시작 옵션 원상 복구");
+    await click("복구 실행");
+    return values;
+  }
+  // A restore started from Management must survive switching straight to Combo.
+  const managed = await managedRestore(false);
+  await page.waitForFunction(()=>!!window.finishRecovery);
+  await click("조합");
+  await page.waitForFunction(()=>document.querySelector(".launchRead:enabled") ||
+    document.querySelector(".launchCard [role=status]"));
+  await page.evaluate(()=>window.finishRecovery());
+  await page.waitForFunction(key=>!localStorage.getItem(key),undo);
+  assert.deepEqual((await state()).calls,[[id,managed.before]]);
+  await page.locator(".launchRead:enabled").waitFor();
+  assert.equal(await button("적용됨").count(),0,"Combo still shows the pre-restore Steam value");
+  assert.equal(await button(/원래 시작 옵션 복원/).count(),0);
+  console.log("Switching tabs during a management restore waits for Steam before showing Combo.");
+
+  // Management's explicit refresh must also settle a lost reply without a second write.
+  const disconnected = await managedRestore(true);
+  await page.getByText(/적용 이후 옵션이 변경/).waitFor();
+  await page.evaluate(id=>{
+    window.diskOnly=window.options[id];
+    window.liveDetails=window.SteamClient.Apps.RegisterForAppDetails;
+    delete window.SteamClient.Apps.RegisterForAppDetails;
+  },id);
+  await page.locator(".appliedHeading button:enabled").click();
+  await page.getByRole("status").filter({hasText:/Steam에서 시작 옵션을 확인할 수 없습니다/}).waitFor();
+  assert.equal((await state()).backup.before,disconnected.before);
+  await page.evaluate(()=>{window.SteamClient.Apps.RegisterForAppDetails=window.liveDetails;});
+  await page.locator(".appliedHeading button:enabled").click();
+  await page.waitForFunction(key=>!localStorage.getItem(key),undo);
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  assert.equal(await button("시작 옵션 원상 복구").count(),0);
+  await click("조합");
+  await page.locator(".launchRead:enabled").waitFor();
+  assert.equal(await page.getByRole("alert").count(),0);
+  assert.deepEqual((await state()).calls,[[id,disconnected.before]]);
+  console.log("An explicit management refresh settles a disconnected restore without sending it twice.");
+
+  // A plugin reload keeps the pending restore but loses its in-memory error.
+  await page.goto("http://localhost/");
+  await button("게임 선택").waitFor();
+  const shortcut = 2147483751, savedKey = "decky-fsr:v1:42:shortcut:"+shortcut+":undo";
+  await page.evaluate(([id,key])=>{
+    const undo={name:"비 Steam 게임",before:"--game",after:"mako-run %command% --game",pending:false};
+    localStorage.setItem(key,JSON.stringify(undo));
+    localStorage.setItem("decky-fsr:layers:1:42:"+id+":saving",JSON.stringify({
+      raw:null,undo,combo:true,next:{base:undo.before,skipFrame:false}
+    }));
+    const apps=window.SteamClient.Apps;
+    apps.RegisterForAppDetails=(_,cb)=>cb({strShortcutLaunchOptions:undo.before,strShortcutExe:"flatpak"});
+    window.shortcutWrites=0;
+    apps.SetShortcutLaunchOptions=()=>{window.shortcutWrites++;};
+  },[shortcut,savedKey]);
+  await click("관리");
+  await click(/비 Steam 게임/);
+  await page.getByText(/적용 이후 옵션이 변경/).waitFor();
+  await page.locator(".appliedHeading button:enabled").click();
+  await page.waitForFunction(key=>!localStorage.getItem(key),savedKey);
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  assert.equal(await page.evaluate(()=>window.shortcutWrites),0);
+  assert.equal(await page.getByText(/Steam에서 시작 옵션을 확인할 수 없습니다/).count(),0);
+  console.log("A restored shortcut with a separate launcher is verified after plugin reload, without a write.");
+
   await setup();
   await page.evaluate(() => { window.options[3489700] = "~/.lsfg %command% -dx12"; });
   await click("시작 옵션 다시 읽기");
@@ -222,7 +299,8 @@ export async function verifyComboClose(page, errors) {
   await resume();
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key))?.pending === false, undo);
   assert.equal(await page.evaluate(() => window.statusMock.state), "installed");
-  console.log("A remounted management panel cannot delete the DLL during a pending save.");
+  await page.locator(`[data-recovery-id="${id}"]`).waitFor();
+  console.log("A remounted management panel blocks DLL removal and lists the newly saved game.");
 
   await setup();
   await click("게임에 적용");

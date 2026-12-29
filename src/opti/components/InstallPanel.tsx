@@ -182,7 +182,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
     setFilename(recommendation?.filename || detail.install.filename || "dxgi.dll");
   }, [recommendation, detail.install.installed, detail.install.filename]);
 
-  useEffect(() => {
+  const refreshLaunch = () => {
     const id = ++launchRequest.current;
     setLaunchRead(false);
     setLaunchNow(null);
@@ -192,24 +192,29 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
       setLaunchNow(value);
       setLaunchRead(true);
     })();
+  };
+  useLayoutEffect(() => {
+    refreshLaunch();
     return () => { ++launchRequest.current; };
-  }, [appid, detail.install.installed, detail.path, detail.install.revision]);
+  }, [appid, steamOwner, detail.install.installed, detail.path, detail.install.revision]);
 
   // An .asi build is loaded by an ASI loader, so Proton has nothing to shadow.
   const asi = filename.toLowerCase().endsWith(".asi");
   const [skipChoice, setSkipChoice] = useState<boolean>();
+  useLayoutEffect(() => setSkipChoice(undefined), [appid, steamOwner]);
   const activePlan = plan?.available && !plan.blocked_reason ? plan : null;
   const skipLauncher = skipChoice ?? zenlessMode(launchNow) ?? true;
   const launchOption = launchForInstalledProxy(filename, activePlan, skipLauncher);
   const needsLaunch = launchOption.trim() !== "%command%";
   let proposal: {current:string; value:string} | undefined;
+  let proposalError: string | undefined;
   if (appid && launchRead && launchNow !== null && needsLaunch) {
     try { proposal = {current:launchNow, value:previewOpti(appid,launchNow,{wanted:launchOption},steamOwner)}; }
-    catch { /* Recheck on apply and report the reason using fresh Steam data. */ }
+    catch (err) { proposalError = err instanceof Error ? err.message : String(err); }
   }
   // A wiki refresh may alter the Steam command without changing the proxy.
   useLayoutEffect(() => () => { ++operation.current; }, [
-    appid, detail.path, target, filename, running, launchOption,
+    appid, steamOwner, detail.path, target, filename, running, launchOption,
   ]);
   // Reinstalling triggers our own INI reload, which can keep savingConfig
   // true for a render. Do not invalidate that install's pending decision.
@@ -364,7 +369,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
         throw Error("Steam 시작 옵션이 변경되었습니다. 다시 확인하세요.");
       if (merged !== current || restore === undefined) {
         checkOptiAccount(appid,steamOwner,restore!==undefined);
-        const original = await backupLaunchOptions(appid, target, current);
+        const original = await backupLaunchOptions(appid, target, current, filename, detail.install.revision);
         if (operation.current !== id) return false;
         if (restore !== undefined && original !== restore)
           throw new Error("시작 옵션 백업이 변경되어 복원하지 않았습니다.");
@@ -389,6 +394,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
       if (merged !== current) await refreshAfterChange();
       return true;
     } catch (exc) {
+      if (operation.current === id) refreshLaunch();
       toaster.toast({ title: "시작 옵션을 설정하지 못했습니다", body: String(exc) });
       return false;
     } finally {
@@ -674,7 +680,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
             ) : (
               <>다음 설정이 없으면 Proton이 자체 <Mono>{filename}</Mono> 파일을 불러옵니다.</>
             )}
-            {needsLaunch && <div style={{ marginTop: "6px" }}><Mono>{proposal?.value ?? launchOption}</Mono></div>}
+            {needsLaunch && <div style={{ marginTop: "6px" }}>{proposalError || <Mono>{proposal?.value ?? launchOption}</Mono>}</div>}
           </Notice>
         </PanelSectionRow>
         {appid ? (
@@ -717,8 +723,9 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
         ) : null}
         {appid && detail.install.installed && filename === detail.install.filename && needsLaunch ? (
           <PanelSectionRow>
-            <ButtonItem layout="below" disabled={busy || savingConfig || loadingWiki} onClick={() => void applyLaunchOptions(++operation.current,undefined,undefined,proposal)}>
-              시작 옵션 자동 설정
+            <ButtonItem layout="below" disabled={busy || savingConfig || loadingWiki || !launchRead}
+              onClick={() => proposal ? void applyLaunchOptions(++operation.current,undefined,undefined,proposal) : refreshLaunch()}>
+              {launchRead && !proposal ? "시작 옵션 다시 읽기" : "시작 옵션 자동 설정"}
             </ButtonItem>
           </PanelSectionRow>
         ) : null}

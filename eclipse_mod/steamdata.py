@@ -10,6 +10,8 @@ def text_vdf(text, strict=False):
     root = {}; stack = [root]; key = None
     for token in tokens:
         value, brace = token.groups()
+        if value is None and brace is None:
+            continue  # A // comment does not alter the current key or nesting.
         if value is not None:
             value = value.replace('\\"', '"').replace('\\\\', '\\')
             if key is None:
@@ -70,8 +72,13 @@ def steam_root(home):
 
 
 def config_files(home, name):
-    return sorted((steam_root(home)/'userdata').glob('*/config/'+name),
-                  key=lambda p: p.stat().st_mtime, reverse=True)
+    times = {}
+    for path in (steam_root(home)/'userdata').glob('*/config/'+name):
+        try:
+            times[path] = path.stat().st_mtime
+        except OSError:
+            continue
+    return sorted(times, key=times.get, reverse=True)
 
 
 def shortcuts(home, account_id=None):
@@ -81,8 +88,11 @@ def shortcuts(home, account_id=None):
     for file in files:
         try:
             values = binary_vdf(file.read_bytes()).get('shortcuts', {})
+            if not isinstance(values, dict):
+                continue
             for item in values.values():
-                if not isinstance(item, dict):
+                if not isinstance(item, dict) or not all(isinstance(item.get(key, ''), str)
+                        for key in ('appname', 'exe', 'startdir', 'launchoptions')):
                     continue
                 name = item.get('appname', ''); exe = item.get('exe', '').strip()
                 start = item.get('startdir', '').strip('" ')

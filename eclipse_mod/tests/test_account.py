@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from eclipse_mod.steamdata import launch_options
+from eclipse_mod.steamdata import launch_options, shortcuts
 
 
 class LaunchAccountTests(unittest.TestCase):
@@ -23,6 +23,28 @@ class LaunchAccountTests(unittest.TestCase):
         self.assertEqual(launch_options(self.home,'123','12'), 'OPT %command%')
         for account in ['99', '0', None, '../12', '4294967296']:
             self.assertIsNone(launch_options(self.home,'123',account))
+
+    def test_vdf_comments_do_not_hide_options_or_modify_quoted_urls(self):
+        option = 'OPT %command% https://example.invalid/path'
+        data = self.data.replace('OPT %command%', option).replace('"LaunchOptions"', '"LaunchOptions" // comment\n')
+        self.config.write_text('// header\n' + data + '\n// footer', encoding='utf8')
+        self.assertEqual(launch_options(self.home, '123', '12'), option)
+
+    def test_broken_shortcut_does_not_hide_a_second_games_options(self):
+        self.config.with_name('shortcuts.vdf').touch()
+        shortcuts = {'0': {'exe': 5}, '1': {'appid': 4000000000, 'appname': 'Test', 'exe': '"'+str(self.home/'game.exe')+'"',
+                                            'launchoptions': 'ENV=1 %command%'}}
+        with patch('eclipse_mod.steamdata.binary_vdf', return_value={'shortcuts': shortcuts}):
+            self.assertEqual(launch_options(self.home, '4000000000', '12'), 'ENV=1 %command%')
+
+    def test_disappearing_other_account_does_not_hide_installed_shortcuts(self):
+        valid = self.config.with_name('shortcuts.vdf')
+        valid.touch()
+        other = self.config.parents[2]/'99/config/shortcuts.vdf'
+        game = {'appid': 4000000000, 'appname': 'Example', 'exe': '"'+str(self.home/'game.exe')+'"'}
+        with patch.object(Path, 'glob', return_value=[valid, other]), patch('eclipse_mod.steamdata.binary_vdf',
+                return_value={'shortcuts': {'0': game}}):
+            self.assertEqual([g['appid'] for g in shortcuts(self.home)], ['4000000000'])
 
     def test_failed_read_and_incomplete_parse_do_not_imply_empty_options(self):
         with patch.object(Path,'read_text',side_effect=OSError):

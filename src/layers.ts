@@ -223,7 +223,9 @@ async function confirmJournal(g: Game, current: string, owner: number, inside: b
     const before = prior
       ? (prior.after === current ? prior.previousAfter ?? prior.before : prior.after)
       : raw ? renderLayers(JSON.parse(raw)) : intent.next.base;
-    const check = await verifyLaunchWrite(g, before, current, valid);
+    // Separate launchers permit only a return to the exact backed-up command.
+    const restore = intent.combo && intent.next.combo === undefined && prior?.before === current;
+    const check = await verifyLaunchWrite(g, before, current, valid, restore);
     return check.confirmed && valid() && reconcileSaved(g, current, true);
   };
   return inside ? verify() : exclusive(g.id,verify);
@@ -450,10 +452,13 @@ export function commitCombo(
       throw Error(mismatch);
     // Steam verification awaits a live read, during which another panel can
     // create a layer even when the preview started with no layer at all.
-    await commit(g, current, value, undo, owner, record, () => {
+    const check = () => {
       if (storage(g) !== key || localStorage.getItem(key) !== raw ||
-          localStorage.getItem(key + ":saving") !== pending) throw Error(mismatch);
-      return s && next ? stage(s, next, true) : () => {};
+          localStorage.getItem(key + ":saving") !== (s ? s.pending : pending)) throw Error(mismatch);
+    };
+    await commit(g, current, value, undo, owner, record, () => {
+      check();
+      return { rollback: s && next ? stage(s, next, true) : () => {}, check };
     }, dispatch);
     if (s && next) persist(s, next, true);
   });

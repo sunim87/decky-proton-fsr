@@ -40,6 +40,22 @@ class OptiIntegration(unittest.IsolatedAsyncioTestCase):
     def snapshot(self):
         return {p: p.read_bytes() for p in self.game.rglob("*") if p.is_file()}
 
+    async def test_launch_backup_requires_the_previewed_install(self):
+        async def record(expected):
+            return await self.api.record_launch_options(str(self.game), "", "123", expected)
+
+        stale = dict(filename="dxgi.dll", revision=installer.install_revision(self.game))
+        self.assertTrue((await self.api.uninstall(str(self.game)))["ok"])
+        self.assertFalse((await record(None))["ok"])
+        installer.install(self.game, self.payload, "winmm.dll")
+        self.assertFalse((await record(dict(filename="dxgi.dll")))["ok"])
+        installer.install(self.game, self.payload, "dxgi.dll")
+        self.assertFalse((await record(stale))["ok"])
+        self.assertFalse(installer.read_launch_record(self.game)["recorded"])
+        current = dict(filename="dxgi.dll", revision=installer.install_revision(self.game))
+        self.assertTrue((await record(current))["written"])
+        self.assertEqual((await record(dict(filename="dxgi.dll")))["value"], "")
+
     async def test_remove_and_repair_protect_previous_proxy(self):
         self.overlap("DXGI.dll")
         before = self.snapshot()

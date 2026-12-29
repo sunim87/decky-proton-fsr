@@ -168,6 +168,108 @@ for (const request of ["level","toggle"]) {
   });
 }
 
+test("an intermediate Steam level cannot release a late request into the next game",async()=>{
+  router.MainRunningApp={appid:123};
+  saved={perAppSetting:{"0":{overwrite:false,index:4},"123":{overwrite:true,index:2},"456":{overwrite:true,index:1}}};
+  await PluginManager.register();
+  const store=glob.SystemPerfStore, setter=store.SetPerfOverlayLevel;
+  let delayed!:number;
+  store.SetPerfOverlayLevel=(value:number)=>{ delayed=value; };
+  Settings.chooseLevel(3,"123");
+  store.msgSettingsGlobal.perf_overlay_level=0;
+  await perf.poll();
+  store.SetPerfOverlayLevel=setter;
+  router.MainRunningApp={appid:456};
+  RunningApps.pollActive();
+  store.msgSettingsGlobal.perf_overlay_level=delayed;
+  await perf.poll();
+  await Backend.flush();
+  assert.equal(saved.perAppSetting["456"].index,1);
+  assert.equal(prefStore.getSteamIndex(),1);
+});
+
+for(const state of ["late","expired","replaced"]) test("rapid editor reopen filters only pending Steam replies on the same store "+state,async t=>{
+  let now=100;
+  t.mock.method(performance,"now",()=>now);
+  router.MainRunningApp={appid:123};
+  saved={perAppSetting:{"0":{overwrite:false,index:4},"123":{overwrite:true,index:2},"456":{overwrite:true,index:1}}};
+  await PluginManager.register();
+  const store=glob.SystemPerfStore, setter=store.SetPerfOverlayLevel;
+  let delayed!:number;
+  store.SetPerfOverlayLevel=(value:number)=>{ delayed=value; };
+  Settings.chooseLevel(3,"123");
+  await PluginManager.unregister();
+  store.SetPerfOverlayLevel=setter;
+  if(state==="replaced") glob.SystemPerfStore={...store,msgSettingsGlobal:{perf_overlay_level:1}};
+  if(state==="expired") now+=2000;
+  router.MainRunningApp={appid:456};
+  await PluginManager.register();
+  glob.SystemPerfStore.msgSettingsGlobal.perf_overlay_level=delayed;
+  await perf.poll();
+  await Backend.flush();
+  const expected=state==="late"?1:3;
+  assert.equal(saved.perAppSetting["456"].index,expected);
+  assert.equal(prefStore.getSteamIndex(),expected);
+});
+
+for (const change of ["intermediate","unavailable","replaced","next poll","app poll first"]) {
+  test("a transient Steam read cannot release an old click into another game: "+change,async()=>{
+    router.MainRunningApp={appid:123};
+    saved={perAppSetting:{"0":{overwrite:false,index:4},"123":{overwrite:true,index:2},"456":{overwrite:true,index:1}}};
+    await PluginManager.register();
+    const store=glob.SystemPerfStore, setter=store.SetPerfOverlayLevel;
+    const replacement={...store,msgSettingsGlobal:{perf_overlay_level:2}};
+    let delayed!:number;
+    store.SetPerfOverlayLevel=(value:number)=>{
+      delayed=value;
+      if(change==="intermediate") store.msgSettingsGlobal.perf_overlay_level=0;
+      if(change==="unavailable") delete glob.SystemPerfStore;
+      if(change==="replaced") glob.SystemPerfStore=replacement;
+    };
+    Settings.chooseLevel(3,"123");
+    store.SetPerfOverlayLevel=setter;
+    if(change==="next poll" || change==="app poll first"){
+      glob.SystemPerfStore=replacement;
+      if(change==="next poll") await perf.poll();
+    } else glob.SystemPerfStore=store;
+    router.MainRunningApp={appid:456};
+    RunningApps.pollActive();
+    if(change==="app poll first") await perf.poll();
+    if(change==="next poll" || change==="app poll first"){
+      glob.SystemPerfStore=store;
+      await perf.poll();
+    }
+    store.msgSettingsGlobal.perf_overlay_level=delayed;
+    await perf.poll();
+    await Backend.flush();
+    assert.equal(saved.perAppSetting["456"].index,1);
+    assert.equal(prefStore.getSteamIndex(),1);
+  });
+}
+
+for(const sampled of [false,true]) test("a matching intermediate game level cannot release an earlier Steam request, sampled="+sampled,async()=>{
+  router.MainRunningApp={appid:123};
+  saved={perAppSetting:{"0":{overwrite:false,index:1},"123":{overwrite:true,index:2},"456":{overwrite:true,index:3}}};
+  await PluginManager.register();
+  const store=glob.SystemPerfStore, setter=store.SetPerfOverlayLevel;
+  let delayed!:number;
+  store.SetPerfOverlayLevel=(value:number)=>{ delayed=value; };
+  Settings.chooseLevel(3,"123");
+  store.SetPerfOverlayLevel=setter;
+  router.MainRunningApp={appid:456};
+  RunningApps.pollActive();
+  if(sampled) await perf.poll();
+  assert.equal(prefStore.getSteamIndex(),3);
+  router.MainRunningApp=undefined;
+  RunningApps.pollActive();
+  assert.equal(prefStore.getSteamIndex(),1);
+  store.msgSettingsGlobal.perf_overlay_level=delayed;
+  await perf.poll();
+  await Backend.flush();
+  assert.equal(saved.perAppSetting["0"].index,1);
+  assert.equal(prefStore.getSteamIndex(),1);
+});
+
 test("several superseded level and profile requests cannot overwrite the latest choice",async()=>{
   router.MainRunningApp={appid:123};
   saved={perAppSetting:{"0":{overwrite:false,index:4},"123":{overwrite:true,index:2}}};
@@ -1166,10 +1268,12 @@ test("failed game reset cannot save over a newly opened overlay session",async t
   const reset=Settings.clearGame("4567",3);
   assert.equal(writes.mock.callCount(),1);
   Settings.unregister();
+  // The old editor queues its rollback before the new session starts.
+  assert.equal(writes.mock.callCount(),2);
   await Settings.init();
   finish(false);
   assert.equal(await reset,false);
-  assert.equal(writes.mock.callCount(),1);
+  assert.equal(writes.mock.callCount(),2);
 });
 
 test("do not clear a profile while Steam is still resolving the running app",async t=>{
@@ -1270,7 +1374,7 @@ test("audit flush follows a newer save queued while the original RPC is running"
   assert.equal(await scan,false);
 });
 
-for(const state of ["started","unknown","newer"]) test("Full audit game reset in flight "+state,async()=>{
+for(const state of ["started","unknown","newer","closed","closed-newer"]) test("Full audit game reset in flight "+state,async()=>{
   saved={perAppSetting:{"4567":{overwrite:true,index:3}}};
   await PluginManager.register();
   const original=glob.backend;
@@ -1285,14 +1389,16 @@ for(const state of ["started","unknown","newer"]) test("Full audit game reset in
   const reset=Settings.clearGame("4567",3);
   await ready;
   router.MainRunningApp=state==="unknown"?{}:{appid:4567};
-  if(state==="newer"){
+  if(state.endsWith("newer")){
     Settings.setPerAppOverWrite(true,"4567");
     Settings.chooseLevel(4,"4567");
   }
+  const closing=state.startsWith("closed")?PluginManager.unregister():undefined;
   release();
   assert.equal(await reset,false);
+  await closing;
   await Backend.flush();
-  assert.equal(saved.perAppSetting["4567"].index,state==="newer"?4:3);
+  assert.equal(saved.perAppSetting["4567"]?.index,state.endsWith("newer")?4:3);
   if(state==="started")assert.equal(Settings.perAppIndex(),3);
 });
 

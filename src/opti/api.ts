@@ -103,7 +103,7 @@ export const setGameTarget = callable<[gamePath: string, targetDir: string], Act
  * removing OptiScaler can put them back. Written once per install.
  */
 export const recordLaunchOptions = callable<
-  [targetDir: string, options: string | null, appid?: string | null],
+  [targetDir: string, options: string | null, appid?: string | null, expected?: {filename: string; revision?: string}],
   ActionResult & { recorded: boolean; value: string; written: boolean }
 >("record_launch_options");
 

@@ -18,6 +18,18 @@ const app = (
         readFileSync("tests/preview.tsx", "utf8") +
         `
 w.api = api;
+const mockCall = api.callable;
+api.callable = method => method === "record_launch_options"
+  ? async (_path, value, _appid, expected) => { w.backup = {value, expected}; return {ok:true, recorded:true, value}; }
+  : method === "get_game" ? async () => w.recoverableGame
+  : method === "preview_config_change" ? async () => ({ok:true, revision:"r1", ini_revision:"ini1", recorded:w.original})
+  : method === "uninstall" ? async (_dir,_remove,backup) => { w.retainedBackup = backup; return {ok:true}; }
+  : method === "finish_launch_restore" ? async () => { ++w.cleanups; return {ok:true}; }
+  : mockCall(method);
+w.DFL.ButtonItem = ({children,disabled,onClick}) => <button disabled={disabled} onClick={onClick}>{children}</button>;
+const Toggle = w.DFL.ToggleField;
+w.DFL.ToggleField = props => <><Toggle {...props}/><div>{props.description}</div></>;
+w.DFL.Field = ({children,label,description,onClick}) => <button onClick={onClick}>{label}{description}{children}</button>;
 w.hold = () => {
   w.SteamClient.Apps.RegisterForAppDetails = (id, cb) => {
     w.respond = value => cb({strLaunchOptions:value});
@@ -28,9 +40,24 @@ w.hold();
 void import("../src/opti/components/SetupChecklist").then(({SetupChecklist}) => {
   const detail = {name:"Game", path:"/games/test", target:"/games/test", install:{installed:false}, writable:true};
   const plan = {available:true, game:"Game", filename:"dxgi.dll", settings:[]};
-  w.showInstalled = () => {
-    const install = {installed:true, path:detail.target, filename:plan.filename, backed_up:[], managed:true};
-    view = <SetupChecklist key="installed" detail={{...detail,install}} appid="3489700" plan={plan} running={false}/>;
+  w.cleanups = 0;
+  w.recoverableGame = {...detail,pending_launch:{target:detail.target,value:"%command% -backup"}};
+  w.showRecovery = running => {
+    view = <SetupChecklist key="recover" detail={w.recoverableGame} appid="3489700" plan={plan}
+      running={running} onChanged={()=>{}}/>;
+    render();
+  };
+  w.showManual = async () => {
+    const {InstallPanel} = await import("../src/opti/components/InstallPanel");
+    const install = {installed:true, path:detail.target, filename:plan.filename, backed_up:[], extra_proxies:[], managed:true};
+    const candidates = [{path:detail.target, relative:".", executables:[], writable:true}];
+    view = <InstallPanel detail={{...detail,install,candidates}} appid="3489700" wiki={{plan,loading:false}} onChanged={()=>{}}/>;
+    render();
+  };
+  w.showInstalled = (managed=true) => {
+    const install = {installed:true, path:detail.target, filename:plan.filename, revision:"r1", backed_up:[], managed};
+    view = <SetupChecklist key={String(managed)} detail={{...detail,install}} appid="3489700" plan={plan} running={false}
+      onChanged={()=>{w.changed=true}}/>;
     render();
   };
   view = <SetupChecklist detail={detail} appid="3489700" plan={plan} running={false}/>;
@@ -79,7 +106,7 @@ try {
   const btn = (name) => page.getByRole("button", { name, exact: true });
   const mako = btn("MAKO"),
     reload = btn("새로고침"),
-    install = page.getByRole("button", { name: /OptiScaler 설치/ });
+    install = page.getByRole("button", { name: /^OptiScaler 설치/ });
   const ready = () => page.waitForFunction(() => !!window.respond);
   const finish = (value) =>
     page.evaluate((v) => {
@@ -142,15 +169,116 @@ try {
     "mako",
   );
 
+  // Manual setup must not apply a command that has never been shown.
+  await page.evaluate(async () => {
+    window.writes = [];
+    window.SteamClient.Apps.SetAppLaunchOptions = (id, value) => window.writes.push(value);
+    await window.showManual();
+  });
+  const apply = btn("시작 옵션 자동 설정");
+  await ready();
+  assert.ok(await apply.isDisabled());
+  await finish("%command% -old");
+  await page.getByText("%command% -old", { exact: true }).waitFor();
+  await apply.click();
+  await ready();
+  await finish("~/.lsfg %command% -new");
+  await ready();
+  await finish("~/.lsfg %command% -new");
+  await page.getByText("~/.lsfg %command% -new", { exact: true }).waitFor();
+  await page.getByText(/SteamDeck=0 .*~\/\.lsfg %command% -new/).first().waitFor();
+  await page.evaluate(async () => {
+    delete window.SteamClient.Apps.RegisterForAppDetails;
+    window.g_AccountID = 43;
+    await window.showManual();
+  });
+  const retry = btn("시작 옵션 다시 읽기");
+  await retry.waitFor();
+  assert.equal(await page.getByText(/-new/).count(), 0);
+  await page.evaluate(() => window.hold());
+  await retry.click();
+  await ready();
+  assert.ok(await apply.isDisabled());
+  const invalid = 'WINEDLLOVERRIDES="missing-value" %command%';
+  const conflict = page.getByText(/기존 시작 옵션을 안전하게 병합할 수 없습니다/);
+  await finish(invalid);
+  await conflict.waitFor();
+  await retry.click();
+  await ready();
+  await finish("%command% -account43");
+  await page.getByText("%command% -account43", { exact: true }).waitFor();
+  assert.ok(await apply.isEnabled());
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+
+  // The game can start during the final Steam read before backup cleanup.
+  await page.evaluate(() => window.showRecovery(false));
+  await ready();
+  await finish("%command% -existing");
+  const keep = btn("현재 옵션 유지");
+  await keep.click();
+  await ready();
+  await finish("%command% -existing");
+  await btn("백업만 삭제").click();
+  await ready();
+  await page.evaluate(() => window.flushSync(() => window.showRecovery(true)));
+  await page.evaluate(() => window.flushSync(() => window.showRecovery(false)));
+  await finish("%command% -existing");
+  await keep.and(page.locator(":enabled")).waitFor();
+  assert.equal(await page.evaluate(() => window.cleanups), 0);
+  // A fresh confirmation without intervening changes should still work.
+  await keep.click();
+  await ready();
+  await finish("%command% -existing");
+  await btn("백업만 삭제").click();
+  await ready();
+  await finish("%command% -existing");
+  await ready();
+  await finish("%command% -existing");
+  await keep.and(page.locator(":enabled")).waitFor();
+  assert.equal(await page.evaluate(() => window.cleanups), 1);
+
+  // The backup is ours even when the original DLL was installed by hand.
+  await page.evaluate(() => {
+    window.original = "~/.lsfg %command% -keep";
+    window.now = 'WINEDLLOVERRIDES="dxgi=n,b" ' + window.original;
+    window.cleanups = 0;
+    window.SteamClient.Apps.RegisterForAppDetails = (_id, cb) => {
+      cb({strLaunchOptions:window.now});
+      return {unregister(){}};
+    };
+    window.SteamClient.Apps.SetAppLaunchOptions = () => false;
+    window.showInstalled(false);
+  });
+  const removeExternal = async () => {
+    await btn("제거").click();
+    await page.getByRole("dialog").getByRole("button", {name:"제거",exact:true}).click();
+    await page.waitForFunction(() => window.changed, null, {timeout:7000});
+  };
+  await removeExternal();
+  assert.deepEqual(await page.evaluate(() => [window.retainedBackup, window.cleanups]), ["~/.lsfg %command% -keep", 0]);
+  await page.evaluate(() => {
+    window.changed = false;
+    window.SteamClient.Apps.SetAppLaunchOptions = (_id,value) => {window.now=value};
+  });
+  await removeExternal();
+  assert.deepEqual(await page.evaluate(() => [window.now, window.retainedBackup, window.cleanups]),
+    ["~/.lsfg %command% -keep", "~/.lsfg %command% -keep", 1]);
+
   // Legacy installs have no layer record to catch a stale toggle. A changed
   // command must refresh only, in either direction.
   const original = 'SteamDeck=0 WINEDLLOVERRIDES="dxgi=n,b" %command% -dx12';
   const external = 'SteamDeck=0 WINEDLLOVERRIDES="dxgi=n,b;d3d11=n,b" %command% -another';
   await page.evaluate(() => {
-    window.writes = [];
+    window.hold();
     window.SteamClient.Apps.SetAppLaunchOptions = (id, value) => window.writes.push(value);
+    window.g_AccountID = 42;
     window.showInstalled();
   });
+  await ready();
+  await finish(invalid);
+  await conflict.waitFor();
+  assert.equal(await page.getByRole("button", { name: /시작 옵션 미설정/ }).count(), 0);
+  await page.getByRole("button", { name: /Steam 시작 옵션.*다시 확인/ }).click();
   await ready();
   await finish(original);
   const toggleInstalled = page.getByRole("button", { name: /시작 옵션 설정 완료/ });
@@ -167,6 +295,19 @@ try {
   await ready();
   await finish("%command% -dx12");
   const toggleMissing = page.getByRole("button", { name: /시작 옵션 미설정/ });
+  // A Steam properties edit can arrive after the toggle check, during backup.
+  await toggleMissing.click();
+  await ready();
+  await finish("%command% -dx12");
+  await ready();
+  assert.deepEqual(await page.evaluate(() => window.backup), {
+    value:"%command% -dx12", expected:{filename:"dxgi.dll", revision:"r1"},
+  });
+  await finish("~/.lsfg %command% -changed-during-backup");
+  await ready();
+  await finish("~/.lsfg %command% -changed-during-backup");
+  await page.getByText(/SteamDeck=0 .*~\/\.lsfg %command% -changed-during-backup/).first().waitFor();
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
   await toggleMissing.click();
   await ready();
   await finish(external);
@@ -187,7 +328,7 @@ try {
   ]);
   assert.deepEqual(errors, []);
   console.log(
-    "Opti launch reads, re-enabled step, delayed Steam and status, external wrapper, failed read, retry, MAKO choice and stale override removal passed.",
+    "Opti launch reads, re-enabled step, delayed Steam and status, external wrapper, failed read, retry, MAKO choice, manual preview, account switch, merge conflicts, backup races, recovery and stale override removal passed.",
   );
 } finally {
   await browser.close();

@@ -595,10 +595,10 @@ export async function writeLaunchOptions(
 }
 
 /** Require a recoverable launch record before any automatic Steam edit. */
-export async function backupLaunchOptions(appid: string, target: string, current: string) {
-  const record = await recordLaunchOptions(target, current, appid);
+export async function backupLaunchOptions(appid: string, target: string, current: string, filename: string, revision?: string) {
+  const record = await recordLaunchOptions(target, current, appid, {filename, revision});
   if (!record?.ok || record.recorded !== true || typeof record.value !== "string") {
-    throw new Error("기존 시작 옵션을 백업하지 못해 변경하지 않았습니다.");
+    throw new Error(record?.error || "기존 시작 옵션을 백업하지 못해 변경하지 않았습니다.");
   }
   if (await currentLaunchOptions(appid) !== current) {
     throw new Error("Steam 시작 옵션이 변경되었습니다. 다시 확인하세요.");

@@ -5,7 +5,7 @@ import shutil
 import threading
 import stat
 
-from .transfer import Cancelled
+from .transfer import Cancelled, complete_parts
 from .eclipse import BLOCKED_APPID, BLOCKED_HASH, BLOCKED_SLUGS, digest, save
 
 MAX_JOBS = 3
@@ -69,6 +69,15 @@ class Downloads:
         except OSError:
             return False
 
+    def required_space(self, items):
+        # Existing parts already consume disk. Keep space for every assembly
+        # plus the largest set of parts still to be downloaded.
+        missing = [a for a in items if a.get("size") and not self._ready(a)]
+        root = self.manager.runtime / "downloads"
+        pending = (a["size"] for a in missing
+                   if not a.get("sha256") or not complete_parts(root / a["sha256"], a["size"]))
+        return sum(a["size"] for a in missing) + max(pending, default=0)
+
     def _busy(self):
         return [j for j in self.jobs.values() if not j["finished"]]
 
@@ -127,8 +136,7 @@ class Downloads:
                 or (expected and expected != recipe["sha256"])):
             return {"ok": False, "error": "배포본을 확인할 수 없습니다. 목록을 새로고침하세요."}
         # Verify outside the control lock so a large archive cannot stall pause/cancel.
-        missing = [a["size"] for a in assets(recipe) if not self._ready(a)]
-        budget = sum(missing) + max(missing, default=0)
+        budget = self.required_space(assets(recipe))
         with self.lock:
             if recipe is not m.recipes.get(slug):
                 return {"ok": False, "error": "배포 정보가 변경되었습니다. 목록을 새로고침하세요."}

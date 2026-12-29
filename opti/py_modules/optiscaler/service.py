@@ -726,7 +726,7 @@ class OptiScalerService:
         """
         return await self._run(steam.launch_options, self.home, appid)
 
-    async def record_launch_options(self, target_dir, options=None, appid=None):
+    async def record_launch_options(self, target_dir, options=None, appid=None, expected=None):
         """Keep this game's launch options as they were before the install.
 
         ``options`` is what the frontend read from the Steam client, which is
@@ -748,10 +748,19 @@ class OptiScalerService:
             if options is None:
                 return {"ok": False, "error": "no launch options to record",
                         "recorded": False, "value": "", "written": False}
+            def work():
+                # Another panel may have removed or repaired this proxy since
+                # the preview. Never create an orphan backup or authorize a
+                # Steam edit for a different installation.
+                if expected and expected.get("revision") is not None:
+                    self._check_install_revision(target_dir, expected["revision"])
+                current = installer.detect(target_dir, include_fsr4=False)
+                if not current["installed"] or (expected is not None and current["filename"] != expected.get("filename")):
+                    raise ValueError("설치 파일이나 기록이 변경되었습니다. 게임 정보를 다시 열고 확인하세요.")
+                return installer.record_launch_options(target_dir, options, self.log)
+
             async with self._mutation_lock:
-                return {"ok": True, **await self._commit_io(
-                    installer.record_launch_options, target_dir, options, self.log
-                )}
+                return {"ok": True, **await self._commit_io(work)}
         except Exception as exc:
             self.log.exception("could not record launch options for %s", target_dir)
             return {"ok": False, "error": str(exc)}

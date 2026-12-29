@@ -76,6 +76,23 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(calls, ["bytes=0-249","bytes=17-249"])
         self.assertEqual(self.target.read_bytes(),self.data)
 
+    def test_resume_after_short_disk_write_uses_actual_offset(self):
+        job = self.job()
+        job.root.mkdir(parents=True)
+        part = job.part(0)
+        part.write_bytes(self.data[:17])
+        real_open = Path.open
+        def short_open(path, mode="r", *args, **kwargs):
+            stream = real_open(path, mode, *args, **kwargs)
+            if path == part and mode == "ab" and len(self.calls) == 1:
+                write = stream.write
+                stream.write = lambda data: write(data[:8])
+            return stream
+        with patch.object(transfer, "PART", 512), patch.object(Path, "open", short_open):
+            job.run()
+        self.assertEqual(self.calls, [(17, 249), (25, 249)])
+        self.assertEqual(self.target.read_bytes(), self.data)
+
     def test_small_resume_restarts_on_full_response_and_rejects_wrong_range(self):
         with patch.object(transfer, "PART", 512):
             job=self.job(lambda _:Response(self.data,0,250,250))
@@ -372,6 +389,36 @@ class TransferTests(unittest.TestCase):
         with patch("threading.Thread.start") as worker:
             self.assertFalse(m.downloads.start("demo", "1")["ok"])
             worker.assert_not_called()
+
+    def test_complete_parts_only_need_space_for_assembly_on_restart(self):
+        from eclipse_mod import eclipse
+        base = self.manager.runtime
+        m = eclipse.EclipseManager(base, base, base, base)
+        m.recipes = {"demo": dict(self.recipe, appid="1")}
+        m.game = lambda appid,slug: {"mod_slug": slug, "can_install": True}
+        job = self.job()
+        job.root.mkdir(parents=True)
+        for i, start in enumerate(range(0, len(self.data), 64)):
+            job.part(i).write_bytes(self.data[start:start+64])
+        with patch("shutil.disk_usage", return_value=SimpleNamespace(free=64*1024**2+len(self.data))), \
+             patch.object(eclipse, "open_url", side_effect=AssertionError("offline")):
+            self.assertTrue(m.downloads.start("demo", "1")["ok"])
+            self.wait_jobs(m)
+            self.assertEqual(m.downloads.status()["cached"], ["demo"])
+
+    def test_space_reservation_requires_all_parts_and_keeps_hash_verification(self):
+        from eclipse_mod import eclipse
+        base = self.manager.runtime
+        m = eclipse.EclipseManager(base, base, base, base)
+        job = self.job(lambda _: self.fail("offline"))
+        job.root.mkdir(parents=True)
+        job.part(-1).write_bytes(self.data[:-1])
+        self.assertEqual(m.downloads.required_space([self.recipe]), 2*len(self.data))
+        job.part(-1).write_bytes(self.data[::-1])
+        self.assertEqual(m.downloads.required_space([self.recipe]), len(self.data))
+        with self.assertRaisesRegex(ValueError, "손상"):
+            job.run()
+        self.assertFalse(self.target.exists())
 
     def test_cached_archive_does_not_require_disk_space_again(self):
         from eclipse_mod import eclipse

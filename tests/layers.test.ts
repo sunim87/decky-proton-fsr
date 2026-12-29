@@ -800,6 +800,49 @@ test("Fix3 dormant MLFG cannot remove the Opti LSFG wrapper",async()=>{
   const plan=comboPlan(g,t.read(),t.read(),{...defaults,fsr:false,mlfg:true},st);
   assert.equal(plan.text,t.read());
 });
+for (const disconnect of [false,true]) test("Audit3 verify an exact shortcut restore with a separate launcher, lost reply="+disconnect,async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  setup();
+  const sc={...g,shortcut:true}, saved={name:sc.name,before:"--game",after:"mako-run %command% --game",pending:false};
+  localStorage.setItem("decky-fsr:v1:15:shortcut:"+sc.id+":undo",JSON.stringify(saved));
+  let value=saved.after, writes=0;
+  w.SteamClient.Apps={
+    RegisterForAppDetails:(_id:number,cb:Function)=>cb({strShortcutLaunchOptions:value,strShortcutExe:"flatpak"}),
+    SetShortcutLaunchOptions:(_id:number,next:string)=>{
+      writes++;
+      value=next;
+      if(disconnect) throw Error("disconnected");
+    },
+  };
+  const undo=commitCombo(sc,value,saved.before,true,15,saved);
+  if(disconnect){
+    await assert.rejects(undo,/disconnected/);
+    assert.deepEqual(backup(sc),saved);
+    assert.equal(await confirmCombo(sc,value,15),true);
+  }else await undo;
+  assert.equal(value,saved.before);
+  assert.equal(writes,1);
+  assert.equal(backup(sc),null);
+});
+
+for (const mod of ["","O"]) for (const restore of [true,false])
+  test("Audit17 an intervening journal keeps undo intact "+mod+" restore="+restore,async ctx=>{
+    ctx.mock.method(verificationClock,"wait",async()=>{});
+    const t=setup(), apps=w.SteamClient.Apps, send=apps.SetAppLaunchOptions;
+    if (mod) await t.change(mod);
+    if (restore) await t.change("C");
+    const prior=backup(g), key="decky-fsr:layers:1:15:123:saving";
+    const newer=JSON.stringify({raw:null,next:{base:"-manual"},combo:false,undo:null});
+    apps.SetAppLaunchOptions=async (id:number,value:string)=>{
+      await send(id,value);
+      localStorage.setItem(key,newer);
+      return true;
+    };
+    await assert.rejects(t.change("C",restore),/적용 기록/);
+    assert.equal(localStorage.getItem(key),newer);
+    if (restore) assert.deepEqual(backup(g),prior);
+    else assert.equal(backup(g)?.pending,true);
+  });
 for (const kind of ["O","E","C"]) {
   test("Fix4 preserve a newer recovery record during a Steam reply " + kind,async()=>{
     const t=setup();
