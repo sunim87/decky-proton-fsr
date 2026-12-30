@@ -229,10 +229,11 @@ function argumentWords(words: Word[]) {
 
 // A copied Steam option can point to a different user's home on the previous device.
 const homePrefix = /^\/(?:var\/)?home\/(?!\.{1,2}\/)[^/]+(?=\/)/;
+const cleanPath = (value: string) => value.replace(/\/(?:\.?\/)+/g, "/");
 function rendererOf(value: string, status: Pick<Status,"makopath">, replace: boolean): "mako" | "lsfg" | "" {
   // A redundant slash or /./ does not change a Linux path. Do not resolve
   // /../ through a directory that could be a symlink on the user's device.
-  value = value.replace(/\/(?:\.?\/)+/g, "/");
+  value = cleanPath(value);
   const home = status.makopath.replace(/\/\.local\/bin\/mako-run$/, "");
   const dirs = [home, "~", "$HOME"].filter(Boolean);
   // SteamOS may expose the same user home through /home and /var/home.
@@ -276,13 +277,14 @@ export interface Plan {
 }
 import { wrapZenless, zenlessMode, unwrapZenless } from "./zenless";
 
-// Only inspect executables before the Steam placeholder, never game arguments
-// or operands of env. Retain the exact path and quoting supplied by the user.
+// Opti and Eclipse also accept a separately quoted placeholder. Recognize it
+// for inspection only, without relaxing Combo's rewrite checks.
+const commandIndex = (words: Word[]) =>
+  words.findIndex(w => w.raw === command || w.raw === '"%command%"' || w.raw === "'%command%'");
+
 function frameTokens(text: string, status?: Pick<Status,"makopath">) {
   const words = tokenize(unwrapZenless(text));
-  // Opti and Eclipse also accept a separately quoted placeholder. Protect
-  // the preceding renderer even when Combo cannot safely rewrite that syntax.
-  const at = words.findIndex(w => w.raw === command || w.raw === '"%command%"' || w.raw === "'%command%'");
+  const at = commandIndex(words);
   if (at < 0) return [];
   const prefix = normalizedPrefix(words, at);
   const { operands } = inspectEnv(prefix);
@@ -511,7 +513,7 @@ function inspectEnv(prefix: Word[]) {
 export function launchChanges(before: string, after: string) {
   function groups(text: string) {
     const words = tokenize(unwrapZenless(text));
-    const at = words.findIndex(w => w.raw === command);
+    const at = commandIndex(words);
     const prefix = at < 0 ? [] : normalizedPrefix(words, at);
     const {operands} = inspectEnv(prefix);
     const map = new Map<string,string[]>();
@@ -558,7 +560,7 @@ export function launchChanges(before: string, after: string) {
 export function launchLabels(before: string, after: string): string[] {
   const prefix = (text: string) => {
     const words = tokenize(unwrapZenless(text));
-    const at = words.findIndex(w => w.raw === command);
+    const at = commandIndex(words);
     if (at < 0) return [];
     const list = normalizedPrefix(words, at);
     const {operands} = inspectEnv(list);
@@ -585,6 +587,38 @@ export function launchLabels(before: string, after: string): string[] {
 // Diagnostics, OptiScaler and Eclipse must agree on the complete switch.
 export const rendererFlag = /^--?(?:(?:(?:force|use)-)?(?:dx|d3d|directx)(11|12)|(?:force-)?vulkan)$/i;
 
+const dllAssignment = /^(?:--(?:env|setenv)=|-e=?)?(?:PROTON_)?FSR4_UPGRADE=(.*)$/;
+function sharedDllIn(prefix: Word[], operands: Set<Word>, path: string) {
+  if (!path) return false;
+  const home = homePrefix.exec(path)?.[0];
+  return prefix.some(word => {
+    if (operands.has(word)) return false;
+    const match = dllAssignment.exec(word.value);
+    if (!match) return false;
+    const value = cleanPath(match[1]);
+    if (value === path) return true;
+    if (!home) return false;
+    if (word.expandable && /^(?:~|\$HOME)\//.test(value))
+      return home + value.slice(value.indexOf("/")) === path;
+    return value === (path.startsWith("/var/") ? path.slice(4) : "/var" + path);
+  });
+}
+
+export function referencesDll(source: string, path: string) {
+  try {
+    const words = tokenize(unwrapZenless(source));
+    const at = commandIndex(words);
+    const prefix = normalizedPrefix(words, at < 0 ? words.length : at);
+    const { operands } = inspectEnv(prefix);
+    // A shell wrapper may carry the entire command inside a single argument.
+    return sharedDllIn(prefix, operands, path) ||
+      prefix.some((w,i) => /^-[a-z]*c$/.test(prefix[i-1]?.value) && w.value.includes(path));
+  } catch {
+    // Retain the conservative deletion warning for opaque shell commands.
+    return source.includes(path) || source.includes(path.replace(/'/g, "'\\''"));
+  }
+}
+
 export function optionWarnings(source: string, status: Status): string[] {
   return inspectOptions(source, status).warnings;
 }
@@ -607,8 +641,9 @@ export function inspectOptions(source: string, status: Status) {
     words.length && (keyOf(words[0]) || rendererOf(words[0].value,status,true) || envProgram.test(words[0].value)) ? words : [];
   const seen = new Map<string,string>();
   const dlls = new Map<string,string>();
-  let mako = 0, lsfg = 0, mlfg = false, missingDll = false;
+  let mako = 0, lsfg = 0, mlfg = false;
   const env = inspectEnv(prefix);
+  const missingDll = status.state !== "installed" && sharedDllIn(prefix, env.operands, status.path);
   for (const word of prefix) {
     if (env.operands.has(word)) continue;
     const embedded = /^(?:--(?:env|setenv)=|-e=?)([A-Za-z_]\w*)=(.*)$/.exec(word.value);
@@ -621,8 +656,6 @@ export function inspectOptions(source: string, status: Status) {
     }
     const value = embedded?.[2] ?? word.value.slice(key.length + 1);
     const canonical = fsrKeys.test(key) || fgKeys.test(key) ? key.replace(/^PROTON_/, "") : key;
-    if (canonical === "FSR4_UPGRADE" && status.path && value === status.path && status.state !== "installed")
-      missingDll = true;
     if (canonical === "MLFG_UPGRADE" && value === "1") mlfg = true;
     if (seen.has(canonical)) issues.add(canonical + (seen.get(canonical) === value ? " 중복" : " 값 충돌"));
     seen.set(canonical,value);

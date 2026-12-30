@@ -82,6 +82,18 @@ class OverlayTests(unittest.IsolatedAsyncioTestCase):
         self.p.hud.file.write_text("{}")
         self.assertFalse(await self.p.overlay_verify("settings", [other, 1], value))
 
+    async def test_missing_reply_cannot_confirm_a_numeric_override_as_enabled(self):
+        self.assertTrue(await self.p.overlay_enable(True))
+        editor, _ = await self.p.get_settings(True)
+        old = {"perAppSetting": {"123": {"index": 2, "overwrite": 1}}}
+        self.assertTrue(await self.p.set_settings(old, [editor, 1]))
+        self.assertFalse((await self.p.overlay_game_profiles())["123"]["overwrite"])
+        proposed = {"perAppSetting": {"123": {"overwrite": True, "index": 2}}}
+        self.assertFalse(await self.p.overlay_verify("settings", [editor, 2], proposed))
+        self.assertTrue(await self.p.set_settings(proposed, [editor, 3]))
+        reordered = {"perAppSetting": {"123": {"index": 2, "overwrite": True}}}
+        self.assertTrue(await self.p.overlay_verify("settings", [editor, 3], reordered))
+
     async def test_unknown(self):
         await self.p.overlay_enable(True)
         self.path.write_text("custom")
@@ -929,6 +941,25 @@ class OverlayTests(unittest.IsolatedAsyncioTestCase):
         self.p.hud.update()
         await self.p.overlay_enable(False)
         self.assertEqual(self.path.read_text(),raw)
+
+    async def test_unload_retries_failed_disable_only_for_unchanged_own_hud(self):
+        original = main.STEAM_CONFIG[2][-1].encode()
+        for edited in (False, True):
+            with self.subTest(edited=edited):
+                self.path.write_bytes(original)
+                await self.p._main()
+                await self.p.overlay_enable(True)
+                await self.p.SetOverwriteConfig(2, "fps")
+                self.p.hud.update()
+                with patch.object(self.p.hud, "update", side_effect=PermissionError()):
+                    await self.p.overlay_enable(False)
+                self.assertTrue(self.path.read_bytes().startswith(b"# decky_proton_fsr="))
+                expected = original
+                if edited:
+                    expected = self.path.read_bytes() + b"\ncpu_stats"
+                    self.path.write_bytes(expected)
+                await self.p._unload()
+                self.assertEqual(self.path.read_bytes(), expected)
 
     async def test_unknown_plugin_permissions_are_distinct_from_a_known_conflict(self):
         with patch.object(Path,"iterdir",side_effect=PermissionError()):

@@ -547,6 +547,43 @@ class OptiIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertIn("이클립스", result["error"])
         self.assertEqual(before, self.snapshot())
 
+    async def test_profile_restore_respects_eclipse_ownership(self):
+        args = (str(self.game), str(self.game.parent), "Test")
+        ini = self.game / installer.INI_NAME
+        with patch.object(self.api, "get_auto_plan", return_value={"plan": {}}):
+            initial = await self.api.config_profiles(*args)
+            self.assertTrue(initial["ok"], initial)
+            saved = await self.api.config_profiles(*args, "save", "A", initial["revision"])
+            self.assertTrue(saved["ok"], saved)
+            ini.write_bytes(ini.read_bytes() + b"\n[Framerate]\nFramerateLimit=45\n")
+            preview = await self.api.config_profiles(*args)
+            self.assertTrue(preview["slots"][0]["changes"])
+            self.overlap(installer.INI_NAME)
+            before = self.snapshot()
+            result = await self.api.config_profiles(*args, "restore", "A", preview["revision"])
+            self.assertFalse(result["ok"], result)
+            self.assertIn("이클립스", result["error"])
+            self.assertEqual(before, self.snapshot())
+            # A second plugin can claim the INI after the initial check.
+            self.overlap(installer.INI_NAME, "prefix")
+            with patch.object(installer, "require_game_stopped",
+                              side_effect=lambda *_: self.overlap(installer.INI_NAME)):
+                late = await self.api.config_profiles(*args, "restore", "A", preview["revision"])
+            self.assertFalse(late["ok"], late)
+            self.assertIn("이클립스", late["error"])
+            self.assertEqual(before, self.snapshot())
+            self.overlap(installer.INI_NAME, "prefix")
+            restored = await self.api.config_profiles(*args, "restore", "A", preview["revision"])
+            self.assertTrue(restored["ok"], restored)
+            self.assertEqual(restored["count"], 1)
+
+    async def test_profile_rejects_replaced_proxy(self):
+        (self.game / "dxgi.dll").write_bytes(b"OptiScaler replaced")
+        with patch.object(self.api, "get_auto_plan", return_value={"plan": {}}):
+            result = await self.api.config_profiles(str(self.game), str(self.game.parent), "Test")
+        self.assertFalse(result["ok"], result)
+        self.assertIn("DLL", result["error"])
+
     async def test_optional_removals(self):
         self.overlap("dinput8.dll")
         self.assertIn("이클립스", (await self.api.remove_reframework(str(self.game)))["error"])

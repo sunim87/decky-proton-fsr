@@ -4,7 +4,7 @@
 
 Configure **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from the SteamOS Quick Access menu. Decky Proton FSR shows how your selections fit into the game’s existing launch options before saving them to Steam. You can undo individual changes later.
 
-**[Download v0.1.10 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.10/Decky-Proton-FSR-v0.1.10.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.10)
+**[Download v0.1.11 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.11/Decky-Proton-FSR-v0.1.11.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.11/Decky-Proton-FSR-v0.1.11.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.11)
 
 <!-- screenshots:start -->
 | Combo · FSR and MAKO | Eclipse · Downloads | Overlay · CPU |
@@ -26,19 +26,20 @@ These screenshots show v0.1.10 running with sample game data in a simulated Stea
 
 ## Install or update
 
-1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.10.zip** from the link above. Leave the ZIP intact. GitHub’s **Source code** archives are for developers.
+1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.11.zip** from the link above. Leave the ZIP intact. GitHub’s **Source code** archives are for developers.
 2. In Decky settings, turn on **General → Developer Mode**. Then go to **Developer → Install Plugin from ZIP File** and select the ZIP you downloaded.
 3. In Gaming Mode, open the Quick Access menu and select **Decky → Decky Proton FSR**. The four tabs are at the top. Select the gear icon in the upper right to open **Manage**.
 
 Before updating, pause any mod downloads or let them finish. Keep the plugin’s settings folder so you retain your game profiles and backups.
 
-## What changed in v0.1.10
+## What changed in v0.1.11
 
-- **[Combo](#combo)** shows whether your selections match the launch options in Steam and which options will remain if you remove the combo. If restoring the previous command would enable both MAKO and LSFG-VK or require a missing shared DLL, the plugin stops and keeps your backup.
-- **[Opti](#opti)** compares the installed version with the one you selected. It flags missing or modified DLLs and tells you when launch options still need to be restored. If a v10 installation seems stuck, you can check its progress without restarting it.
-- **[Eclipse](#eclipse)** keeps progress and controls visible for each game when you download several mods at once. Reopen a game’s details to see which mod release is downloading and which game version it supports.
-- **[Overlay](#overlay)** shows how many options are active in each category and lets you reorder items. If Steam rejects a level change, the last confirmed level stays selected.
-- **[Manage](#manage)** lists games that need attention first. Select **Show full command** to compare the current command with the one you’d restore. Scroll with the D-pad and press **B** to collapse the preview.
+- **DeckyHub** can now identify the source repository from the installation ZIP. The plugin name and settings folder are unchanged.
+- **[Combo](#combo), [Opti](#opti), and [Eclipse](#eclipse)** now check whether Steam still identifies the game as a Steam game or a non-Steam shortcut after saving launch options. If that changes, the plugin keeps your recovery record and leaves the save unconfirmed.
+- **[Manage](#manage)** recognizes the shared FSR DLL even when its path starts with `~`, `$HOME`, or `/var/home`. Launch previews also distinguish settings from game arguments when `%command%` is quoted.
+- **[Opti](#opti)** checks the installed DLL before changing a profile and won’t overwrite an `OptiScaler.ini` file managed by Eclipse.
+- **[Eclipse](#eclipse)** stops if another operation replaces a backup record during installation or recovery. A download canceled while waiting for a server response now appears as canceled.
+- **[Overlay](#overlay)** verifies saved settings more carefully after a lost response. If turning it off fails to restore the Steam overlay, the plugin retries on unload only if the session and file are unchanged.
 
 [Browse all releases](https://github.com/sunim87/decky-proton-fsr/releases)
 
@@ -242,7 +243,7 @@ The plugin includes **OptiScaler 0.9.5** and **OptiPatcher 0.45**. Updating the 
 
 Checking for updates leaves game files untouched. The build you checked stays selected when you switch between automatic and manual installation for the same game. If a newer build appears before installation, select **Recheck** and review it.
 
-To update the game compatibility notes, go to **Opti → Full settings → Settings → Compatibility list → Download again**. The [wiki snapshot](opti/docs/wiki-audit.md) in v0.1.10 covers 809 games and includes 206 detailed guides. Some games require extra steps or a manual installation.
+To update the game compatibility notes, go to **Opti → Full settings → Settings → Compatibility list → Download again**. The [wiki snapshot](opti/docs/wiki-audit.md) in v0.1.11 covers 809 games and includes 206 detailed guides. Some games require extra steps or a manual installation.
 
 > v10 is a development build. The plugin checks the file size, SHA-256 checksum, and contents of the download. It doesn’t verify a digital signature or test compatibility with your game. If your game requires a signed build, read the compatibility notes before installing.
 
@@ -281,7 +282,7 @@ Under **Full settings → Settings**, you’ll see separate version numbers for 
 
 [Installation and backup guide](eclipse_mod/README.md)
 
-The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) in v0.1.10 covers 62 mod releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Choose the one that matches your version of the game.
+The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) in v0.1.11 covers 62 mod releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Choose the one that matches your version of the game.
 
 1. Select **Refresh games and releases**, then choose a game under **Supported**.
 2. Compare your Steam build with the one the mod supports. If you see **Build mismatch**, check compatibility before continuing.

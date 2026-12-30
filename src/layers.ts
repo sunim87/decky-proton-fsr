@@ -225,7 +225,9 @@ async function confirmJournal(g: Game, current: string, owner: number, inside: b
       : raw ? renderLayers(JSON.parse(raw)) : intent.next.base;
     // Separate launchers permit only a return to the exact backed-up command.
     const restore = intent.combo && intent.next.combo === undefined && prior?.before === current;
-    const check = await verifyLaunchWrite(g, before, current, valid, restore);
+    // Old shortcut backups can predate Steam's shortcut list.
+    const shortcut = restore && g.shortcut ? gameFor(String(g.id)).shortcut : g.shortcut;
+    const check = await verifyLaunchWrite(g, before, current, valid, restore, shortcut);
     return check.confirmed && valid() && reconcileSaved(g, current, true);
   };
   return inside ? verify() : exclusive(g.id,verify);

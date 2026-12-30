@@ -362,6 +362,20 @@ test("malformed backup rows cannot hide a valid shared DLL reference", async () 
   assert.deepEqual(linked(path), [game.name]);
 });
 
+test("DeckyHubFix2 DLL history uses the same home aliases and command boundaries as restoration", () => {
+  const ref = "FSR4_UPGRADE=" + path.replace("/home/deck", "$HOME");
+  const key = "decky-fsr:v1:15:app:10:undo";
+  for (const after of [ref + " %command%", "env " + ref + ' "%command%"',
+    "bash -c 'FSR4_UPGRADE=" + path + " exec \"$@\"' -- %command%"]) {
+    map.set(key,JSON.stringify({name:game.name,before:"",after}));
+    assert.deepEqual(linked(path),[game.name]);
+  }
+  for (const after of ["%command% --note "+path, "env -C "+ref+" %command%", ref+".bak %command%"]) {
+    map.set(key,JSON.stringify({name:game.name,before:ref+" %command%",after}));
+    assert.deepEqual(linked(path),[]);
+    assert.deepEqual(linked(path,true),[game.name]);
+  }
+});
 test("shared DLL removal distinguishes backup-only references across accounts", () => {
   const before = "PROTON_FSR4_UPGRADE="+path+" %command%";
   const after = "PROTON_FSR4_UPGRADE=1 %command%";

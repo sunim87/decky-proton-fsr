@@ -46,6 +46,26 @@ test("only an exact missing shared DLL reference blocks restoration", () => {
   assert.equal(inspectOptions(upgrade+".user %command%",missing).restoreBlock,"");
   assert.equal(inspectOptions("%command% --title "+upgrade,missing).restoreBlock,"");
 });
+test("DeckyHubFix2 shared DLL restore checks SteamOS home aliases without expanding literal text", () => {
+  const missing: Status = {...deck, state:"missing"};
+  for (const home of ["~", "$HOME", '"${HOME}"', "/var/home/deck", "/home/deck/."]) {
+    const source = upgrade.replace("/home/deck", home) + " %command%";
+    assert.equal(inspectOptions(source,missing).missingDll,true,source);
+  }
+  for (const home of ["'~'", "'$HOME'", "/home/other", "/tmp/../home/deck"])
+    assert.equal(inspectOptions(upgrade.replace("/home/deck", home)+" %command%",missing).missingDll,false,home);
+});
+test("DeckyHubFix2 quoted Steam placeholders separate applied features from game arguments", () => {
+  for (const pivot of ['"%command%"', "'%command%'"]) {
+    const original = pivot + " --title mako-run";
+    const after = "PROTON_FSR4_MODEL=int8_lite ~/.lsfg " + original;
+    assert.deepEqual(launchLabels(original,after), ["FSR 4 · INT8 Lite","LSFG-VK"]);
+    assert.deepEqual(launchChanges(original,after), {
+      added:["업스케일러 모델","LSFG-VK"], removed:[], modified:[], kept:["게임 인수"],
+    });
+    assert.throws(() => combine(after,defaults,deck), /따옴표/);
+  }
+});
 test("compare actual launch prefixes and preserve mod and external wrapper labels", () => {
   const original = 'WINEDLLOVERRIDES="dxgi=n,b" ~/.lsfg %command% -title "MAKO"';
   const target = upgrade + " PROTON_FSR4_MODEL=int8_lite " + original;

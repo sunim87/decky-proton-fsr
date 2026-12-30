@@ -112,6 +112,7 @@ class Transfer:
             headers = {"Range": f"bytes={first}-{end-1}"} if ranged else {}
             try:
                 with self.request(headers) as response:
+                    self.check()  # A cancellation can arrive while waiting for the headers.
                     partial = response.status == 206
                     if partial:
                         if not ranged or response.headers.get("Content-Range") != f"bytes {first}-{end-1}/{self.size}":
@@ -165,6 +166,7 @@ class Transfer:
             self.check()
             try:
                 with self.request({"Range":"bytes=0-0"}) as r:
+                    self.check()
                     if r.status == 200:
                         return False
                     if r.status == 206 and r.headers.get("Content-Range") == f"bytes 0-0/{self.size}":

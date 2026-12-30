@@ -172,6 +172,18 @@ class TransferTests(unittest.TestCase):
         self.job(lambda _:Response(self.data)).run()
         self.assertEqual(self.target.read_bytes(),self.data)
 
+    def test_accepted_cancel_takes_priority_over_late_range_error(self):
+        for part in (64, 512):
+            with self.subTest(part=part), patch.object(transfer, 'PART', part):
+                def request(headers):
+                    self.assertTrue(job.control(job.token, 'cancel'))
+                    return Response(b'x', 1, 2, len(self.data))
+                job = self.job(request)
+                with self.assertRaises(transfer.Cancelled):
+                    job.run()
+                self.assertFalse(job.root.exists())
+                self.assertFalse(self.target.exists())
+
     def test_retry_resumes_only_broken_part(self):
         def request(headers):
             r=self.request(headers)

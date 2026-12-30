@@ -162,7 +162,7 @@ def build(*, live=False):
           and FOLDER.encode() in js, "Build JS first")
     files = {
         "plugin.json": (PROJECT / "plugin.json").read_bytes(),
-        "package.json": json.dumps({k: PKG[k] for k in ("name", "version", "type", "description")},
+        "package.json": json.dumps({k: PKG[k] for k in ("name", "version", "repository", "type", "description")},
                                    ensure_ascii=False, indent=2).encode(),
         "dist/index.js": js,
         "main.py": (PROJECT / "main.py").read_bytes(),
@@ -196,6 +196,9 @@ def build(*, live=False):
         with ZipFile(out) as z:
             check(z.testzip() is None, "ZIP CRC failed")
             check(z.namelist() == [FOLDER+"/"+n for n in files], "Bad layout")
+            package = json.loads(z.read(f"{FOLDER}/package.json"))
+            check(package.get("repository") == "https://github.com/sunim87/decky-proton-fsr",
+                  "Missing or incorrect DeckyHub repository in packaged package.json")
             check(not any(n.lower().endswith((".dll", ".exe", ".bin")) for n in z.namelist()), "Bundled binary")
             z.extractall(folder)
         home = folder / "deck"

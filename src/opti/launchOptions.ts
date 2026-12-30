@@ -582,7 +582,8 @@ export async function writeLaunchOptions(
     return { state: "unconfirmed", current: initial?.value ?? null };
   }
   if(!active() || owner !== account())return {state:"refused",current:before};
-  if (before!==value && !canSet(optionGame(appid)))
+  const game = optionGame(appid);
+  if (before!==value && !canSet(game))
     throw Error("Steam 시작 옵션 저장 API를 사용할 수 없습니다.");
   const rejected=beforeWrite?.();
   if (before!==value && await sendOptions(appid,value)===false) {
@@ -590,7 +591,7 @@ export async function writeLaunchOptions(
     return { state: "refused", current: before };
   }
   if (before === value) return {state:"confirmed",current:before};
-  const check = await verifyLaunchWrite(optionGame(appid), before, value, () => active() && owner === account());
+  const check = await verifyLaunchWrite(game, before, value, () => active() && owner === account());
   return { state: check.confirmed ? "confirmed" : "unconfirmed", current: check.current };
 }
 

@@ -149,7 +149,10 @@ def _managed_install(target):
         raise ValueError("이 플러그인으로 설치한 게임의 DLL과 설정 파일을 확인하세요.")
     installer._check_install_record(target, manifest)
     installer.require_base_runtime(target, manifest)
-    if installer.detect(target)["extra_proxies"]:
+    detected = installer.detect(target, include_fsr4=False)
+    if not detected["managed"]:
+        raise ValueError("이 플러그인으로 설치한 게임의 DLL과 설정 파일을 확인하세요.")
+    if detected["extra_proxies"]:
         raise ValueError("중복된 OptiScaler DLL을 먼저 정리하세요.")
     return manifest
 

@@ -1217,6 +1217,10 @@ class Overlay:
             # Decky may be stopped again before the first watcher tick. Its
             # predecessor could still have a recoverable HUD on disk.
             self.probe()
+        elif self.path is None and self.last_written and _overlay_path() == self.last_written[0]:
+            # A failed disable clears path and the startup preference. At
+            # unload retry only the same live session, with the edit guard.
+            self.path = self.last_written[0]
         if self.path:
             # update(restore=True) already checks ownership and our own marker.
             # A new installation of Neo may exist but not have written yet.
@@ -1387,7 +1391,14 @@ class Plugin(OptiPlugin, EclipsePlugin):
                 not h.accept_write(target, ticket, check=True)):
             return False
         if target == "settings":
-            return not h.save_error and h.own_file and h.values == value and h.read_file() == h.saved_raw
+            # Python equates True with 1, but both editors and profile
+            # recovery require real JSON booleans. Ignore key order only.
+            try:
+                return (not h.save_error and h.own_file and
+                        json.dumps(h.values, sort_keys=True) == json.dumps(value, sort_keys=True) and
+                        h.read_file() == h.saved_raw)
+            except (OSError, ValueError, TypeError, RecursionError):
+                return False
         if target == "all":
             return not h.invalid_levels and h.configs == value
         return target not in h.invalid_levels and h.configs[target] == value

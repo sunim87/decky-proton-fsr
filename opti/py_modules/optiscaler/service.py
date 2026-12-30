@@ -1592,6 +1592,8 @@ class OptiScalerService:
                 if recommendation.get("missing_pin"):
                     raise ValueError("고정한 위키 항목을 확인한 후 프로필을 다시 열어 주세요.")
                 self._check_selection(game_path, recommendation.get("selected_entry"))
+                if action == "restore":
+                    self._check_eclipse_paths(target, [INI_NAME])
 
             async with self._mutation_lock:
                 if action in ("save", "restore"):

@@ -37,7 +37,7 @@ Close the game and select it under **Opti → Games**. Both installers show the 
 - For Onimusha: Way of the Sword, the plugin uses REFramework to load the FSR 4.1.2 Lite libraries from a separate folder. This preserves the game’s original FidelityFX DLLs.
 - On Steam Deck, the default settings for Cyberpunk 2077 keep DLSS frame generation input enabled and disable frame generation output. This helps reduce repeated warnings about frame counts.
 - The log summary shows separate counts for errors and warnings. Open **Errors & warnings** to see up to 25 recent issues.
-- The [wiki snapshot](defaults/wiki-snapshot.json) in v0.1.10 covers 809 games and includes 206 detailed guides. Some games require extra steps or a manual installation.
+- The [wiki snapshot](defaults/wiki-snapshot.json) in v0.1.11 covers 809 games and includes 206 detailed guides. Some games require extra steps or a manual installation.
 - The plugin sets **Home** as the menu key for REFramework and **Insert** for OptiScaler. The REFramework menu stays closed when the game starts.
 - Save your settings and restart the game for changes to take effect. Live editing is disabled.
 

@@ -45,6 +45,7 @@ const conflict = "시작 옵션이 작업 중 변경되었습니다. 기존 옵�
 async function writeAndVerify(pending: Task) {
   const { appid, task_id, phase } = pending;
   const owner = account();
+  const game = optionGame(appid);
   if (pending.owner != null && pending.owner !== owner) throw Error("Steam 계정이 변경되었습니다.");
   const blocked = () => phase === "restore_launch_pending" && restoreBlocked(appid);
   if (blocked()) throw Error("게임 종료 후 복구 가능");
@@ -53,7 +54,7 @@ async function writeAndVerify(pending: Task) {
     let current = await currentLaunchOptions(appid);
     if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
     if (pending.spec) {
-      await recoverMod(optionGame(appid), current, owner, phase + "/" + task_id);
+      await recoverMod(game, current, owner, phase + "/" + task_id);
       if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
     }
     const change = pending.spec
@@ -72,7 +73,8 @@ async function writeAndVerify(pending: Task) {
     if (!allowed.includes(current)) throw new Error(conflict);
     if (!change) checkLegacyFrames(current,options);
     if (!unchanged(pending, await launchTask(appid))) throw new Error("시작 옵션 작업이 변경되었습니다.");
-    if (owner !== account() || (await currentLaunchOptions(appid)) !== current || owner !== account())
+    if (owner !== account() || (await currentLaunchOptions(appid)) !== current || owner !== account() ||
+        game.shortcut !== optionGame(appid).shortcut)
       throw Error(conflict);
     // Account and option reads can outlive a game launch. Leave the journal
     // pending until Steam confirms the target has stopped.
@@ -84,7 +86,7 @@ async function writeAndVerify(pending: Task) {
         rejected?.();
         throw new Error("Steam 시작 옵션 설정에 실패했습니다.");
       }
-      const check = await verifyLaunchWrite(optionGame(appid), current, options, () => owner === account());
+      const check = await verifyLaunchWrite(game, current, options, () => owner === account());
       if (owner !== account() || (check.current !== null && !allowed.includes(check.current))) throw Error(conflict);
       if (!check.confirmed)
         throw new Error("Steam 시작 옵션 저장을 확인하지 못했습니다. 게임 속성을 확인하고 다시 시도하세요.");

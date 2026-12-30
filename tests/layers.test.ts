@@ -107,6 +107,28 @@ function setup(initial = original, status = st) {
     },
   };
 }
+for (const tab of ["C", "O", "E"]) test("DeckyHubFix2 Steam type change during a write stays unconfirmed " + tab, async ctx => {
+  ctx.mock.method(verificationClock, "wait", async () => {});
+  const t = setup(), apps = w.SteamClient.Apps, send = apps.SetAppLaunchOptions;
+  let writes = 0;
+  apps.SetAppLaunchOptions = async (id: number, value: string) => {
+    writes++;
+    await send(id,value);
+    w.collectionStore = { localGamesCollection:{ allApps:[{appid:id,app_type:1073741824}] } };
+    apps.RegisterForAppDetails = (_:number,cb:Function) => cb({strLaunchOptions:value,strShortcutLaunchOptions:value});
+    return true;
+  };
+  try {
+    if (tab === "O") {
+      const wanted = launchOptionFor("dxgi.dll");
+      const result = await saveOpti(id,original,mergeLaunchOptions(original,wanted),()=>true,{wanted});
+      assert.equal(result.state,"unconfirmed");
+    } else await assert.rejects(t.change(tab),/확인하지 못/);
+    assert.equal(writes,1);
+    if (tab === "C") assert.equal(backup(g)?.pending,true);
+    else assert.ok(localStorage.getItem("decky-fsr:layers:1:15:123:saving"));
+  } finally { delete w.collectionStore; }
+});
 for (const add of orders)
   test("tabs " + add + " with every removal order", async ctx => {
     // Exercise all 216 layer transitions without waiting three seconds per edit.

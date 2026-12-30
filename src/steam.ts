@@ -1,7 +1,7 @@
 import { language } from "./locale/language";
 import { callable } from "@decky/api";
 import { Router } from "@decky/ui";
-import { settings, type Status, type Settings } from "./commands";
+import { referencesDll, settings, type Status, type Settings } from "./commands";
 
 const requestStatus = callable<[number], Status>("get_status");
 // Track overlapping status requests only for the duration of a save.
@@ -345,7 +345,10 @@ export const verificationClock = {
 };
 export async function verifyLaunchWrite(
   g: Game, before: string, wanted: string, valid: () => boolean, restore = false,
+  shortcut = g.shortcut,
 ): Promise<{ confirmed: boolean; current: string | null; reverted: boolean }> {
+  // Identical strings in the normal and shortcut fields cannot confirm each other.
+  const sameTarget = () => valid() && optionGame(String(g.id)).shortcut === shortcut;
   const start = performance.now();
   let current: string | null = null;
   let matches = 0;
@@ -357,10 +360,10 @@ export async function verifyLaunchWrite(
     // A slow RPC can consume the next slot. Avoid two back-to-back
     // samples of the same cached event when the client reconnects.
     await verificationClock.wait(start, Math.max(offset, lastRead + 500 - start));
-    if (!valid()) return {confirmed:false,current:null,reverted:false};
+    if (!sameTarget()) return {confirmed:false,current:null,reverted:false};
     const snap = await readOptions(g, account(), readers);
     lastRead = performance.now();
-    if (!valid()) return {confirmed:false,current:null,reverted:false};
+    if (!sameTarget()) return {confirmed:false,current:null,reverted:false};
     current = snap && !snap.disk && (!snap.launcher || restore) ? snap.value : null;
     if (current !== null && current !== before && current !== wanted) return failed();
     matches = current === wanted ? matches + 1 : 0;
@@ -429,10 +432,7 @@ export function matchesApplied(b: Backup, value: string) {
 }
 export function usesDll(b: Backup | null, path: string, backupOnly = false): boolean {
   if (!b || !path) return false;
-  // Also match the shell-escaped spelling generated for homes such as O'Neil.
-  const escaped = path.replace(/'/g, "'\\''");
-  const contains = (value?: string) =>
-    typeof value === "string" && (value.includes(path) || value.includes(escaped));
+  const contains = (value?: string) => typeof value === "string" && referencesDll(value, path);
   const applied = contains(b.after) || (b.pending === true && contains(b.previousAfter ?? b.before));
   return backupOnly ? !applied && contains(b.before) : applied;
 }
@@ -573,6 +573,7 @@ export async function commit(
       }
     } else await verifySource(g, expected, expectedAccount, restore);
     if (key(g) + ":undo" !== k) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
+    const shortcut = optionGame(String(g.id)).shortcut;
     const setter = writer(g);
     if (!setter) throw Error("Steam에서 쓰기를 지원하지 않습니다. 복사를 사용하세요.");
     const prior = checkedBackup(g);
@@ -613,7 +614,7 @@ export async function commit(
       throw Error("Steam에서 변경을 거절했습니다.");
     }
     const sameOwner = () => key(g) + ":undo" === k;
-    const verified = await verifyLaunchWrite(g, expected, next, sameOwner, restore);
+    const verified = await verifyLaunchWrite(g, expected, next, sameOwner, restore, shortcut);
     if (!sameOwner()) throw Error("Steam 계정이 바뀌었습니다. 원래 계정에서 저장 결과를 확인하세요.");
     if (!verified.confirmed) {
       if (verified.reverted) throw Error("Steam 시작 옵션이 저장 직후 원래 값으로 돌아갔습니다.");

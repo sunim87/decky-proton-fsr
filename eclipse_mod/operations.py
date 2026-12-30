@@ -147,6 +147,12 @@ def file_identity(path):
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_mode)
 
 
+def verify_journal(path, identity):
+    # A second instance may have changed recovery ownership during long copies.
+    if identity is None or file_identity(path) != identity:
+        raise ValueError('백업 내용이 변경되었습니다. 새로고침 후 다시 확인하세요.')
+
+
 def selected_game(manager, appid, slug):
     game = manager.game(appid)
     if game and game.get('mod_slug') != slug:
@@ -259,6 +265,7 @@ def wait_for_launch(path, state, phase):
 
 def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None, expected_build=None, expected_path=None):
     journal = None
+    journal_identity = None
     work = None
     wrote_journal = False
     backups_started = []
@@ -403,7 +410,10 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 raise ValueError('원본 백업 검증 실패: '+backup['path'])
         for backup in backups_started:
             verify_backup(backup)
+        if file_identity(journal) is not None:
+            raise ValueError('기존 백업이 있습니다. 먼저 원상 복구하세요.')
         save(journal,state);wrote_journal=True
+        journal_identity=file_identity(journal)
         # Always recheck the first commit, then throttle full Steam scans.
         checked = float('-inf')
         manager.update('apply','게임 폴더에 복사 중',90);copied=0
@@ -416,6 +426,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                     checked = time.monotonic()
                 manager.update('apply','원본 파일 제외 중 · '+target.name)
                 verify_backup(entry)
+                verify_journal(journal, journal_identity)
                 verify_target(roots, entry, plan['identity']).unlink(missing_ok=True)
                 continue
             target.parent.mkdir(parents=True,exist_ok=True)
@@ -427,8 +438,10 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                     check_install(manager, game, slug, roots, recipe)
                     checked = time.monotonic()
                 verify_backup(entry)
+                verify_journal(journal, journal_identity)
                 verify_target(roots, entry, plan['identity'])
                 os.chmod(tmp,entry['mode']);os.replace(tmp,target)
+        verify_journal(journal, journal_identity)
         if state.get('launch_spec'):
             wait_for_launch(journal, state, 'install_launch_pending')
             manager.update('launch','Steam 시작 옵션 적용 중',99)
@@ -438,9 +451,9 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         return {'ok':True}
     except Exception as exc:
         rollback=''
-        if wrote_journal and journal and journal.exists():
+        if journal_identity is not None:
             try:
-                restore(manager,str(appid), rollback=True)
+                restore(manager,str(appid), rollback_identity=journal_identity)
                 rollback=' 원본으로 복구했습니다.'
             except Exception as recover:
                 rollback=' 복구가 필요합니다: '+str(recover)
@@ -483,11 +496,15 @@ def check_restore(manager, appid, state, roots):
     return game.get('build')
 
 
-def restore(manager,appid,rollback=False,owner=None,revision=None):
+def restore(manager,appid,rollback_identity=None,owner=None,revision=None):
     manager.update('restore_check','복구 파일 검사 중',0,str(appid))
     journal=manager.journal(appid)
-    if not journal.exists():
+    journal_identity=file_identity(journal)
+    if journal_identity is None:
         raise ValueError('복구할 백업이 없습니다.')
+    rollback = rollback_identity is not None
+    if rollback:
+        verify_journal(journal, rollback_identity)
     state=json.loads(journal.read_text(encoding='utf8'))
     if not rollback:
         if state.get("launch_owner") is not None and state["launch_owner"] != owner:
@@ -538,7 +555,9 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
     confirm_restore()
     manager.update('restore','원본 복구 중',15)
     state.setdefault('transaction_id', uuid.uuid4().hex)
+    verify_journal(journal, journal_identity)
     state['phase']='restoring';save(journal,state)
+    journal_identity=file_identity(journal)
     for tmp in temps:
         tmp.unlink(missing_ok=True)
     total=sum(backup_path(journal,e,state).stat().st_size for e,_ in plan
@@ -563,16 +582,20 @@ def restore(manager,appid,rollback=False,owner=None,revision=None):
                     confirm_restore()
                     checked = time.monotonic()
                     first_replace = False
+                verify_journal(journal, journal_identity)
                 verify_target(roots, entry, identity)
                 os.replace(tmp,target)
         else:
+            verify_journal(journal, journal_identity)
             target.unlink(missing_ok=True)
+    verify_journal(journal, journal_identity)
     for directory in state.get('created_dirs',[]):
         scope=directory.get('scope','game') if isinstance(directory,dict) else 'game'
         rel=directory['path'] if isinstance(directory,dict) else directory
         folder=inside(roots[scope],rel)
         if folder.is_dir() and not any(folder.iterdir()):
             folder.rmdir()
+    verify_journal(journal, journal_identity)
     if not rollback and (state.get('launch_spec') or state.get('launch_before')!=state.get('launch_after')):
         wait_for_launch(journal, state, 'restore_launch_pending')
         manager.update('launch','Steam 시작 옵션 원상 복구 중',99)
@@ -611,10 +634,13 @@ def pending_launch(manager, appid=None):
 
 
 def finish_launch(manager,appid,task_id=None,phase=None):
-    path=manager.journal(appid);state=json.loads(path.read_text(encoding='utf8'))
+    path=manager.journal(appid)
+    identity=file_identity(path)
+    state=json.loads(path.read_text(encoding='utf8'))
     if ((task_id is not None or phase is not None)
             and (task_id != task_identity(state) or phase != state['phase'])):
         raise ValueError('시작 옵션 작업이 변경되었습니다. 현재 작업을 다시 확인하세요.')
+    verify_journal(path, identity)
     if state['phase']=='install_launch_pending':
         state['phase']='installed';save(path,state);message='모드 및 시작 옵션 적용 완료'
     elif state['phase']=='restore_launch_pending':

@@ -164,6 +164,31 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
         self.assertFalse(self.journal.exists())
 
+    def test_journal_appearing_during_backup_is_not_overwritten(self):
+        def change(appid, root):
+            if self.backup.exists():
+                self.journal.write_text('{"phase":"another install"}')
+        self.manager.stopped = change
+        self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(self.journal.read_text(), '{"phase":"another install"}')
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+
+    def test_replaced_journal_is_not_used_for_install_rollback(self):
+        update = self.manager.update
+        def change(phase, *args):
+            if phase == 'apply':
+                raise OSError('copy interrupted')
+            if phase == 'restore_check':
+                state = json.loads(self.journal.read_text(encoding='utf8'))
+                state.update(transaction_id='a' * 32, entries=[])
+                self.journal.write_text(json.dumps(state))
+            return update(phase, *args)
+        with patch.object(self.manager, 'update', side_effect=change):
+            self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(json.loads(self.journal.read_text())['transaction_id'], 'a' * 32)
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertEqual(self.backup.read_bytes(), b'ORIGINAL')
+
     def test_changed_backup_before_commit_aborts_without_deleting_it(self):
         def change(appid, root):
             if self.backup.exists():
@@ -286,6 +311,19 @@ class TransactionTests(unittest.TestCase):
         self.assertTrue((self.root/'mods/new.pak').exists())
         self.assertTrue(self.journal.exists())
 
+    def test_journal_replaced_during_restore_copy_is_preserved(self):
+        self.assertTrue(self.manager.apply('test', '123')['ok'])
+        copy = self.manager.copy_progress
+        def change(*args):
+            result = copy(*args)
+            self.journal.write_text('{"phase":"another restore"}')
+            return result
+        with patch.object(self.manager, 'copy_progress', side_effect=change):
+            self.assertFalse(self.manager.restore('123')['ok'])
+        self.assertEqual(self.journal.read_text(), '{"phase":"another restore"}')
+        self.assertEqual(self.exe.read_bytes(), b'MODDED')
+        self.assertEqual(self.backup.read_bytes(), b'ORIGINAL')
+
     def test_faulty_restore_copy_keeps_backup_and_can_retry(self):
         self.assertTrue(self.manager.apply('test', '123')['ok'])
         with patch.object(self.manager, 'copy_progress', return_value=8):
@@ -363,6 +401,22 @@ class TransactionTests(unittest.TestCase):
         self.manager.finish_launch('123', task['task_id'], task['phase'])
         self.assertEqual(self.backup.read_bytes(), b'NEW BACKUP')
         self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+
+    def test_restore_ack_preserves_a_journal_replaced_during_confirmation(self):
+        self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
+        self.assertTrue(self.manager.apply('test', '123', '')['launch_pending'])
+        self.assertTrue(self.manager.restore('123')['launch_pending'])
+        task = self.manager.launch_task('123')
+
+        def replace_record(state):
+            self.journal.write_text('{"phase":"another task"}')
+            return state['task_id']
+
+        with patch.object(operations, 'task_identity', side_effect=replace_record):
+            with self.assertRaises(ValueError):
+                self.manager.finish_launch('123', task['task_id'], task['phase'])
+        self.assertEqual(self.journal.read_text(), '{"phase":"another task"}')
+        self.assertEqual(self.backup.read_bytes(), b'ORIGINAL')
 
     def test_late_install_ack_cannot_finish_restore(self):
         self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
