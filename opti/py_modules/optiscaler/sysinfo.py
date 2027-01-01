@@ -16,15 +16,18 @@ DRM_ROOT = Path("/sys/class/drm")
 KFD_NODES = Path("/sys/class/kfd/kfd/topology/nodes")
 
 # PCI device id -> generation. Covers the APUs found in Linux handhelds plus the
-# common discrete families.
+# common discrete families. Names follow the pci.ids database.
 PCI_GENERATIONS = {
     "0x163f": ("RDNA2", "Van Gogh (Steam Deck)"),
-    "0x1435": ("RDNA2", "Rembrandt"),
+    "0x1435": ("RDNA2", "Sephiroth (Steam Deck OLED)"),
     "0x1681": ("RDNA2", "Rembrandt (680M)"),
     "0x15bf": ("RDNA3", "Phoenix (780M / Z1 Extreme)"),
     "0x15c8": ("RDNA3", "Phoenix 2 (Z1)"),
-    "0x1586": ("RDNA3.5", "Strix Point (890M)"),
-    "0x150e": ("RDNA3.5", "Krackan (Z2)"),
+    "0x1900": ("RDNA3", "Hawk Point (760M / 780M)"),
+    "0x1901": ("RDNA3", "Hawk Point 2 (740M)"),
+    "0x150e": ("RDNA3.5", "Strix Point (880M / 890M)"),
+    "0x1586": ("RDNA3.5", "Strix Halo (8050S / 8060S)"),
+    "0x1114": ("RDNA3.5", "Krackan (840M / 860M)"),
 }
 
 GFX_GENERATIONS = {
@@ -43,7 +46,8 @@ MARKETING_GENERATIONS = [
     (re.compile(r"\bRX\s*6\d{3}\b", re.I), "RDNA2"),
     (re.compile(r"van\s*gogh|steam\s*deck|jupiter|galileo", re.I), "RDNA2"),
     (re.compile(r"\b(780M|760M|Z1)\b", re.I), "RDNA3"),
-    (re.compile(r"\b(880M|890M|Z2)\b", re.I), "RDNA3.5"),
+    # Plain Z2, Z2 Go and Z2 A are three older GPUs, so only the Extreme counts.
+    (re.compile(r"\b(840M|860M|880M|890M|Z2\s*Extreme)\b", re.I), "RDNA3.5"),
 ]
 
 # What each generation can do with FSR4 through OptiScaler.

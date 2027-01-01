@@ -96,6 +96,19 @@ function Measurements({ status }: Readonly<{ status: LiveStatus }>) {
 export function LivePanel({ targetDir, status, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<string[] | null>(null);
+  const [error, setError] = useState("");
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+    } catch (exc) {
+      setError(String(exc));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (!status) return null;
   if (status.state === "restart_required") {
@@ -192,15 +205,13 @@ export function LivePanel({ targetDir, status, onChanged }: Props) {
           <ButtonItem
             layout="below"
             disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await installLive(targetDir);
+            onClick={() =>
+              run(async () => {
+                const result = await installLive(targetDir);
                 await onChanged();
-              } finally {
-                setBusy(false);
-              }
-            }}
+                if (!result.ok) setError(result.error || "설치를 완료하지 못했습니다");
+              })
+            }
           >
             {status.asi_installed ? "실시간 제어 재설치" : "실시간 제어 추가"}
           </ButtonItem>
@@ -212,17 +223,16 @@ export function LivePanel({ targetDir, status, onChanged }: Props) {
           <ButtonItem
             layout="below"
             disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                setLog((await getLiveLog(targetDir, 30)).lines);
-              } finally {
-                setBusy(false);
-              }
-            }}
+            onClick={() => run(async () => setLog((await getLiveLog(targetDir, 30)).lines))}
           >
             {log ? "진단 정보 새로고침" : "진단 정보 보기"}
           </ButtonItem>
+        </PanelSectionRow>
+      ) : null}
+
+      {error ? (
+        <PanelSectionRow>
+          <Notice tone="error">{error}</Notice>
         </PanelSectionRow>
       ) : null}
 

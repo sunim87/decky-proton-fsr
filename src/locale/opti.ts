@@ -242,7 +242,7 @@ const opti: Record<string, [string, string, string, string]> = {
   "직접 설정 사용 중": ["Custom settings active", "手動設定中", "正在使用自定义设置", "正在使用自訂設定"],
   "API별 설정이나 DLL 경로가 기본값과 다릅니다. 기본값을 쓰려면 FSR 4.1.2 INT8 Lite를 다시 선택하세요.": ["Custom API settings or DLL path. Select FSR 4.1.2 INT8 Lite again to reset.", "API設定またはDLLパスが既定と異なります。初期値に戻すにはFSR 4.1.2 INT8 Liteを再選択してください。", "API 设置或 DLL 路径并非默认值。重新选择 FSR 4.1.2 INT8 Lite 即可还原。", "API 設定或 DLL 路徑並非預設值。重新選擇 FSR 4.1.2 INT8 Lite 即可還原。"],
   "Steam Deck에서 FSR 4 사용": ["FSR 4 on Steam Deck", "Steam DeckでFSR 4を使用", "在 Steam Deck 使用 FSR 4", "在 Steam Deck 使用 FSR 4"],
-  "INT8 Lite 모델을 강제로 사용하려면 ‘FSR 4.1.2 INT8 Lite’을 선택하세요.": ["Select FSR 4.1.2 INT8 Lite to force the INT8 Lite model.", "INT8 Liteを強制するには「FSR 4.1.2 INT8 Lite」を選択してください。", "选择 FSR 4.1.2 INT8 Lite 可强制使用 INT8 Lite 模型。", "選擇 FSR 4.1.2 INT8 Lite 可強制使用 INT8 Lite 模型。"],
+  "INT8 Lite 모델을 강제로 사용하려면 ‘FSR 4.1.2 INT8 Lite’를 선택하세요.": ["Select FSR 4.1.2 INT8 Lite to force the INT8 Lite model.", "INT8 Liteを強制するには「FSR 4.1.2 INT8 Lite」を選択してください。", "选择 FSR 4.1.2 INT8 Lite 可强制使用 INT8 Lite 模型。", "選擇 FSR 4.1.2 INT8 Lite 可強制使用 INT8 Lite 模型。"],
   "프레임 생성": ["Frame generation", "フレーム生成", "帧生成", "畫格生成"],
   "위키에 따르면 이 게임에서 작동하는 프레임 생성 입력이 없습니다.": ["The wiki lists no working frame generation input for this game.", "Wikiではこのゲームで動作するフレーム生成入力はありません。", "Wiki 未列出适用于此游戏的帧生成输入。", "Wiki 未列出適用於此遊戲的畫格生成輸入。"],
   "렌더링된 프레임 사이에 생성된 프레임을 삽입합니다.": ["Inserts generated frames between rendered frames.", "描画フレームの間に生成フレームを挿入します。", "在渲染帧之间插入生成帧。", "在算繪畫格之間插入生成畫格。"],

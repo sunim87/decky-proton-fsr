@@ -97,6 +97,9 @@ def _library_inventory(home, appids=()):
 # between them needs no rule, because `finditer` walks past whatever does not
 # match.
 _VDF_TOKEN = re.compile(r'"((?:[^"\\]|\\.)*)"|([{}])|//[^\n]*')
+# Steam also writes a tab or line break in a launch command as an escape.
+_VDF_ESCAPE = re.compile(r'\\(["\\nrt])')
+_VDF_CHARS = {"n": "\n", "r": "\r", "t": "\t"}
 
 
 def parse_vdf(text, *, unique_path=(), manifest=False):
@@ -132,7 +135,7 @@ def parse_vdf(text, *, unique_path=(), manifest=False):
     for match in _VDF_TOKEN.finditer(text):
         string, brace = match.group(1), match.group(2)
         if string is not None:
-            value = string.replace('\\"', '"').replace("\\\\", "\\")
+            value = _VDF_ESCAPE.sub(lambda m: _VDF_CHARS.get(m[1], m[1]), string)
             if key is None:
                 key = value
             else:

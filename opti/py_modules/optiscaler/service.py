@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-from . import autoplan, backups, fsr4build, installer, live, monitor, nightly, profiles, reframework, sdk_runtime, steam
+from . import autoplan, backups, fsr4build, installer, live, monitor, nightly, profiles, recovery, reframework, sdk_runtime, steam
 from .constants import (
     DEFAULT_PROXY,
     INI_NAME,
@@ -528,12 +528,17 @@ class OptiScalerService:
 
     async def get_game(self, game_path, name=None):
         """Everything the game detail page needs."""
-        def work():
+        def work(resume=False):
             self.settings.load()
             path = Path(game_path)
             records = []
             info, candidates, saved_target = self._resolve_install(path, name, details=True, record_dirs=records)
             target = info["path"]
+            if resume:
+                folders = {str(path), target, *records, *(c["path"] for c in candidates)}
+                interrupted = sorted(folder for folder in folders if recovery.pending(folder))
+                if interrupted:
+                    return interrupted
             if info["installed"]:
                 info["revision"] = installer.install_revision(target)
             ini_info = {"present": bool(info.get("ini_invalid")), "legacy": False, "keys": 0}
@@ -568,7 +573,24 @@ class OptiScalerService:
                 "writable": os.access(target, os.W_OK) if Path(target).is_dir() else False,
             }
 
-        return await self._run(work)
+        # Opening a game is when a cut-off install has to be put right. Every
+        # later check compares against the state shown here.
+        result = await self._run(work, not self._mutation_lock.locked())
+        if isinstance(result, list):
+            async with self._mutation_lock:
+                await self._commit_io(self._finish_interrupted, result)
+            result = await self._run(work)
+        return result
+
+    def _finish_interrupted(self, folders):
+        for folder in folders:
+            try:
+                installer.require_game_stopped(folder, "게임을 종료한 뒤 게임 정보를 다시 열어 주세요.")
+                self._check_eclipse_paths(folder, recovery.affected(folder))
+                recovery.recover(folder, self.log)
+            except Exception as exc:
+                # The journal stays, so the next visit can try again.
+                self.log.warning("Interrupted operation in %s was not rolled back: %s", folder, exc)
 
     async def find_running_game(self, appid, shortcut=None):
         """Resolve an app id to its game folder and install state.

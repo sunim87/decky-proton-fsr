@@ -212,9 +212,30 @@ def _install(path):
             raise
 
 
+@lru_cache(maxsize=4)
+def _drop_interrupted(folder):
+    """Clear our staging folders left by a power loss, once per plugin start.
+
+    They hold up to 85 MB each. A publish cut short also leaves a second link
+    there, which makes the finished DLL or its receipt look like someone else's.
+    """
+    for staging in folder.glob(".install-*"):
+        if not re.fullmatch(r"\.install-[a-z0-9_]{8}", staging.name):
+            continue
+        with contextlib.suppress(OSError):
+            if not stat.S_ISDIR(staging.lstat().st_mode):
+                continue
+            files = list(staging.iterdir())
+            if all(f.name in (DLL, OWNER) and stat.S_ISREG(f.lstat().st_mode) for f in files):
+                for file in files:
+                    file.unlink()
+                staging.rmdir()
+
+
 def _manage(home, path, action):
     if not _directory_safe(home, path.parent, False):
         return "foreign", "DLL 폴더가 링크이거나 일반 폴더가 아닙니다."
+    _drop_interrupted(path.parent)
     marker = path.with_name(OWNER)
     receipt = _identity(_info(marker)) if action == "remove" else None
     candidate = _identity(_info(path)) if action == "remove" else None
@@ -1284,13 +1305,16 @@ class Plugin(OptiPlugin, EclipsePlugin):
         self._mods_lock = asyncio.Lock()
         self.hud = Overlay()
         runtime = getattr(decky, "DECKY_PLUGIN_RUNTIME_DIR", None)
-        if runtime and ((Path(runtime) / "eclipse" / "active-download.json").is_file()
-                        or any((Path(runtime) / "eclipse").glob("job-*.json"))):
-            try:
+        if not runtime:
+            return
+        # An unreadable folder must not stop the other tabs from starting.
+        try:
+            folder = Path(runtime) / "eclipse"
+            if (folder / "active-download.json").is_file() or any(folder.glob("job-*.json")):
                 if await self.eclipse_available():
                     self._resume_task = asyncio.create_task(asyncio.to_thread(self.eclipse_manager.downloads.resume))
-            except (OSError, RuntimeError) as exc:
-                decky.logger.warning("Eclipse resume unavailable: %s", exc)
+        except (OSError, RuntimeError) as exc:
+            decky.logger.warning("Eclipse resume unavailable: %s", exc)
 
     async def _unload(self):
         h = self.hud

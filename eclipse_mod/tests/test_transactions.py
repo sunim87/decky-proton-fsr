@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import json
 import unittest
 from unittest.mock import patch
@@ -475,6 +476,40 @@ class TransactionTests(unittest.TestCase):
         self.assertEqual(self.backup.read_bytes(), b'PREVIOUS BACKUP')
         self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
         self.assertFalse(self.journal.exists())
+
+    def test_backup_cut_short_by_power_loss_does_not_block_later_installs(self):
+        # Losing power before the journal exists leaves the originals already
+        # copied, plus one partial copy. Neither restore nor install knew them.
+        self.backup.parent.mkdir(parents=True)
+        self.backup.write_bytes(b'ORIGINAL')
+        self.backup.chmod(self.exe.stat().st_mode & 0o777)
+        partial = self.backup.with_name('.decky-eclipse-' + 'a' * 32 + '.tmp')
+        partial.write_bytes(b'ORIG')
+        unrelated = self.backup.with_name('.decky-eclipse-note.tmp')
+        unrelated.write_bytes(b'mine')
+        result = self.manager.apply('test', '123')
+        self.assertTrue(result['ok'], result)
+        self.assertFalse(partial.exists())
+        self.assertEqual(unrelated.read_bytes(), b'mine')
+        self.assertTrue(self.manager.restore('123')['ok'])
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertFalse(self.backup.exists())
+        self.assertFalse(self.journal.exists())
+
+    def test_error_after_publishing_backup_allows_retry(self):
+        staging = operations.staging_file
+        @contextmanager
+        def fail(target, state, link=None):
+            with staging(target, state, link) as tmp:
+                yield tmp
+            if target == self.backup:
+                raise OSError('disk error')
+        with patch.object(operations, 'staging_file', fail):
+            self.assertFalse(self.manager.apply('test', '123')['ok'])
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
+        self.assertTrue(self.manager.apply('test', '123')['ok'])
+        self.assertTrue(self.manager.restore('123')['ok'])
+        self.assertEqual(self.exe.read_bytes(), b'ORIGINAL')
 
     def test_backup_appearing_during_copy_survives_install_failure(self):
         copy = self.manager.copy_progress

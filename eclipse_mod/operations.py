@@ -280,6 +280,28 @@ def staging_file(target, state, link=None):
         tmp.unlink(missing_ok=True)
 
 
+def reusable_backup(path, entry):
+    """Accept an exact copy left behind when the device lost power mid-backup.
+
+    No journal was written yet, so neither a restore nor a new install could
+    otherwise get past that file. Anything that differs is not ours to touch.
+    """
+    try:
+        info = path.lstat()
+        return (stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == entry['mode']
+                and digest(path) == entry['original'])
+    except FileNotFoundError:
+        return False
+
+
+def drop_stale_temps(folder):
+    """Remove half-written copies of an earlier backup that was cut short."""
+    for path in folder.glob('.decky-eclipse-*.tmp'):
+        if re.fullmatch(r'\.decky-eclipse-[0-9a-f]{32}\.tmp', path.name):
+            with suppress(OSError):
+                path.unlink()
+
+
 def cleanup_backups(journal, entries, state):
     # Never remove the whole tree. Earlier versions and users may have left
     # unrelated files here. Only clean up the originals owned by this operation.
@@ -431,6 +453,12 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             if entry['existed'] and entry['original_link'] is None:
                 b=backup_path(journal,entry,state);b.parent.mkdir(parents=True,exist_ok=True)
                 target=plans[(entry['scope'],entry['path'])]['target']
+                drop_stale_temps(b.parent)
+                if reusable_backup(b, entry):
+                    entry['backup_identity'] = list(file_identity(b))
+                    backups_started.append(entry)
+                    copied += b.stat().st_size
+                    continue
                 try:
                     if b.exists():
                         raise FileExistsError(b)

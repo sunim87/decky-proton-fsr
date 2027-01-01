@@ -285,7 +285,8 @@ def restore_previous(target, revision, expected, check_paths):
             if installer.install_revision(target) != expected:
                 raise ValueError(CHANGED)
             with installer._recoverable_changes(target, [*names, MANIFEST_NAME],
-                                                install_bytes=sum(sizes) + max(sizes)) as stage:
+                                                install_bytes=sum(sizes) + max(sizes),
+                                                written=[saved["payload_sha256"][n] for n in mapping.values()]) as stage:
                 for name, source in mapping.items():
                     size = saved["payload_sizes"][source]
                     if z.getinfo(source).file_size != size:

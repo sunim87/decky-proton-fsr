@@ -97,7 +97,11 @@ def save(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.tmp')
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf8')
+    with tmp.open('w', encoding='utf8') as stream:
+        stream.write(json.dumps(value, ensure_ascii=False, indent=2))
+        # Losing power after the rename must not leave an empty install journal.
+        stream.flush()
+        os.fsync(stream.fileno())
     os.replace(tmp, path)
 
 
@@ -327,6 +331,9 @@ class EclipseManager:
                 dst.write(chunk)
                 completed += len(chunk)
                 self.update(phase, message, start + (end - start) * completed / max(total, 1))
+            # A backup must be on disk before the original is replaced.
+            dst.flush()
+            os.fsync(dst.fileno())
         shutil.copystat(source, target)
         return completed
 

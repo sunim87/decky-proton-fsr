@@ -5,6 +5,9 @@ import struct
 import zlib
 
 
+_ESCAPES = {'n': '\n', 'r': '\r', 't': '\t'}
+
+
 def text_vdf(text, strict=False):
     tokens = re.finditer(r'"((?:[^"\\]|\\.)*)"|([{}])|//[^\n]*', text)
     root = {}; stack = [root]; key = None
@@ -13,7 +16,7 @@ def text_vdf(text, strict=False):
         if value is None and brace is None:
             continue  # A // comment does not alter the current key or nesting.
         if value is not None:
-            value = value.replace('\\"', '"').replace('\\\\', '\\')
+            value = re.sub(r'\\(["\\nrt])', lambda m: _ESCAPES.get(m[1], m[1]), value)
             if key is None:
                 key = value.lower()
             else:

@@ -600,7 +600,7 @@ export function BasicPanel({
         ) : ffxUpsNeedsInt8 ? (
           <PanelSectionRow>
             <Notice tone="info" title="Steam Deck에서 FSR 4 사용">
-              INT8 Lite 모델을 강제로 사용하려면 ‘FSR 4.1.2 INT8 Lite’을 선택하세요.
+              INT8 Lite 모델을 강제로 사용하려면 ‘FSR 4.1.2 INT8 Lite’를 선택하세요.
             </Notice>
           </PanelSectionRow>
         ) : null}
