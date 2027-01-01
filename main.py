@@ -24,6 +24,7 @@ except ImportError:  # Some Decky Loader bundles omit the TOML parser.
 
 
 DLL = "amdxcffx64.dll"
+SHARED_DLL = Path(".local/share/decky-fsr/4.1.2") / DLL
 SIZE = 85_684_104
 SHA256 = "c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b03e483e3"
 OWNER = ".decky-fsr-owner"
@@ -315,8 +316,19 @@ def _proton_version(entry):
     return None
 
 
+@lru_cache(maxsize=32)
+def _fsr_switches(path, stamp):
+    # This is only a hint about launch options, never proof of in-game use.
+    with path.open("rb") as stream:
+        if _file_stamp(os.fstat(stream.fileno())) != stamp:
+            return False
+        script = stream.read(512 * 1024)
+    return b"PROTON_FSR4_UPGRADE" in script and b"FSR4_MODEL" in script
+
+
 def _protons(home):
     versions = {}
+    switches = {}
     for root in _steam_roots(home, for_hints=True):
         tools = root / "compatibilitytools.d"
         try:
@@ -331,7 +343,15 @@ def _protons(home):
                 # with missing metadata. Prefer the first readable version.
                 if not versions.get(entry.name):
                     versions[entry.name] = _proton_version(entry)
-    return sorted(versions, key=str.lower), versions
+                try:
+                    launcher = entry / "proton"
+                    info = launcher.stat()
+                    hint = stat.S_ISREG(info.st_mode) and _fsr_switches(launcher, _file_stamp(info))
+                except (OSError, RuntimeError):
+                    hint = False
+                # More than one Steam root can contain a tool with this name.
+                switches[entry.name] = hint and entry.name not in switches
+    return sorted(versions, key=str.lower), versions, switches
 
 
 def _layer_binary(path):
@@ -532,7 +552,7 @@ def _profile(config, appid):
 
 def _status(action, appid):
     home = _home()
-    path = home / ".local/share/decky-fsr/4.1.2" / DLL
+    path = home / SHARED_DLL
     mako = home / ".local/bin/mako-run"
     wrapper = home / ".lsfg"
     result = dict(ok=False, state="error", path=str(path), makopath=str(mako),
@@ -551,7 +571,7 @@ def _status(action, appid):
     result.update(mako=_optional_file(mako, executable=True),
                   lsfg=_optional_file(wrapper, executable=True),
                   lsfgLayer=_lsfg_layer(home))
-    result["protons"], result["protonVersions"] = _protons(home)
+    result["protons"], result["protonVersions"], result["protonFsr"] = _protons(home)
     result["lsfgDll"], result["lsfgProfile"] = _lsfg_config(
         home, evaluate=lambda config: (_lsfg_dll(config), _profile(config, appid))) or (None, None)
     # A MAKO-only setup has no LSFG profile to query. A broken, unreadable
@@ -1505,7 +1525,8 @@ class Plugin(OptiPlugin, EclipsePlugin):
         return await asyncio.to_thread(scan)
 
     async def game_snapshot(self, appid: int):
-        return await asyncio.to_thread(diagnostics.snapshot, appid, _home().stat().st_uid)
+        home = _home()
+        return await asyncio.to_thread(diagnostics.snapshot, appid, home.stat().st_uid, shared_dll=home / SHARED_DLL)
 
     async def get_status(self, appid: int = 0) -> dict:
         return await asyncio.to_thread(_status, "status", appid)

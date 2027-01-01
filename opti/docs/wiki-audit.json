@@ -1,8 +1,8 @@
 {
   "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List",
-  "snapshot_sha256": "bdc6973b42d7fd8dd5ba1178b7fbe40f8e3bc62bdc38a437a2f1acecd0625756",
+  "snapshot_sha256": "3e976fdb5c08ac1412ea3838d04a0a01797d362fa2521c63d6baeb6187379ff5",
   "entry_count": 809,
-  "detail_page_count": 206,
+  "detail_page_count": 207,
   "pages_sha256": {
     "007-First-Light.adoc": "0384ebde1cfa4d042e891915fbbdb1b50ca8740f80da33e320540f10cfb35e58",
     "171.adoc": "432611a78f144fb6a9018ef2a9bcbf1000c13f4322a91f5f556aa2fd8bce8422",
@@ -197,6 +197,7 @@
     "Tiny-Tinas-Wonderlands.adoc": "5e6885e08d810c93190167e4bb91390ac78a0f0983c8623ef213450cdc604405",
     "Tom-Clancys-Ghost-Recon-Wildlands.adoc": "b6abf4b5832a504b4ad1090d697c4c73eb2903f7048af642e69b022eaa75ee6b",
     "Tony-Hawk_s-Pro-Skater-3-4.adoc": "5c27c9a2aa9a5c98f11eee3dafe9c0684a5ca824d375f55ef463056bbbafdc6a",
+    "Tormented-Souls-2.adoc": "650d0fe8706752f38bcd274aa56989405472f4aa58f93e66225f90eb1d1bafb7",
     "Total-War-WARHAMMER-III.adoc": "88cde6f5b80947e5f7838826bb22d30aae4c8b9af8d316d814c9c03ebdf2325f",
     "Trails-in-the-Sky-1st-Chapter.adoc": "3a54d8f8f8c69f1d0933d776742adfd358acd1db6f6b435332e59f773e419276",
     "Trails-in-the-Sky-2nd-Chapter.adoc": "7f76c5437d10f5dd6a839f593f96afe652cc204a54eabba595264a6ccd336316",
@@ -4904,7 +4905,12 @@
         "detail": "* Nukems\n* DLSSG via SL -> FSR-FG/XeFG"
       },
       "reframework": null,
-      "unresolved": [],
+      "unresolved": [
+        {
+          "text": "2027-01-01자 v10은 본편과 체험판에서 XeLL 대기 시간이 GPU 작업 시간에 포함되던 문제를 수정했습니다.",
+          "source": "OptiScaler v10, nightly-20270101"
+        }
+      ],
       "warnings": [
         "This game has known issues on the wiki that may need steps outside this plugin — read them on the Setup tab before playing."
       ]
@@ -13996,22 +14002,32 @@
     },
     {
       "game": "Tormented Souls 2",
-      "wiki_url": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List",
+      "wiki_url": "https://github.com/optiscaler/OptiScaler/wiki/Tormented-Souls-2",
       "compatibility": "✅",
-      "has_detail": false,
+      "has_detail": true,
       "available": true,
       "blocked_reason": null,
       "optipatcher": true,
-      "inputs": "DLSS",
-      "notes": "DX11 game - check [UE DX11 note](https://github.com/optiscaler/OptiScaler/wiki/FSR4-Compatibility-List#fsr4-shimmering-on-ue-dx11). Forcing DX12 using -dx12 crashes on startup.",
+      "inputs": "DLSS, FSR3.1",
+      "notes": "Click on the game's name for the detailed entry. DX11 game - check [UE DX11 note](https://github.com/optiscaler/OptiScaler/wiki/FSR4-Compatibility-List#fsr4-shimmering-on-ue-dx11).",
       "filename": "dxgi.dll",
       "launch_options": "SteamDeck=0 WINEDLLOVERRIDES=\"dxgi=n,b\" %command%",
       "settings": [],
       "framegen": null,
       "reframework": null,
-      "unresolved": [],
+      "unresolved": [
+        {
+          "text": "DX12에서 FSR 3.1 입력을 쓰려면 충돌 방지를 위해 먼저 Engine.ini의 [SystemSettings]에 다음 두 줄을 설정하세요.\n%LOCALAPPDATA%\\TormentedSouls2\\Saved\\Config\\Windows\\Engine.ini\nr.FidelityFX.FSR3.UseNativeDX12=1\nr.FidelityFX.FSR3.UseRHI=0",
+          "source": "wiki entry, “Known Issues”"
+        },
+        {
+          "text": "DLSSG 프레임 생성은 자동으로 켜지지 않습니다. 사용하려면 위키의 Notes를 참고해 Engine.ini를 추가로 설정하세요.",
+          "source": "wiki entry, “Notes”"
+        }
+      ],
       "warnings": [
-        "위키에 DX12 강제 실행 시 시작 단계에서 종료되는 문제가 보고됐습니다. 기존 시작 옵션에 -dx12가 있으면 제거하세요."
+        "DX11에서는 DLSS 입력을 사용하세요. 실행할 때마다 게임 설정을 한 번 열어야 업스케일러가 켜집니다.",
+        "This game has known issues on the wiki that may need steps outside this plugin — read them on the Setup tab before playing."
       ]
     },
     {
@@ -14845,6 +14861,10 @@
       },
       "reframework": null,
       "unresolved": [
+        {
+          "text": "2027-01-01자 v10은 글로벌판(wwm.exe)과 중국판(yysls.exe)을 모두 인식하고 DXGI 스푸핑을 기본으로 끕니다.",
+          "source": "OptiScaler v10, nightly-20270101"
+        },
         {
           "text": "위키는 XeSS 입력과 OptiFG를 대체 조합으로 안내합니다. 외부 스푸핑 플러그인의 사용 여부는 게임별 주의사항을 확인하세요.",
           "source": "wiki entry, “Known Issues”"
@@ -18647,14 +18667,14 @@
     }
   ],
   "provenance": {
-    "captured_at": "2026-12-29T01:40:48.174077+00:00",
-    "wiki_commit": "6c68c7fa68a5d1f2c41fda3c39ef366014da10fc",
-    "wiki_commit_date": "2026-12-28T20:54:59+01:00",
-    "compatibility_list_sha256": "f5594fe790af6ecfcdcaf4815f5443767053e73b8a8d4982b34d0e109c07fb9a",
+    "captured_at": "2027-01-01T12:14:01.397406+00:00",
+    "wiki_commit": "ab9fbe4f947e3b756d7edbd77e13b3509ae2f7a5",
+    "wiki_commit_date": "2026-12-31T20:57:18+02:00",
+    "compatibility_list_sha256": "b6e4901e04d7e293bc257e789fffad0b777bde44f270c4dedcbc6a45707cb7ce",
     "raw_row_count": 817,
     "entry_count": 809,
     "unique_title_count": 809,
-    "detail_page_count": 206,
+    "detail_page_count": 207,
     "source": "https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List"
   }
 }

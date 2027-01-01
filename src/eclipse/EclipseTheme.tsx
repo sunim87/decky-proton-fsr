@@ -82,6 +82,12 @@ export const css = `
 .dfsr[lang] .eclipse-qam .b.game .stateTag{max-width:100%;word-break:keep-all;text-wrap:balance;overflow-wrap:anywhere}
 .eclipse-qam .transferHint{margin-block:0;display:grid;gap:4px}
 .eclipse-qam .variantChoice{flex-wrap:wrap;padding-block:6px!important}
+.eclipse-qam .eclipseSpace{border-top:1px solid var(--border);margin-top:8px;font-variant-numeric:tabular-nums}
+.eclipse-qam .eclipseSpace .b{width:auto!important}
+.eclipse-qam .spaceCaption{color:var(--dim);margin-top:6px}
+.eclipse-qam .spaceVolume{display:flex;flex-wrap:wrap;gap:2px 6px;justify-content:space-between}
+.eclipse-qam .spaceVolume strong{margin-left:auto;text-align:right}
+.eclipse-qam .eclipseSpace .warntext{margin-top:6px;text-wrap:pretty}
 .dfsr .eclipse-qam .tabs .tab{font-size:12px!important}
 .dfsr[lang=en] .eclipse-qam .tabs .tab{gap:3px;flex:1 1 auto}
 .dfsr[lang=en] .eclipse-qam .tabs .tab>svg{display:none}

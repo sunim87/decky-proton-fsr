@@ -79,7 +79,39 @@ class Diagnostics(unittest.TestCase):
                     (pid/"environ").write_bytes(b"\0".join(values)+b"\0")
                     report = snapshot(42, pid.stat().st_uid, Path(d))
                     self.assertEqual(report["loaded"], [])
-                    self.assertEqual(set(report["configured"]), {"LSFG-VK","FSR4","MLFG","버전 표시"} if flag==b"1" else set())
+                    self.assertEqual(set(report["configured"]), {"LSFG-VK","FSR 4 (Proton 기본 DLL)","MLFG","버전 표시"} if flag==b"1" else set())
+
+    def test_fsr_source_is_configured_only_and_never_exposes_the_path(self):
+        with TemporaryDirectory() as d:
+            proc = Path(d)
+            pid = proc/"1"
+            pid.mkdir()
+            uid = pid.stat().st_uid
+            shared = b"/home/Player One/.local/share/decky-fsr/4.1.2/amdxcffx64.dll"
+            for value, expected in [
+                (shared, "공용 DLL"), (b"/var"+shared, "공용 DLL"),
+                (shared.replace(b"/.local/", b"//.local/./"), "공용 DLL"),
+                (shared.replace(b"Player One", b"Other"), "외부 DLL"),
+                (b"/game/private/AMD\xff.DLL", "외부 DLL"),
+                (b"not-a-path", "DLL 출처 미확인"),
+            ]:
+                with self.subTest(value=value):
+                    (pid/"environ").write_bytes(b"SteamAppId=42\0FSR4_UPGRADE="+value+b"\0")
+                    report = snapshot(42,uid,proc,shared_dll=shared)
+                    self.assertEqual(report["configured"], [f"FSR 4 ({expected})"])
+                    self.assertEqual(report["loaded"], [])
+
+    def test_fsr_disagreement_retains_both_sources_separate_from_modules(self):
+        with TemporaryDirectory() as d:
+            proc = Path(d)
+            pid = proc/"12"
+            pid.mkdir()
+            shared = b"/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll"
+            (pid/"environ").write_bytes(b"SteamAppId=42\0PROTON_FSR4_UPGRADE="+shared+b"\0FSR4_UPGRADE=1\0")
+            (pid/"maps").write_text("0000 r-xp /somewhere/amdxcffx64.dll\n")
+            report = snapshot(42,pid.stat().st_uid,proc,shared_dll=b"/var"+shared)
+            self.assertEqual(set(report["configured"]), {"FSR 4 (공용 DLL)", "FSR 4 (Proton 기본 DLL)"})
+            self.assertEqual(report["loaded"], ["FSR SDK"])
 
     def test_sweep_lsfg_contradiction_keeps_actual_module_evidence(self):
         with TemporaryDirectory() as d:

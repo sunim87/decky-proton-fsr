@@ -78,7 +78,7 @@ export const getGame = (...args: Parameters<typeof readGame>) => readWithin(read
    `resolveGame` in shortcuts.ts rather than directly. */
 const readRunningGame = callable<
   [appid: string, shortcut?: { exe?: string; start_dir?: string; name?: string }],
-  { found: boolean; appid?: string; name?: string; path?: string; detail?: GameDetail }
+  { found: boolean; appid?: string; source?: "steam" | "shortcut"; name?: string; path?: string; detail?: GameDetail }
 >("find_running_game");
 export const findRunningGame = (...args: Parameters<typeof readRunningGame>) =>
   readWithin(readRunningGame(...args), 8000, "OptiScaler");
@@ -155,11 +155,13 @@ export const setAutoMode = callable<[gamePath: string, enabled: boolean], Action
   "set_auto_mode"
 );
 export type OptiRelease = "stable" | "nightly";
-export type ReleaseBackup = { name: string; size: number; revision: string; version: string };
+export type ReleaseBackup = { name: string; size: number; revision: string; version: string; previous?: boolean };
 export type ReleaseStatus = ActionResult & {
   revision?: string;
   setup_revision?: string;
   backups?: ReleaseBackup[];
+  previous_owned?: boolean;
+  previous_blocked?: boolean;
   active_job?: string;
   active_target?: string;
   busy?: boolean;
@@ -185,6 +187,7 @@ export type DownloadStatus = ActionResult & {
 export const optiReleaseStatus = callable<[target: string, gamePath: string, check: boolean, owner: string, folders?: string[]], ReleaseStatus>("opti_release_status");
 export const discardPartial = callable<[target: string, gamePath: string, revision: string, owner: string], ActionResult>("opti_discard_partial");
 export const deleteReleaseBackup = callable<[target: string, gamePath: string, name: string, revision: string], ActionResult>("opti_delete_backup");
+export const restorePrevious = callable<[target: string, gamePath: string, revision: string, expected: string], ActionResult>("opti_restore_previous");
 export const downloadStatus = callable<[jobId: string, cancel: boolean, owner: string], DownloadStatus>("opti_download_status");
 type InstallResult = ActionResult & {
   revision?: string;
@@ -194,7 +197,7 @@ type InstallResult = ActionResult & {
   optipatcher?: { error?: string | null };
 };
 export const autoInstall = callable<
-  [targetDir: string, gamePath?: string, name?: string, extraNames?: string[], applySettings?: boolean, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string],
+  [targetDir: string, gamePath?: string, name?: string, extraNames?: string[], applySettings?: boolean, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string, keepPrevious?: string],
   ActionResult & Partial<AutoPlanResult> & { install?: Partial<InstallResult> }
 >("auto_install");
 export const applyAutoSettings = callable<
@@ -205,7 +208,7 @@ export const applyAutoSettings = callable<
 export const listAllGames = callable<[], Game[]>("list_all_games");
 
 export const install = callable<
-  [targetDir: string, filename: string, preserveIni: boolean, optipatcher: boolean, gamePath?: string, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string],
+  [targetDir: string, filename: string, preserveIni: boolean, optipatcher: boolean, gamePath?: string, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string, keepPrevious?: string],
   InstallResult
 >("install");
 export const finishLaunchRestore = callable<[targetDir: string, expected: string], ActionResult>(

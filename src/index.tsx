@@ -11,18 +11,20 @@ import pkg from "../package.json";
 import { CommandText, CommandNotes } from "./CommandText";
 import { usePanelNavigation, useRequestFocus } from "./usePanelNavigation";
 import { LaunchChanges, LaunchPreview } from "./LaunchPreview";
-import { notifyRecoveryChange } from "./AppliedGames";
+import { BackupCommands, notifyRecoveryChange } from "./AppliedGames";
 import { Btn, Icon, Row, ask } from "./components";
 import { Games, Manage, Options, type GamePicker } from "./panels";
-import {frameStatus,checkComboPreview,comboPlan,commitCombo,confirmCombo,discardCombo,reconcile} from "./layers";
+import {frameStatus,checkComboPreview,comboPlan,commitCombo,confirmCombo,discardCombo,reconcile,unknownKind} from "./layers";
 import { ManualLaunchError, inspectOptions, optionWarnings, forProfile, profileWarning, lsfgIssue, parts, settings, type Settings, type Status, type Plan } from "./commands";
 import {
   account,
-  appPage,
   backup,
   canSet,
   copy,
   diskWarning,
+  damagedHistory,
+  historyFull,
+  historyUnavailable,
   hasPrefs,
   install,
   lastGame,
@@ -33,7 +35,6 @@ import {
   read,
   remove,
   response,
-  running,
   savePrefs,
   selectGame,
   statusFor,
@@ -134,7 +135,9 @@ function saveConfirmed(
   return saving;
 }
 
-async function panelOptions(g: Game, owner: number, manual = false) {
+const historyWarnings = [unknownKind, damagedHistory, historyFull, historyUnavailable];
+type PanelRead = Snapshot | null | string;
+async function panelOptions(g: Game, owner: number, manual = false): Promise<PanelRead> {
   const key = writeKey(owner, g);
   async function readSettled() {
     // A surviving confirmation can start a write during a Steam subscription.
@@ -162,12 +165,15 @@ async function panelOptions(g: Game, owner: number, manual = false) {
           !await confirmCombo(g, result.value, owner)) return null;
       if (owner !== account()) return null;
       reconcile(g,result.value);
-    } catch { return null; }
+    } catch (e) {
+      const detail = problem(e);
+      return historyWarnings.includes(detail) ? detail : null;
+    }
   }
   return result;
 }
-function verifiedRead(g: Game, result: Snapshot | null, before?: string) {
-  return result && !result.disk && (!result.launcher || (before === result.value && !backup(g)));
+function verifiedRead(g: Game, result: PanelRead, before?: string) {
+  return result && typeof result !== "string" && !result.disk && (!result.launcher || (before === result.value && !backup(g)));
 }
 let toggleManagement: (() => void) | undefined;
 // Decky mounts title and content separately. Keep the gear's disabled
@@ -202,7 +208,8 @@ function Panel() {
   const [game, pick] = useState<Game>();
   const [stored, set] = useState(() => prefs());
   const [deviceStatus, show] = useState<Status>();
-  const [current, received] = useState<Snapshot | null>();
+  const [panelRead, received] = useState<PanelRead>();
+  const current = typeof panelRead === "string" ? null : panelRead;
   const st = game && current && deviceStatus ? frameStatus(game, current.value, deviceStatus) : deviceStatus;
   const s = forProfile(stored.renderer === "manual" ? {...stored,renderer:"lsfg"} : stored, st);
   const [fault, error] = useState("");
@@ -228,11 +235,20 @@ function Panel() {
     copyTimer = useRef(0);
   const builds = useBuilds(games, tab === 0 || tab === 1);
   const id = game?.id || 0;
+  const buildChanged = !!game && !game.shortcut && builds.changed(String(id));
   const [loadedAccount, setLoadedAccount] = useState(account);
   const liveAccount = account();
   useLayoutEffect(() => {
     if (liveAccount !== loadedAccount && !busy) void refresh(true);
   }, [liveAccount, loadedAccount, busy]);
+  useEffect(() => {
+    // Steam can switch users while a game scan is waiting for a reply.
+    if (busy || (tab !== 5 && tab !== 3 && !transfers)) return;
+    const timer = setInterval(() => {
+      if (loadedAccount !== account()) void refresh(true);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [tab, loadedAccount, busy, transfers]);
   const scope = game ? writeKey(loadedAccount,game) : loadedAccount + ":draft";
   // Decky's confirmation modal can outlive its panel. A replacement panel
   // already showing this game must also wait for a newly confirmed write.
@@ -302,7 +318,7 @@ function Panel() {
       set(draft ?? pending ?? saved);
       if (!pending || draft) setUnsaved(undefined);
       // A partially loaded library must not erase the last explicit selection.
-      if (g) selectGame(g.id);
+      if (g) selectGame(g);
       display("");
     }
     received(undefined);
@@ -352,8 +368,7 @@ function Panel() {
       if (k !== gen.current) return;
       setGames(all);
       const newSession = first || loadedAccount !== account() || owner !== account();
-      const want = newSession ? running() || appPage() || lastGame() : id || lastGame();
-      const selected = all.find((g) => g.id === want);
+      const selected = lastGame(all, newSession ? undefined : game ?? null);
       await load(selected, newSession || id !== (selected?.id || 0));
     } catch {
       if (k === gen.current) {
@@ -444,7 +459,7 @@ function Panel() {
       return;
     }
     reloadCombo.current=false;
-    if (!g) selectGame(0);
+    if (!g) selectGame();
     const draft = g && !game && (carry || !hasPrefs(g)) ? s : undefined;
     const open = () => {
       setPicker(undefined);
@@ -504,6 +519,7 @@ function Panel() {
       if (k !== gen.current || request !== statusRequest.current || loadedAccount !== account()) return;
       show(data);
       if (review && key) {
+        if (typeof result === "string") return setChecked(result);
         if (!verifiedRead(review, result, before)) return setChecked("Steam에서 시작 옵션을 확인할 수 없습니다.");
         if (failure === writeFailures.get(key)) writeFailures.delete(key);
       }
@@ -676,15 +692,16 @@ function Panel() {
     );
   }
   function discard() {
-    if (!prev || !game || lock.current) return;
+    if (!prev || !game || !current || current.disk || lock.current || loadedAccount !== account()) return;
     const opened = gen.current;
     ask(
       "기존 백업을 지울까요?",
       <>
-        <CommandText>{prev.before || t("비어 있음")}</CommandText>
+        <div className="gname">{game.name}</div>
+        <BackupCommands record={prev} live={current.value} review={{game, owner:loadedAccount}} />
         <CommandNotes>
           {external && <p>외부에서 수정한 시작 옵션을 새 기준으로 사용합니다. 기존 옵티·이클립스 옵션 병합 기록도 초기화됩니다.</p>}
-          <p>Steam의 현재 옵션은 유지합니다. 이 백업을 지우면 위 값으로 자동 복원할 수 없습니다.</p>
+          <p>Steam의 현재 옵션은 유지합니다. 백업을 삭제하면 원본으로 자동 복원할 수 없습니다.</p>
         </CommandNotes>
       </>,
       "백업만 삭제",
@@ -698,6 +715,7 @@ function Panel() {
           tell("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
           return;
         }
+        if (typeof latest === "string") return tell(latest);
         if (!latest || latest.disk || latest.launcher || latest.value!==current?.value ||
             !discardCombo(game,prev,latest.value,!!external))
           tell("현재 시작 옵션이나 복구 기록을 확인하지 못해 백업을 유지했습니다.");
@@ -709,10 +727,13 @@ function Panel() {
   const includeExisting = !!plan && ((see && preview !== merged) || !!st?.externalFrame);
   const reading = !!game && current === undefined;
   const checkingFrame = reading || uncertainFrame || (!!game && checking);
-  const raw = reading || uncertainFrame ? "" : includeExisting && plan ? plan.text : st?.externalFrame ? "" : preview;
+  const historyWarning = typeof panelRead === "string" ? panelRead : historyWarnings.includes(reason) ? reason : "";
+  const raw = reading || uncertainFrame || historyWarning ? "" : includeExisting && plan ? plan.text : st?.externalFrame ? "" : preview;
   const canCopy = !empty && !!raw && !unknownFrame && loadedAccount === account();
   const focusAfterRequest = useRequestFocus(content, scope + ":" + tab, reading, copying);
-  if (manualLauncher) {
+  if (historyWarning && loadedAccount === account()) {
+    reason = historyWarning;
+  } else if (manualLauncher) {
     reason = canCopy
       ? "런처에서 직접 설정하세요. 복사한 명령어에 기존 옵션은 포함되지 않습니다."
       : "기존 실행 명령어를 보호하기 위해 복사와 적용을 중지했습니다. 런처에서 직접 설정하세요.";
@@ -822,14 +843,14 @@ function Panel() {
         )}
         {busy ? (
           <div className="card heading" role="status">{busy}…</div>
-        ) : tab === 5 ? <EclipsePanel key={scope} preferred={game?.id.toString()} view={eclipseView} /> : tab === 4 ? (
+        ) : tab === 5 ? <EclipsePanel key={scope} preferred={game?.id.toString()} preferredShortcut={game?.shortcut} view={eclipseView} /> : tab === 4 ? (
           <OptiPanel selected={game} />
-        ) : tab === 2 ? (<OverlayPanel key={scope} view={overlayView} />) : tab === 1 ? (
+        ) : tab === 2 ? (<OverlayPanel key={scope} view={overlayView} games={loadedAccount && loadedAccount === account() ? games : []} />) : tab === 1 ? (
           <>
             {carry && (
               <div className="hint">현재 조합을 가져올 게임을 선택하세요. 적용 전에 확인할 수 있습니다.</div>
             )}
-            {!historyPath && game && builds.changed(String(id)) && <div className="card">
+            {!historyPath && game && buildChanged && <div className="card">
               <div className="gname">{game.name}</div>
               {builds.info(String(id))}
             </div>}
@@ -845,7 +866,7 @@ function Panel() {
             {tab === 3 && <LanguagePicker />}
           </>
         ) : tab === 3 ? (
-          <Manage library={games}
+          <Manage key={loadedAccount} library={games}
             restoreCombo={(g, owner, current, record, status) => saveConfirmed(g, owner, current, record.before, record, status)}
             status={st}
             setup={() => manage()}
@@ -869,19 +890,20 @@ function Panel() {
                     : "선택 없이도 복사할 수 있어요"}
                 </span>
               </span>
-              {game && builds.changed(String(id)) && <span className="badge buildFlag">업데이트</span>}
-              {game && current && !current.disk && !builds.changed(String(id)) && !reason && !failure && !prev?.pending &&
+              {buildChanged && <span className="badge buildFlag">업데이트</span>}
+              {game && current && !current.disk && !buildChanged && !reason && !failure && !prev?.pending &&
                 (removeCombo || (!empty && plan)) && <span className={"tag" + (unchanged ? "" : " buildFlag")}>
                   {unchanged ? "Steam과 일치" : "변경 대기"}
                 </span>}
               <Icon name="right" size={15} />
             </Btn>
-            {game && <LiveStatus key={id} id={id} />}
+            {game && <LiveStatus key={scope} id={id} />}
             {unsaved && <div className="warn stack prefsFailure" role="alert">
               <span>조합을 저장하지 못했습니다. 기기 저장 공간을 확인하세요.</span>
               <Btn cls="mini" onClick={retrySettings}>저장 다시 시도</Btn>
             </div>}
             <Options key={scope} view={comboView} checkingFrame={checkingFrame} uncertainFrame={uncertainFrame} s={s}
+              tool={game && current !== undefined ? (current?.disk ? null : current?.tool ?? null) : undefined}
               status={backupOnlyMako ? {...st, externalFrame:undefined} : st}
               checking={checking} update={update} setup={() => manage()} manage={() => setTab(3)} />
             <div className="card launchCard">

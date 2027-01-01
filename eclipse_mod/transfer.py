@@ -90,6 +90,7 @@ class Transfer:
         label = "취소 중" if self.cancel else "일시정지" if self.paused else "다운로드 중"
         message = f"{label} · {total/MIB:.1f}" + (f" / {self.size/MIB:.1f}" if self.size else "") + " MiB"
         self.manager.progress = dict(phase="download", appid=self.manager.progress.get("appid"),
+                                     owner=self.manager.progress.get("owner"),
             percent=self.start + fraction * (self.end-self.start), message=message,
             token=self.token, paused=self.paused, cancelling=self.cancel, workers=self.workers,
             speed=round(rate), eta=round((self.size-total)/rate) if rate and self.size else None,

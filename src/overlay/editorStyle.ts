@@ -1,4 +1,7 @@
 export const editorStyle = `
+.dfsr .hudScope{display:flex;flex-wrap:wrap;justify-content:space-between;gap:3px 8px;color:var(--dim);font-size:12px}
+.dfsr .hudScope span{overflow-wrap:anywhere}
+.dfsr .hudRestriction .b{margin-top:5px!important;scroll-margin-top:104px}
 .dfsr .hudCard .hudPager{
   position:sticky;top:0;z-index:3;isolation:isolate;
   margin:-4px -7px;padding:4px 7px;background:var(--base);

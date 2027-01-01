@@ -4,6 +4,9 @@ import {language, languages, systemLanguage, selectLanguage, selectedLanguage, s
 import { t } from "../src/locale";
 import {jsx} from "../src/locale/jsx-runtime";
 import ui from "../src/locale/ui";
+import eclipseSpace from "../src/locale/eclipseSpace";
+import hudScope from "../src/locale/hudScope";
+import optiRollback from "../src/locale/optiRollback";
 import opti from "../src/locale/opti";
 import options from "../src/locale/options";
 import backend from "../src/locale/backend";
@@ -99,8 +102,9 @@ test("localized display props preserve commands, literal game names, paths, call
 });
 test("language packs provide four non-Korean variants and preserve dynamic placeholders",()=>{
   const fields=(s:string)=>[...new Set(s.match(/\{\d+\}/g) ?? [])].sort();
-  for(const entries of [ui,opti,options,backend]){
-    assert.ok(Object.keys(entries).length>300);
+  for(const entries of [ui,opti,options,backend]) assert.ok(Object.keys(entries).length>300);
+  for(const entries of [ui,opti,options,backend,eclipseSpace,hudScope,optiRollback]){
+    assert.ok(Object.keys(entries).length);
     for(const [source,values] of Object.entries(entries)){
       assert.equal(values.length,4,source);
       for(const translation of values){
@@ -112,7 +116,7 @@ test("language packs provide four non-Korean variants and preserve dynamic place
 });
 
 test("all plugin-owned source messages localize while preserving dynamic values",()=>{
-  const catalog = {...backend,...options,...opti,...ui};
+  const catalog = {...backend,...options,...opti,...ui,...eclipseSpace,...hudScope,...optiRollback};
   for (const code of ["en","ja","zh-cn","zh-tw"] as const) {
     selectLanguage(code);
     for (const key of Object.keys(catalog)) {

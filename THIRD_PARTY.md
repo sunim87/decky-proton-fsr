@@ -2,6 +2,8 @@
 
 **English** · [한국어](THIRD_PARTY.ko.md)
 
+The [MIT License](LICENSE) covers the original code in Decky Proton FSR. Third-party components retain their own licenses.
+
 Decky Proton FSR is an unofficial Steam Deck plugin. It is independent of AMD, Valve, Decky Loader, CachyOS, DWProton, MAKO and LSFG-VK.
 
 - **AMD** — The shared Proton driver DLL is downloaded separately. When you select DLL installation, the plugin retrieves a section of [AMD Software Adrenalin Edition 26.10.1](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-10-1.html) from AMD and verifies the unmodified `amdxcffx64.dll` (2.4.0.4370, FSR upscaler 4.1.2). Review the [AMD software terms](https://www.amd.com/en/legal/eula/amd-software-eula.html) before installing. Driver offsets are based on [FSR4Injector](https://github.com/Rayekkk/FSR4Injector/blob/2444e0643c51c973d404affea01d4730a2469839/fsr4_dll.py).

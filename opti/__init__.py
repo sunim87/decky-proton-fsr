@@ -117,6 +117,9 @@ class Plugin:
     async def opti_delete_backup(self, target_dir: str, game_path: str, name: str, revision: str) -> dict:
         return await self.service.delete_backup(target_dir, game_path, name, revision)
 
+    async def opti_restore_previous(self, target_dir: str, game_path: str, revision: str, expected_revision: str) -> dict:
+        return await self.service.restore_previous(target_dir, game_path, revision, expected_revision)
+
     async def opti_download_status(self, job_id: str, cancel: bool = False, owner: str = "") -> dict:
         return self.service.download_status(job_id, cancel, owner)
 
@@ -137,9 +140,9 @@ class Plugin:
     async def auto_install(self, target_dir: str, game_path: str = None,
                            name: str = None, extra_names: list = None, apply_settings: bool = True,
                            release: str = "stable", job_id: str = "", expected_version: str = "",
-                           owner: str = "", expected_revision: str = None) -> dict:
+                           owner: str = "", expected_revision: str = None, keep_previous: str = None) -> dict:
         return await self.service.auto_install(target_dir, game_path, name, extra_names, apply_settings,
-                                               release, job_id, expected_version, owner, expected_revision)
+                                               release, job_id, expected_version, owner, expected_revision, keep_previous)
 
     async def apply_auto_settings(self, target_dir: str, game_path: str = None,
                                   name: str = None, extra_names: list = None) -> dict:
@@ -149,10 +152,11 @@ class Plugin:
     async def install(self, target_dir: str, filename: str = "dxgi.dll",
                       preserve_ini: bool = True, optipatcher: bool = False,
                       game_path: str = None, release: str = "stable", job_id: str = "",
-                      expected_version: str = "", owner: str = "", expected_revision: str = None) -> dict:
+                      expected_version: str = "", owner: str = "", expected_revision: str = None,
+                      keep_previous: str = None) -> dict:
         return await self.service.install(target_dir, filename, preserve_ini, optipatcher, game_path=game_path,
                                           release=release, job_id=job_id, expected_version=expected_version, owner=owner,
-                                          expected_revision=expected_revision)
+                                          expected_revision=expected_revision, keep_previous=keep_previous)
 
     async def get_reframework_status(self, target_dir: str, game_path: str = None,
                                      name: str = None, extra_names: list = None) -> dict:

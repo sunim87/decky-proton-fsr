@@ -100,6 +100,9 @@ export const css = `
 .dfsr .launchPreview .code:is(:focus,.gpfocus){outline:2px solid var(--mint);outline-offset:1px}
 .dfsr .launchPreview .scrollHint{color:var(--mint);margin-block:2px}
 .dfsr .appliedHeading{gap:5px;padding-inline:0}
+.dfsr .appliedFilters{margin:0;align-items:stretch}
+.dfsr .appliedFilters .b{height:auto!important;overflow-wrap:anywhere}
+.dfsr .appliedFilters .b:first-child{flex:.65}
 .dfsr .appliedHeading .b.mini{gap:4px;padding:0 4px!important}
 .dfsr[lang=en] .appliedHeading .grow{font-size:12px}
 .dfsr .b.launchToggle{font-weight:600!important;font-size:13px!important;padding:5px 4px!important;min-height:43px}

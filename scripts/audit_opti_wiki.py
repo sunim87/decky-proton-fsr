@@ -55,7 +55,7 @@ def main():
                 (seed_path.parent / ("wiki-" + name)).write_bytes((source / name).read_bytes())
         captured = datetime.now(timezone.utc)
         seed_path.write_text(json.dumps({'fetched_at': captured.timestamp(), 'parser_version': wiki.PARSER_VERSION,
-                                        'entries': entries}, ensure_ascii=False) + '\n', encoding='utf-8')
+                                        'entries': entries}, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
         (seed_path.parent / 'wiki-Compatibility-List.md').write_bytes(compatibility_list)
         commit = subprocess.run(['git', '-C', str(source), 'log', '-1', '--format=%H%n%cI'],
                                 capture_output=True, text=True, check=False).stdout.splitlines()
@@ -71,7 +71,7 @@ def main():
             'source': 'https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List',
         }
         (seed_path.parent / 'wiki-snapshot.json').write_text(
-            json.dumps(snapshot, indent=2) + '\n', encoding='utf-8')
+            json.dumps(snapshot, indent=2) + '\n', encoding='utf-8', newline='\n')
     entries = json.loads(seed_path.read_text(encoding='utf-8'))['entries']
     rows = []
     with tempfile.TemporaryDirectory() as scratch:
@@ -114,7 +114,7 @@ def main():
         report['provenance'] = json.loads(provenance.read_text(encoding='utf-8'))
     output = ROOT / 'docs/wiki-audit.json'
     output.parent.mkdir(exist_ok=True)
-    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(f"Validated {len(rows)} game entries / {len(manifest)} linked detail pages; all emitted INI keys validate.")
     print(f"{sum(bool(r['unresolved']) for r in rows)} entries retain conditional, obsolete or external settings for manual review.")
 

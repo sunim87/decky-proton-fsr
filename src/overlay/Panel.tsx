@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Btn } from "../components";
+import type { Game } from "../steam";
 import { canRestoreOverlayFocus, Content, type OverlayView } from "./index";
 export type { OverlayView } from "./index";
 import { Backend, PluginManager, prefStore, Settings } from "./util";
@@ -199,7 +200,7 @@ export function stopOverlay() {
   void PluginManager.unregister().catch(console.error);
 }
 
-export function OverlayPanel({view}:{view?: OverlayView}) {
+export function OverlayPanel({view,games}:{view?: OverlayView; games?: Game[]}) {
   const [,render]=useState(0);
   const statusCard=useRef<HTMLDivElement>(null);
   const restoreControl=useRef(false);
@@ -311,5 +312,5 @@ export function OverlayPanel({view}:{view?: OverlayView}) {
     {st.enabled && !active && !st.conflict && !busy &&
       <Btn cls="mini" onClick={()=>changeService(false)}>내장 오버레이 끄기</Btn>}
   </div>;
-  return running ? <Content key={editorSession} view={view}>{header}</Content> : header;
+  return running ? <Content key={editorSession} view={view} games={games}>{header}</Content> : header;
 }

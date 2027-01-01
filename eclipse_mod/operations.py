@@ -12,7 +12,8 @@ import uuid
 from contextlib import contextmanager, suppress
 
 from .eclipse import BLOCKED_APPID, BLOCKED_SLUGS, digest, inside, save
-from .steamdata import steam_root
+from .downloads import SPACE_MARGIN
+from .steamdata import steam_root, valid_owner
 from .transfer import Cancelled
 
 
@@ -153,15 +154,15 @@ def verify_journal(path, identity):
         raise ValueError('백업 내용이 변경되었습니다. 새로고침 후 다시 확인하세요.')
 
 
-def selected_game(manager, appid, slug):
-    game = manager.game(appid)
+def selected_game(manager, appid, slug, owner):
+    game = manager.game(appid, owner=owner)
     if game and game.get('mod_slug') != slug:
-        return manager.game(appid, slug)
+        return manager.game(appid, slug, owner)
     return game
 
 
-def check_install(manager, game, slug, roots, recipe):
-    current = selected_game(manager, game['appid'], slug)
+def check_install(manager, game, slug, roots, recipe, owner):
+    current = selected_game(manager, game['appid'], slug, owner)
     if not current or current.get('mod_slug') != slug or not current.get('can_install'):
         raise ValueError('설치 조건이 변경되었습니다. 목록을 새로고침하세요.')
     if any(game.get(key) != current.get(key) for key in ('build', 'source', 'path', 'shortcut_root')):
@@ -199,6 +200,55 @@ def prepare_plans(assets, roots):
     for plan in plans.values():
         plan['identity'] = file_identity(plan['target'])
     return plans
+
+
+def unpacked_bytes(assets):
+    return sum(a.get('unpacked_size', a.get('size', 0) * 4) for a in assets)
+
+
+def estimate_space(manager, slug, appid, expected_build, expected_path, owner=None):
+    """Preview one eligible release. Keep the actual checks at download and write time."""
+    if not isinstance(slug, str) or slug in BLOCKED_SLUGS or str(appid) == BLOCKED_APPID:
+        return None
+    recipe = manager.recipes.get(slug)
+    game = manager.game(appid, slug, owner)
+    if (not recipe or not game or game.get('mod_slug') != slug or not game.get('can_install')
+            or game.get('installed') or game.get('blocked_reason') or game['build'] != expected_build
+            or game['path'] != expected_path):
+        return None
+    assets = [recipe, *recipe.get('extras', [])]
+    roots = {'game': Path(game['path'])}
+    if recipe.get('prefix_copies'):
+        roots['prefix'] = prefix_root(manager, game)
+    plans = prepare_plans(assets, roots)
+    backup = sum(p['identity'][2] for p in plans.values()
+                 if p['identity'] and stat.S_ISREG(p['identity'][-1]))
+    assembly, archives = manager.downloads.space_plan(assets)
+    unpacked = unpacked_bytes(assets)
+    prepare = assembly + unpacked + SPACE_MARGIN
+    reserved = manager.downloads.reserved_space()
+    runtime = manager.runtime.stat().st_dev
+    volumes = {}
+    # Count each filesystem once. At copy time the archives and extracted files
+    # still exist, but temporary download parts have already been released.
+    def add(scope, directory, amount):
+        device = directory.stat().st_dev
+        if device not in volumes:
+            free = shutil.disk_usage(directory).free - (reserved if device == runtime else 0)
+            volumes[device] = dict(scope=scope, required=SPACE_MARGIN, free=max(0, free))
+        volumes[device]['required'] += amount
+
+    add('runtime', manager.runtime, archives + unpacked)
+    add('game', roots['game'], unpacked)
+    if backup:
+        add('backup', manager.settings, backup)
+    if 'prefix' in roots:
+        # Recipes list only total uncompressed bytes. Bound each extra DLL copy.
+        add('prefix', roots['prefix'], unpacked_bytes([recipe]) * len(recipe['prefix_copies']))
+    volumes[runtime]['required'] = max(prepare, volumes[runtime]['required'])
+    if manager.recipes.get(slug) is not recipe:
+        return None
+    return dict(prepare=prepare, backup=backup, reserved=reserved, volumes=list(volumes.values()))
 
 
 def verify_target(roots, entry, identity):
@@ -272,9 +322,9 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
     archives = []
     assets = []
     try:
-        manager.update('prepare', '게임 및 설치 조건 확인 중', 0, str(appid))
+        manager.update('prepare', '게임 및 설치 조건 확인 중', 0, str(appid), owner)
         recipe = manager.recipes.get(slug)
-        game = selected_game(manager, appid, slug)
+        game = selected_game(manager, appid, slug, owner)
         if not recipe or not game or game.get('mod_slug') != slug:
             raise ValueError('선택한 게임과 모드가 일치하지 않습니다.')
         if ((expected_build is not None and game['build'] != expected_build)
@@ -297,7 +347,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         roots = {'game':root}
         if recipe.get('prefix_copies'):
             roots['prefix'] = prefix_root(manager,game)
-        check_install(manager, game, slug, roots, recipe)
+        check_install(manager, game, slug, roots, recipe, owner)
         if not manager.extractor():
             raise ValueError('RAR 압축 해제 도구를 찾을 수 없습니다.')
         assets = [recipe] + recipe.get('extras',[])
@@ -310,8 +360,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             shutil.rmtree(work)
         work.mkdir()
         total_download = sum(a.get('size',0) for a in assets)
-        unpacked = sum(a.get('unpacked_size',a.get('size',0)*4) for a in assets)
-        required = manager.downloads.required_space(assets) + unpacked
+        required = manager.downloads.required_space(assets) + unpacked_bytes(assets)
         if not manager.downloads.reserve_space(required):
             raise ValueError('모드 다운로드와 압축 해제를 위한 공간이 부족합니다.')
         downloaded = 0
@@ -331,7 +380,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             manager.extract(archives[n], dest)
             extracted.append(validate_files(dest,asset))
         manager.update('verify','설치 파일 검사 중',76)
-        check_install(manager, game, slug, roots, recipe)
+        check_install(manager, game, slug, roots, recipe, owner)
         entries=[]; created_dirs=set()
         for plan in plans.values():
             if plan['source'] is not None:
@@ -352,9 +401,9 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         backup_bytes=sum(p['target'].stat().st_size for p in plans.values()
                          if p['target'].exists() and not p['target'].is_symlink())
         write_bytes=sum(p['source'].stat().st_size for p in plans.values() if p['source'])
-        if shutil.disk_usage(manager.settings).free < backup_bytes+64*1024**2:
+        if shutil.disk_usage(manager.settings).free < backup_bytes + SPACE_MARGIN:
             raise ValueError('원본 백업을 저장할 공간이 부족합니다.')
-        if shutil.disk_usage(root).free < write_bytes+64*1024**2:
+        if shutil.disk_usage(root).free < write_bytes + SPACE_MARGIN:
             raise ValueError('게임 폴더에 모드를 저장할 공간이 부족합니다.')
         reservations={}
         for directory,amount in [(manager.settings,backup_bytes)] + [
@@ -365,15 +414,17 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             reservations[device]=(directory,previous[1]+amount)
         shared_bytes = reservations.get(manager.runtime.stat().st_dev, (None, 0))[1]
         if not manager.downloads.reserve_space(shared_bytes) or any(
-                shutil.disk_usage(directory).free < amount + 64*1024**2 for directory,amount in reservations.values()):
+                shutil.disk_usage(directory).free < amount + SPACE_MARGIN for directory,amount in reservations.values()):
             raise ValueError('같은 저장 장치에 모드와 원본 백업을 함께 저장할 공간이 부족합니다.')
         state=dict(format=2,slug=slug,appid=str(appid),root=str(root),roots={k:str(v) for k,v in roots.items()},
                    build=game['build'],phase='applying',entries=entries,transaction_id=uuid.uuid4().hex,
                    shortcut_root=game.get('shortcut_root'),
                    build_mismatch_confirmed=mismatch and allow_build_mismatch is True,
                    created_dirs=[dict(scope=s,path=p) for s,p in sorted(created_dirs,key=lambda x:len(x[1]),reverse=True)])
+        if game.get('shortcut_root') or recipe.get('launch'):
+            state['launch_owner'] = owner
         if recipe.get('launch'):
-            state.update(launch_owner=owner, launch_spec=recipe['launch'], launch_before=launch_before,launch_after=merge_launch(launch_before,recipe['launch']))
+            state.update(launch_spec=recipe['launch'], launch_before=launch_before,launch_after=merge_launch(launch_before,recipe['launch']))
         manager.stopped(appid,root)
         manager.update('backup','원본 파일 백업 중',80);copied=0
         for entry in entries:
@@ -402,7 +453,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 backups_started.append(entry)
         for plan in plans.values():
             verify_target(roots, plan, plan['identity'])
-        check_install(manager, game, slug, roots, recipe)
+        check_install(manager, game, slug, roots, recipe, owner)
         # An independent OptiScaler install can finish during download or backup.
         check_opti_files(root, plans)
         def verify_backup(backup):
@@ -422,7 +473,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
             target=verify_target(roots, entry, plan['identity'])
             if plan['action']=='remove':
                 if time.monotonic() - checked >= 1:
-                    check_install(manager, game, slug, roots, recipe)
+                    check_install(manager, game, slug, roots, recipe, owner)
                     checked = time.monotonic()
                 manager.update('apply','원본 파일 제외 중 · '+target.name)
                 verify_backup(entry)
@@ -435,7 +486,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 if digest(tmp) != entry['installed']:
                     raise ValueError('작업 중 대상 파일이 변경되었습니다: ' + entry['path'])
                 if time.monotonic() - checked >= 1:
-                    check_install(manager, game, slug, roots, recipe)
+                    check_install(manager, game, slug, roots, recipe, owner)
                     checked = time.monotonic()
                 verify_backup(entry)
                 verify_journal(journal, journal_identity)
@@ -453,7 +504,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         rollback=''
         if journal_identity is not None:
             try:
-                restore(manager,str(appid), rollback_identity=journal_identity)
+                restore(manager,str(appid), rollback_identity=journal_identity, owner=owner)
                 rollback=' 원본으로 복구했습니다.'
             except Exception as recover:
                 rollback=' 복구가 필요합니다: '+str(recover)
@@ -468,6 +519,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 if (not ready.exists() and not archive.is_symlink() and archive.is_file()
                         and archive.stat().st_nlink == 1 and digest(archive) == key):
                     archive.replace(ready)
+                    manager.downloads.remember_label(ready, game, asset, asset is not recipe)
         if isinstance(exc, Cancelled) and not wrote_journal:
             manager.update('cancelled', str(exc), 0)
         else:
@@ -483,21 +535,23 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 pass  # A later installation retries cleanup; recovery data is stored separately.
 
 
-def check_restore(manager, appid, state, roots):
-    game=manager.game(appid)
+def check_restore(manager, appid, state, roots, owner):
+    game=manager.game(appid,owner=owner)
     if (not game or str(state['appid']) != str(appid) or not roots['game'].is_dir()
             or Path(game['path']).resolve() != Path(state['root']).resolve()
             or roots['game'].resolve() != Path(state['root']).resolve()
-            or state.get('shortcut_root') and state['shortcut_root'] != game.get('shortcut_root')):
+            or 'shortcut_root' in state and state['shortcut_root'] != game.get('shortcut_root')):
         raise ValueError('게임 설치 위치가 변경되었습니다. 백업을 보존했습니다.')
     if 'prefix' in roots and prefix_root(manager,game)!=roots['prefix']:
         raise ValueError('Proton 프리픽스 위치가 변경되었습니다. 백업을 보존했습니다.')
+    if state.get('launch_spec') or state.get('launch_before') != state.get('launch_after'):
+        check_legacy_shortcut(manager, game, state, owner)
     manager.stopped(appid,roots['game'])
     return game.get('build')
 
 
 def restore(manager,appid,rollback_identity=None,owner=None,revision=None):
-    manager.update('restore_check','복구 파일 검사 중',0,str(appid))
+    manager.update('restore_check','복구 파일 검사 중',0,str(appid),owner)
     journal=manager.journal(appid)
     journal_identity=file_identity(journal)
     if journal_identity is None:
@@ -507,17 +561,17 @@ def restore(manager,appid,rollback_identity=None,owner=None,revision=None):
         verify_journal(journal, rollback_identity)
     state=json.loads(journal.read_text(encoding='utf8'))
     if not rollback:
-        if state.get("launch_owner") is not None and state["launch_owner"] != owner:
+        if not matches_owner(state, owner):
             raise ValueError("이클립스를 설치한 Steam 계정에서 복구하세요.")
         if revision is not None and hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest() != revision:
             raise ValueError("백업 내용이 변경되었습니다. 새로고침 후 다시 확인하세요.")
-    if not rollback and state.get("phase") == "restore_launch_pending":
-        manager.update("launch", "Steam 시작 옵션 원상 복구 중", 99, str(appid))
-        return {"ok": True, "launch_pending": True}
     roots={k:Path(v) for k,v in state.get('roots',{'game':state['root']}).items()}
     if set(roots) - {'game', 'prefix'}:
         raise ValueError('지원하지 않는 백업 경로입니다.')
-    build = check_restore(manager, appid, state, roots)
+    build = check_restore(manager, appid, state, roots, owner)
+    if not rollback and state.get("phase") == "restore_launch_pending":
+        manager.update("launch", "Steam 시작 옵션 원상 복구 중", 99, str(appid))
+        return {"ok": True, "launch_pending": True}
     build_changed = bool(state.get('build') and state['build'] != build)
     plan = []
     temps = set()
@@ -549,7 +603,7 @@ def restore(manager,appid,rollback_identity=None,owner=None,revision=None):
         plan.append((entry, identity))
 
     def confirm_restore():
-        if check_restore(manager, appid, state, roots) != build:
+        if check_restore(manager, appid, state, roots, owner) != build:
             raise ValueError('복구 중 게임 빌드가 변경되었습니다. 백업을 보존했습니다.')
 
     confirm_restore()
@@ -611,32 +665,96 @@ def task_identity(state):
     return state.get('task_id') or hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
-def pending_launch(manager, appid=None):
+def _pending_launch_states(manager, appid=None):
     paths=[manager.journal(appid)] if appid is not None else sorted((manager.settings/'backups').glob('*/journal.json'))
     for path in paths:
-        if not path.exists():
-            continue
         try:
+            game_id = path.parent.name
+            if (not re.fullmatch(r'[1-9][0-9]{0,9}', game_id) or int(game_id) > 0xffffffff
+                    or path.parent.is_symlink() or path.is_symlink() or not path.is_file()):
+                continue
             state=json.loads(path.read_text(encoding='utf8'))
             phase=state.get('phase')
             if phase in ('install_launch_pending','restore_launch_pending'):
-                if str(state['appid']) != path.parent.name:
+                if str(state['appid']) != game_id:
                     raise ValueError('시작 옵션 기록의 게임 ID가 다릅니다.')
                 if phase == 'install_launch_pending' and (
-                        state.get('slug') in BLOCKED_SLUGS or str(state['appid']) == BLOCKED_APPID):
+                        state.get('slug') in BLOCKED_SLUGS or game_id == BLOCKED_APPID):
                     continue  # A suspended install must not hide other pending restorations.
-                return dict(appid=str(state['appid']),slug=state.get('slug'),options=state['launch_after'] if phase=='install_launch_pending' else state['launch_before'],
-                            owner=state.get('launch_owner'),spec=state.get('launch_spec'),allowed=[state['launch_before'],state['launch_after']],phase=phase,task_id=task_identity(state))
-        except (OSError, ValueError, AttributeError, KeyError, TypeError):
+                if not all(isinstance(state[key], str) for key in ('launch_before', 'launch_after')):
+                    raise ValueError('시작 옵션 작업 정보를 확인하지 못했습니다.')
+                root = state.get('shortcut_root')
+                if root is not None and (not isinstance(root, str) or not root.strip()):
+                    raise ValueError('시작 옵션 작업 정보를 확인하지 못했습니다.')
+                yield state
+        except (OSError, ValueError, AttributeError, KeyError, TypeError, RecursionError):
             if appid is not None:
                 raise
-    return None
 
 
-def finish_launch(manager,appid,task_id=None,phase=None):
+def pending_launch_games(manager, owner):
+    if not valid_owner(owner):
+        return []
+    result = []
+    titles = None
+    for state in _pending_launch_states(manager):
+        recorded = state.get('launch_owner')
+        if not matches_owner(state, owner):
+            continue
+        # Derive the display name from the local catalog, never from a user's command or path.
+        slug = state.get('slug')
+        name = None
+        if recorded and isinstance(slug, str) and slug:
+            if titles is None:
+                titles = {item['slug']: item['title'] for item in manager.catalog()['items']}
+            name = titles.get(slug)
+        result.append(dict(appid=str(state['appid']), title=name, restore=state['phase']=='restore_launch_pending'))
+    return result
+
+
+def pending_launch(manager, appid=None, owner=None):
+    state = next((record for record in _pending_launch_states(manager, appid)
+                  if owner is None or valid_owner(owner) and matches_owner(record, owner)), None)
+    if state is None:
+        return None
+    if owner is not None:
+        check_task_target(manager, state, owner)
+    phase = state['phase']
+    # New journals explicitly store null for Steam. Older journals have no source information.
+    source = ('shortcut' if state['shortcut_root'] else 'steam') if 'shortcut_root' in state else None
+    return dict(appid=str(state['appid']),slug=state.get('slug'),options=state['launch_after'] if phase=='install_launch_pending' else state['launch_before'],
+                owner=state.get('launch_owner'),source=source,spec=state.get('launch_spec'),allowed=[state['launch_before'],state['launch_after']],phase=phase,task_id=task_identity(state))
+
+
+def matches_owner(state, owner):
+    recorded = state.get('launch_owner')
+    return recorded is None or valid_owner(recorded) and valid_owner(owner) and owner == recorded
+
+
+def check_legacy_shortcut(manager, game, state, owner):
+    if (state.get('launch_owner') is None and game.get('shortcut_root')
+            and manager.ambiguous_shortcut(state, owner)):
+        raise ValueError('시작 옵션 작업 정보를 확인하지 못했습니다.')
+
+
+def check_task_target(manager, state, owner):
+    if not valid_owner(owner) or not matches_owner(state, owner):
+        raise ValueError('이클립스를 설치한 Steam 계정에서 복구하세요.')
+    game = manager.game(state['appid'], owner=owner)
+    if (not game or not game['installed'] or game.get('path') != state.get('root')
+            or 'shortcut_root' in state and game.get('shortcut_root') != state['shortcut_root']):
+        raise ValueError('게임 설치 위치가 변경되었습니다. 백업을 보존했습니다.')
+    check_legacy_shortcut(manager, game, state, owner)
+
+
+def finish_launch(manager,appid,task_id=None,phase=None,owner=None):
     path=manager.journal(appid)
     identity=file_identity(path)
     state=json.loads(path.read_text(encoding='utf8'))
+    if str(state['appid']) != str(appid):
+        raise ValueError('시작 옵션 작업이 변경되었습니다. 현재 작업을 다시 확인하세요.')
+    if owner is not None:
+        check_task_target(manager, state, owner)
     if ((task_id is not None or phase is not None)
             and (task_id != task_identity(state) or phase != state['phase'])):
         raise ValueError('시작 옵션 작업이 변경되었습니다. 현재 작업을 다시 확인하세요.')
@@ -648,5 +766,5 @@ def finish_launch(manager,appid,task_id=None,phase=None):
         message='파일 및 시작 옵션 원상 복구 완료'
     else:
         raise ValueError('진행 중인 시작 옵션 작업이 없습니다.')
-    manager.update('done',message,100,str(appid))
+    manager.update('done',message,100,str(appid),owner)
     return {'ok':True}

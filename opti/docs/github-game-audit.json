@@ -2,10 +2,10 @@
   "stable_version": "0.9.5",
   "stable_commit": "90d9568d576d93ebb2d6c1c207596d21e9900651",
   "stable_source": "https://github.com/optiscaler/OptiScaler/blob/v0.9.5/OptiScaler/misc/Quirks.h",
-  "latest_commit": "badcda70a11422fbfdfb67febd44600f3f643c82",
-  "latest_source": "https://github.com/optiscaler/OptiScaler/blob/badcda70a11422fbfdfb67febd44600f3f643c82/OptiScaler/misc/GameConfigs.cpp",
+  "latest_commit": "6112cd5c1480f140cbdd72bf2c800d74cf8d9d1a",
+  "latest_source": "https://github.com/optiscaler/OptiScaler/blob/6112cd5c1480f140cbdd72bf2c800d74cf8d9d1a/OptiScaler/misc/GameConfigs.cpp",
   "stable_source_sha256": "2659fc0d0c01c5a76d8cf70db8da817683e68ee9fe8829544c0f1799ac6af251",
-  "latest_source_sha256": "17b18a0504db0bc59b4df8aed9043cc2df69dddb3e337433a06c40619f10bfa8",
+  "latest_source_sha256": "650e50549ddeff0a0135e4093bfec90f685d5e726ad4562845b44fc7fbaf1846",
   "stable_executable_count": 241,
   "stable_game_quirks": {
     "rdr2.exe": [
@@ -957,9 +957,42 @@
     ]
   },
   "application": "Built-in 0.9.5 quirks execute in the bundled runtime. Plugin settings preserve disabled input defaults when wiki fixes require external Engine.ini edits. Development-branch code-only fixes require a matching runtime.",
-  "checked_at": "2026-12-20",
-  "compare": "https://github.com/optiscaler/OptiScaler/compare/c8603e5...badcda7",
-  "new_commits": 32,
+  "checked_at": "2027-01-01",
+  "compare": "https://github.com/optiscaler/OptiScaler/compare/7c1637024a855841db088d96e5eb40f22ab5317f...6112cd5c1480f140cbdd72bf2c800d74cf8d9d1a",
+  "new_commits": 24,
+  "nightly_comparison": {
+    "release": "https://github.com/optiscaler/OptiScaler-nightly/releases/tag/nightly-20270101",
+    "asset": "OptiScaler_v10.0.1-pre1_20270101_6112cd5c.7z",
+    "published_at": "2027-01-01T04:05:34Z",
+    "scope": "Changes since fix4_comparison. The v10 runtime handles these automatically. Keep 0.9.5 settings unchanged.",
+    "games": {
+      "Where Winds Meet": {
+        "commit": "457779ca386dbe73654698a43cc7c9e065570cd1",
+        "executables": ["wwm.exe", "yysls.exe"],
+        "change": "The existing DXGI spoofing and motion vector settings now cover yysls.exe as well.",
+        "defaults": {"DxgiSpoofing": false},
+        "quirks": ["ForceFGRenderSizeMVs"]
+      },
+      "Final Fantasy XVI": {
+        "commit": "17fca3b9746a606f75f21b4c421c22468a50cd01",
+        "executables": ["ffxvi.exe", "ffxvi_demo.exe"],
+        "change": "XeLL excludes the wait during render submission from GPU timing for the full game and demo.",
+        "quirks": ["XeLLSleepInRenderSubmit"]
+      }
+    },
+    "development_only": [
+      "Improved FSR 4 support detection on Vulkan",
+      "DirectX 12 providers can request Vulkan extensions through vkd3d-proton",
+      "An explicit FsrAgilitySDKUpgrade=false setting is preserved"
+    ]
+  },
+  "december_20_comparison": {
+    "checked_at": "2026-12-20",
+    "source": "https://github.com/optiscaler/OptiScaler/blob/badcda70a11422fbfdfb67febd44600f3f643c82/OptiScaler/misc/GameConfigs.cpp",
+    "sha256": "17b18a0504db0bc59b4df8aed9043cc2df69dddb3e337433a06c40619f10bfa8",
+    "compare": "https://github.com/optiscaler/OptiScaler/compare/c8603e5...badcda7",
+    "new_commits": 32
+  },
   "optipatcher": {
     "source": "https://github.com/optiscaler/OptiPatcher/blob/4acc9a65a67d71c36c54a738682b0fcab8b73340/GameSupport.md",
     "source_sha256": "b42661f51854eb33054954ebe0f3561f22c7088aa9fdb2a5eafb437dcff5d50b",

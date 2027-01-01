@@ -2,7 +2,15 @@
 
 **English** · [한국어](wiki-audit.ko.md)
 
-We updated the game notes below using wiki revision `6c68c7f` from December 28, 2026. The [compatibility list](https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List) was unchanged. We rechecked 809 games and 206 detail pages.
+On January 1, 2027, we checked the [compatibility list](https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List) at revision `ab9fbe4` from December 31. The [bundled snapshot](../defaults/wiki-snapshot.json) covers 809 games and 207 detailed guides.
+
+The new [Tormented Souls 2 guide](https://github.com/optiscaler/OptiScaler/wiki/Tormented-Souls-2) covers OptiScaler v10 on Windows 10 with a Radeon RX 9060 XT. The automatic plan keeps the game's default DX11 mode. Forcing DX12 with FSR 3.1 input can cause a crash unless you edit `Engine.ini`. DLSSG requires separate edits in the same file. Follow the guide for either option and open the game settings once after each launch to activate upscaling.
+
+[January 1 nightly game changes](github-game-audit.json) · [Installation plans for all 809 games](wiki-audit.json)
+
+## December 28, 2026
+
+Wiki revision `6c68c7f` updated the following game notes.
 
 - [Path of Exile 2](https://github.com/optiscaler/OptiScaler/wiki/Path-of-Exile-2) recommends `dxgi.dll`. The wiki warns that other filenames may trigger anti-cheat detection.
 - [Diablo IV](https://github.com/optiscaler/OptiScaler/wiki/Diablo-4) and [Diablo II: Resurrected](https://github.com/optiscaler/OptiScaler/wiki/Diablo-II-Resurrected) had reported compatibility issues with 0.9.5 after game updates. The wiki recommends a signed v10 build. We have not confirmed whether the nightly is signed or works with the current game versions.

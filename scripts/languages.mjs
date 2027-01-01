@@ -250,9 +250,19 @@ export async function verifyLanguages(page, errors) {
     };
     await checkManagementOrder();
     await shot(code,"manage");
+    const filters=page.locator(".appliedFilters button");
+    await filters.nth(1).click();
+    await page.locator(".appliedHeading button:enabled").waitFor();
+    await shot(code,"manage-filter",panel,false);
+    await filters.first().click();
+    const appliedSearch=page.locator(".dfsr input").first();
+    await appliedSearch.fill("１０９１５００");
+    assert.equal(await page.locator("[data-recovery-id]").count(),1);
+    await appliedSearch.fill("");
     await page.evaluate(()=>{
       window.overlayRouter.MainRunningApp={appid:1091500,display_name:"Cyberpunk 2077"};
-      window.testSnapshot={matched:2,readable:1,loaded:["OptiScaler","LSFG-VK"],configured:["모델 int8_lite","모델 int8","FSR 4.1.2"]};
+      window.testSnapshot={matched:2,readable:1,loaded:["OptiScaler","LSFG-VK"],configured:[
+        "모델 int8_lite","모델 int8","FSR 4 (공용 DLL)","FSR 4 (Proton 기본 DLL)","FSR 4 (외부 DLL)","FSR 4 (DLL 출처 미확인)"]};
     });
     await page.getByText("Cyberpunk 2077",{exact:true}).first().click();
     await page.locator(".recoveryBack").waitFor();
@@ -261,6 +271,8 @@ export async function verifyLanguages(page, errors) {
     await shot(code,"recovery");
     await page.locator(".liveToggle").first().click();
     await page.locator(".liveNote").waitFor();
+    assert.equal(await page.locator(".liveCard .warntext").count(),3);
+    assert.equal(((await page.locator(".liveCard").innerText()).match(/FSR 4/g)||[]).length,4);
     await shot(code,"live");
     await singleLine(".liveToggle .grow");
     await page.evaluate(()=>{window.overlayRouter.MainRunningApp=null;});

@@ -2,7 +2,15 @@
 
 [English](wiki-audit.md) · **한국어**
 
-2026년 12월 28일 위키 리비전 `6c68c7f`에서 다음 게임의 상세 안내를 갱신했습니다. [목록](https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List)은 그대로이며 게임 809개와 상세 문서 206개를 다시 검사했습니다.
+2027년 1월 1일에 12월 31일자 [호환성 목록](https://github.com/optiscaler/OptiScaler/wiki/Compatibility-List) 리비전 `ab9fbe4`를 대조했습니다. [내장 위키 자료](../defaults/wiki-snapshot.json)에는 게임 809개와 상세 문서 207개가 있습니다.
+
+새로 추가된 [토멘티드 소울즈 2 안내](https://github.com/optiscaler/OptiScaler/wiki/Tormented-Souls-2)는 Windows 10과 Radeon RX 9060 XT에서 OptiScaler v10을 사용한 결과입니다. 자동 설치는 게임 기본값인 DX11을 유지합니다. DX12를 강제로 실행하고 FSR 3.1 입력을 사용할 때는 `Engine.ini`를 수정하지 않으면 게임이 종료될 수 있습니다. DLSSG를 사용하려면 같은 파일에 별도 설정이 필요합니다. 두 설정은 위키 안내를 따르고 게임을 실행할 때마다 설정 화면을 한 번 열어 업스케일러를 활성화하세요.
+
+[1월 1일 개발판의 게임별 변경 내역](github-game-audit.json) · [게임 809개 설치 계획](wiki-audit.json)
+
+## 2026년 12월 28일
+
+위키 리비전 `6c68c7f`에서 다음 게임의 상세 안내를 갱신했습니다.
 
 - [패스 오브 엑자일 2](https://github.com/optiscaler/OptiScaler/wiki/Path-of-Exile-2)에서는 `dxgi.dll`을 권장합니다. 다른 파일명이 부정행위로 감지될 수 있다는 경고가 추가됐습니다.
 - [디아블로 IV](https://github.com/optiscaler/OptiScaler/wiki/Diablo-4)와 [디아블로 II 레저렉션](https://github.com/optiscaler/OptiScaler/wiki/Diablo-II-Resurrected)은 게임 업데이트 뒤 0.9.5 호환 문제가 보고됐습니다. 위키는 서명된 v10을 권장하며, 개발판의 서명 여부와 현재 게임 버전에서의 작동 여부는 확인되지 않았습니다.

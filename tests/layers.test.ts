@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  acknowledgeEclipse, eclipseChange, previewOpti,
   frameStatus, reconcile, confirmCombo, readLayerOptions, discardCombo, keepOptiChecked,
   optiRemoval,
   comboPlan,
@@ -13,7 +14,7 @@ import {
 import { framePlan } from "../src/opti/framePlan";
 import { syncLaunch } from "../src/eclipse/launch";
 import { launchOptionFor, mergeLaunchOptions } from "../src/opti/launchOptions";
-import { backup, verificationClock } from "../src/steam";
+import { backup, historyUnavailable, verificationClock } from "../src/steam";
 import { defaults, type Status } from "../src/commands";
 
 const g = { id: 123, name: "Example", shortcut: false, last: 0 },
@@ -107,6 +108,89 @@ function setup(initial = original, status = st) {
     },
   };
 }
+test("LocalFix6 Steam and low-ID shortcuts have distinct mod histories, pending and done records", async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup(), base="decky-fsr:layers:2:15:", normal=base+"app:123", shortcut=base+"shortcut:123";
+  const sc={...g,shortcut:true};
+  const register=(on:boolean)=>{w.collectionStore={localGamesCollection:{allApps:[{appid:g.id,app_type:on?1073741824:1}]}};};
+  ctx.after(()=>{delete w.collectionStore;});
+  register(false);
+  await t.change("O");
+  const raw=localStorage.getItem(normal);
+  assert.ok(raw);
+  const p=comboPlan(g,t.read(),t.read(),choice,st);
+  const a=eclipseChange(id,t.read(),spec,false,[t.read()],"task");
+  a.stage();
+  const intent=localStorage.getItem(normal+":saving");
+  register(true);
+  assert.equal(withoutOpti(id,original),undefined);
+  assert.equal(optiRemoval(id,original).preserveOnly,true);
+  await assert.rejects(commitCombo(sc,t.read(),p.text,false,15,null,p),/적용 기록/);
+  const b=eclipseChange(id,original,spec,false,[original],"task");
+  b.stage();
+  assert.ok(localStorage.getItem(shortcut+":saving"));
+  b.finish();
+  assert.equal(localStorage.getItem(normal),raw);
+  assert.equal(localStorage.getItem(normal+":saving"),intent);
+  register(false);
+  a.finish();
+  register(true);
+  acknowledgeEclipse(g,"task");
+  assert.equal(localStorage.getItem(normal+":done"),null);
+  assert.equal(localStorage.getItem(shortcut+":done"),"task");
+  assert.equal(withoutOpti(id,b.value),undefined);
+  register(false);
+  assert.equal(withoutOpti(id,a.value),b.value);
+});
+for (const shortcut of [false,true]) test("LocalFix6 untyped mod history requires matching library and live command "+shortcut,async ctx=>{
+  const old="decky-fsr:layers:1:15:123", other="decky-fsr:v1:15:"+(shortcut?"app":"shortcut")+":123:undo";
+  const state={base:original,opti:{wanted:launchOptionFor("dxgi.dll")}}, raw=JSON.stringify(state);
+  const current=renderLayers(state);
+  setup(current);
+  ctx.after(()=>{delete w.collectionStore;});
+  localStorage.setItem(old,raw);
+  assert.throws(()=>withoutOpti(id,current),/게임 유형/);
+  w.collectionStore={localGamesCollection:{allApps:[{appid:g.id,app_type:shortcut?1073741824:1}]}};
+  assert.throws(()=>withoutOpti(id,original),/게임 유형/);
+  localStorage.setItem(other,JSON.stringify({before:original,after:current}));
+  assert.throws(()=>withoutOpti(id,current),/게임 유형/);
+  assert.equal(localStorage.getItem(old),raw);
+  localStorage.removeItem(other);
+  const opposite="decky-fsr:layers:2:15:"+(shortcut?"app":"shortcut")+":123:saving";
+  localStorage.setItem(opposite,"{}");
+  assert.throws(()=>withoutOpti(id,current),/게임 유형/);
+  localStorage.removeItem(opposite);
+  assert.equal(previewOpti(id,current,state.opti),current);
+  assert.equal(localStorage.getItem(old+":kind"),null);
+  assert.equal(withoutOpti(id,current),original);
+  assert.equal(localStorage.getItem(old+":kind"),shortcut?"shortcut":"app");
+  w.collectionStore.localGamesCollection.allApps[0].app_type=shortcut?1:1073741824;
+  assert.equal(withoutOpti(id,current),undefined);
+  assert.equal(localStorage.getItem(old),raw);
+  localStorage.removeItem(old);
+  localStorage.removeItem(old+":kind");
+  localStorage.setItem(old+":done","restore");
+  assert.equal(withoutOpti(id,current),undefined);
+  assert.throws(()=>eclipseChange(id,current,spec,true,[original],"restore"),/게임 유형/);
+  assert.equal(localStorage.getItem(old+":kind"),null);
+  assert.equal(eclipseChange(id,original,spec,true,[original],"restore")?.value,original);
+  acknowledgeEclipse({...g,shortcut:!shortcut},"restore");
+  assert.equal(localStorage.getItem(old+":done"),null);
+});
+test("LocalFix6 a failed legacy binding keeps every original journal field",()=>{
+  setup();
+  const legacy="decky-fsr:layers:1:15:2147483651";
+  const state={base:original,eclipse:spec}, raw=JSON.stringify(state);
+  for (const [suffix,value] of [["",raw],[":saving",JSON.stringify({raw,combo:false,next:state})],[":done","task"]])
+    localStorage.setItem(legacy+suffix,value);
+  const before=localStorage.getItem(legacy+":saving");
+  const set=localStorage.setItem;
+  localStorage.setItem=(k,v)=>{if(!k.endsWith(":kind"))set(k,v);};
+  assert.throws(()=>withoutOpti("2147483651",renderLayers(state)),/저장/);
+  assert.equal(localStorage.getItem(legacy),raw);
+  assert.equal(localStorage.getItem(legacy+":saving"),before);
+  assert.equal(localStorage.getItem(legacy+":done"),"task");
+});
 for (const tab of ["C", "O", "E"]) test("DeckyHubFix2 Steam type change during a write stays unconfirmed " + tab, async ctx => {
   ctx.mock.method(verificationClock, "wait", async () => {});
   const t = setup(), apps = w.SteamClient.Apps, send = apps.SetAppLaunchOptions;
@@ -126,7 +210,7 @@ for (const tab of ["C", "O", "E"]) test("DeckyHubFix2 Steam type change during a
     } else await assert.rejects(t.change(tab),/확인하지 못/);
     assert.equal(writes,1);
     if (tab === "C") assert.equal(backup(g)?.pending,true);
-    else assert.ok(localStorage.getItem("decky-fsr:layers:1:15:123:saving"));
+    else assert.ok(localStorage.getItem("decky-fsr:layers:2:15:app:123:saving"));
   } finally { delete w.collectionStore; }
 });
 for (const add of orders)
@@ -327,7 +411,7 @@ test("storage failure stops the mod before sending a Steam change", async () => 
   w.localStorage.setItem = () => {
     throw Error("quota");
   };
-  await assert.rejects(t.change("O"), /quota/);
+  await assert.rejects(t.change("O"), /저장할 공간이 부족/);
   assert.equal(t.read(), original);
 });
 test("a temporarily hidden combo remains reversible after Opti removal", async () => {
@@ -500,7 +584,7 @@ for (const mods of ["", "O","E","OE"]) test("ComboFix2 a single restore echo can
   t.external(prior.before);
   assert.equal(await confirmCombo(g,prior.before,15),true);
   assert.equal(backup(g),null);
-  assert.equal(localStorage.getItem("decky-fsr:layers:1:15:123:saving"),null);
+  assert.equal(localStorage.getItem("decky-fsr:layers:2:15:app:123:saving"),null);
 });
 for (const mods of ["O","E","OE"]) test("ComboFix2 single apply echo leaves journal pending "+mods,async ctx=>{
   ctx.mock.method(verificationClock,"wait",async()=>{});
@@ -525,7 +609,7 @@ test("ComboFix2 reapply after unconfirmed final restore replaces only its own in
   await t.change("C");
   apps.SetAppLaunchOptions=()=>true;
   await assert.rejects(t.change("C",true),/저장 결과/);
-  const key="decky-fsr:layers:1:15:123:saving",pending=localStorage.getItem(key);
+  const key="decky-fsr:layers:2:15:app:123:saving",pending=localStorage.getItem(key);
   const b=backup(g)!;
   const p=comboPlan(g,t.read(),b.before,{...choice,renderer:"lsfg"},st);
   apps.SetAppLaunchOptions=()=>false;
@@ -539,7 +623,7 @@ test("ComboFix2 reapply after unconfirmed final restore replaces only its own in
 });
 test("ComboFix2 manual confirmation cannot consume a newer restore journal",async ctx=>{
   ctx.mock.method(verificationClock,"wait",async()=>{});
-  const t=setup(),apps=w.SteamClient.Apps,key="decky-fsr:layers:1:15:123:saving";
+  const t=setup(),apps=w.SteamClient.Apps,key="decky-fsr:layers:2:15:app:123:saving";
   await t.change("O");
   await t.change("C");
   const prior=backup(g)!;
@@ -623,9 +707,9 @@ test("failed combo undo allocation releases the pre-write intent and leaves Opti
   const t=setup();await t.change("O");
   const live=t.read(),store=w.localStorage,write=store.setItem;
   store.setItem=(k:string,v:string)=>{if(k.endsWith(":undo"))throw Error("quota"); write(k,v)};
-  await assert.rejects(t.change("C"),/quota/);
+  await assert.rejects(t.change("C"),/저장할 공간이 부족/);
   assert.equal(t.read(),live);
-  assert.equal(store.getItem("decky-fsr:layers:1:15:123:saving"),null);
+  assert.equal(store.getItem("decky-fsr:layers:2:15:app:123:saving"),null);
   assert.equal(withoutOpti(id,live),original);
   store.setItem=write;
   await t.change("C");await t.change("C",true);
@@ -638,7 +722,7 @@ test("unavailable Opti setter cannot create a replayable intent",async()=>{
   await assert.rejects(t.change("O"),/저장 API/);
   const intended=mergeLaunchOptions(original,launchOptionFor("dxgi.dll"));
   assert.equal(reconcile(g,intended),false);
-  assert.equal(w.localStorage.getItem("decky-fsr:layers:1:15:123:saving"),null);
+  assert.equal(w.localStorage.getItem("decky-fsr:layers:2:15:app:123:saving"),null);
   w.SteamClient.Apps.SetAppLaunchOptions=setter;
   await t.change("O");await t.change("O",true);
   assert.equal(t.read(),original);
@@ -662,7 +746,7 @@ for (const tab of ["O","E"]) test("ComboFix3 a single "+tab+" echo must not rewr
   ctx.mock.method(verificationClock,"wait",async()=>{});
   const t=setup(),apps=w.SteamClient.Apps;
   await t.change("C");
-  const prior=backup(g)!,key="decky-fsr:layers:1:15:123:saving";
+  const prior=backup(g)!,key="decky-fsr:layers:2:15:app:123:saving";
   let echo="",calls=0;
   apps.SetAppLaunchOptions=(_:number,v:string)=>{calls++;echo=v;return true;};
   await assert.rejects(t.change(tab));
@@ -685,7 +769,7 @@ for (const order of ["EO","OE"]) test("ComboFix3 protect an unanswered mod reque
   ctx.mock.method(verificationClock,"wait",async()=>{});
   const t=setup(),apps=w.SteamClient.Apps,send=apps.SetAppLaunchOptions;
   await t.change(order[0]);
-  const prior=t.read(),key="decky-fsr:layers:1:15:123:saving";
+  const prior=t.read(),key="decky-fsr:layers:2:15:app:123:saving";
   apps.SetAppLaunchOptions=()=>true;
   await assert.rejects(t.change(order[1]));
   const pending=localStorage.getItem(key);
@@ -705,7 +789,7 @@ for (const previous of ["","O","E"]) test("ComboFix3 mod cannot replace unconfir
   ctx.mock.method(verificationClock,"wait",async()=>{});
   const t=setup(),apps=w.SteamClient.Apps,set=apps.SetAppLaunchOptions;
   if (previous) await t.change(previous);
-  const current=t.read(),key="decky-fsr:layers:1:15:123:saving";
+  const current=t.read(),key="decky-fsr:layers:2:15:app:123:saving";
   apps.SetAppLaunchOptions=()=>true;
   await assert.rejects(t.change("C"),/저장 결과/);
   const b=backup(g)!,pending=localStorage.getItem(key);
@@ -727,7 +811,7 @@ for (const suffix of ["",":saving"]) test("ComboFix3 plain reread checks newly c
   await assert.rejects(t.change("C"));
   const prior=backup(g)!;
   t.external(prior.after);
-  apps.GetAppLaunchOptions=()=>{localStorage.setItem("decky-fsr:layers:1:15:123"+suffix,"newer");return t.read()};
+  apps.GetAppLaunchOptions=()=>{localStorage.setItem("decky-fsr:layers:2:15:app:123"+suffix,"newer");return t.read()};
   assert.equal(await confirmCombo(g,t.read(),15),false);
   assert.deepEqual(backup(g),prior);
 });
@@ -775,7 +859,7 @@ for (const target of ["layer", "undo"]) {
     await t.change("C");
     const store=w.localStorage, write=store.setItem;
     store.setItem=(k:string,v:string)=>{
-      if (target==="layer" ? k==="decky-fsr:layers:1:15:123" : k.endsWith(":undo")) return;
+      if (target==="layer" ? k==="decky-fsr:layers:2:15:app:123" : k.endsWith(":undo")) return;
       write(k,v);
     };
     await assert.rejects(t.change("O"), /저장|기록/);
@@ -798,7 +882,7 @@ test("Fix3 cannot apply a stale preview after another tab cleared the layer",asy
 });
 test("Fix3 a layer created during Steam validation survives a plain combo write",async()=>{
   const t=setup(), plan=comboPlan(g,original,original,choice,st);
-  const key="decky-fsr:layers:1:15:123";
+  const key="decky-fsr:layers:2:15:app:123";
   w.SteamClient.Apps.GetAppLaunchOptions=async()=>{
     w.localStorage.setItem(key, JSON.stringify({base:original,eclipse:{}}));
     return original;
@@ -807,9 +891,43 @@ test("Fix3 a layer created during Steam validation survives a plain combo write"
   assert.equal(t.read(),original);
   assert.equal(backup(g),null);
 });
+test("LocalFix8 broken layers and pending transactions stay intact on every tab", async()=>{
+  const key="decky-fsr:layers:2:15:app:123";
+  for (const [suffix,raw] of [["","{"],["","null"],["","[]"],["",JSON.stringify({base:original,opti:{}})],
+    ["",JSON.stringify({base:original,eclipse:{args:7}})],[":saving","null"],[":saving",""],
+    [":saving",JSON.stringify({raw:null,undo:null,next:{base:original},combo:"false"})],
+    [":saving",JSON.stringify({raw:"{",undo:null,next:{base:original},combo:false})]]) {
+    const t=setup();
+    localStorage.setItem(key+suffix,raw);
+    for (const tab of ["C","O","E"]) await assert.rejects(t.change(tab),/손상/);
+    assert.equal(t.read(),original);
+    assert.equal(localStorage.length,1);
+    assert.equal(localStorage.getItem(key+suffix),raw);
+  }
+});
+test("LocalFix8 a reread never settles a pending backup alongside damaged history", async ctx=>{
+  ctx.mock.method(verificationClock,"wait",async()=>{});
+  const t=setup();
+  const key="decky-fsr:layers:2:15:app:123", undo="decky-fsr:v1:15:app:123:undo";
+  const record=JSON.stringify({before:"-old",after:original,pending:true});
+  localStorage.setItem(undo,record);
+  localStorage.setItem(key,"null");
+  await assert.rejects(confirmCombo(g,original,15),/손상/);
+  assert.equal(localStorage.getItem(undo),record);
+  localStorage.setItem(key+":saving",JSON.stringify({raw:null,next:{base:original},combo:false,undo:null}));
+  assert.throws(()=>reconcile(g,original),/손상/);
+  assert.equal(localStorage.getItem(key),"null");
+  assert.equal(localStorage.getItem(undo),record);
+  assert.equal(t.read(),original);
+});
+test("LocalFix8 a standalone combo preview cannot ignore a damaged backup",()=>{
+  setup();
+  localStorage.setItem("decky-fsr:v1:15:app:123:undo","{");
+  assert.throws(()=>comboPlan(g,original,original,choice,st),/손상/);
+});
 test("Fix3 empty layer data is damaged history, not a new Opti install", async()=>{
   const t=setup();
-  const key="decky-fsr:layers:1:15:123";
+  const key="decky-fsr:layers:2:15:app:123";
   w.localStorage.setItem(key,"");
   await assert.rejects(t.change("O"));
   assert.equal(t.read(),original);
@@ -853,7 +971,7 @@ for (const mod of ["","O"]) for (const restore of [true,false])
     const t=setup(), apps=w.SteamClient.Apps, send=apps.SetAppLaunchOptions;
     if (mod) await t.change(mod);
     if (restore) await t.change("C");
-    const prior=backup(g), key="decky-fsr:layers:1:15:123:saving";
+    const prior=backup(g), key="decky-fsr:layers:2:15:app:123:saving";
     const newer=JSON.stringify({raw:null,next:{base:"-manual"},combo:false,undo:null});
     apps.SetAppLaunchOptions=async (id:number,value:string)=>{
       await send(id,value);
@@ -869,7 +987,7 @@ for (const kind of ["O","E","C"]) {
   test("Fix4 preserve a newer recovery record during a Steam reply " + kind,async()=>{
     const t=setup();
     if(kind==="C") await t.change("O");
-    const key="decky-fsr:layers:1:15:123:saving";
+    const key="decky-fsr:layers:2:15:app:123:saving";
     const apps=w.SteamClient.Apps, send=apps.SetAppLaunchOptions;
     const newer=JSON.stringify({raw:null,next:{base:"later"},combo:false,undo:null});
     apps.SetAppLaunchOptions=async (id:number,value:string)=>{
@@ -882,7 +1000,7 @@ for (const kind of ["O","E","C"]) {
   });
 }
 test("Fix4 reject an Opti write if pending recovery changes during validation",async()=>{
-  const t=setup(),key="decky-fsr:layers:1:15:123:saving";
+  const t=setup(),key="decky-fsr:layers:2:15:app:123:saving";
   w.SteamClient.Apps.GetAppLaunchOptions=async()=>{
     w.localStorage.setItem(key,"newer");
     return t.read();
@@ -896,7 +1014,7 @@ for (const prior of ["", "O", "E"]) {
     const t=setup();
     if(prior) await t.change(prior);
     const live=t.read(), plan=comboPlan(g,live,live,choice,st);
-    const key="decky-fsr:layers:1:15:123:saving";
+    const key="decky-fsr:layers:2:15:app:123:saving";
     const incoming=JSON.stringify({raw:w.localStorage.getItem(key.slice(0,-7)),next:{base:live,opti:{wanted:launchOptionFor("d3d12.dll")}},undo:null,combo:false});
     w.localStorage.setItem(key,incoming);
     await assert.rejects(commitCombo(g,live,plan.text,false,15,null,plan),/적용 기록/);
@@ -1017,7 +1135,7 @@ test("exact combo rollback blocks manual edits, changed backups and unrelated tr
   w.localStorage.setItem(k,JSON.stringify({...prior,after:"-different"}));
   assert.throws(preview);
   w.localStorage.setItem(k,JSON.stringify(prior));
-  w.localStorage.setItem("decky-fsr:layers:1:15:123:saving",JSON.stringify({combo:false,task:"other"}));
+  w.localStorage.setItem("decky-fsr:layers:2:15:app:123:saving",JSON.stringify({combo:false,task:"other"}));
   assert.throws(preview);
   assert.deepEqual(backup(g),prior);
   assert.equal(t.read(),prior.before);
@@ -1189,11 +1307,11 @@ test("FrameAudit 5 interruption between layer and backup saves can recover witho
     if(k.endsWith(":undo"))throw Error("quota");
     set(k,v);
   };
-  assert.throws(()=>reconcile(g,t.read()),/quota/);
+  assert.throws(()=>reconcile(g,t.read()),/저장할 공간이 부족/);
   store.setItem=set;
-  assert.ok(store.getItem("decky-fsr:layers:1:15:123:saving"));
+  assert.ok(store.getItem("decky-fsr:layers:2:15:app:123:saving"));
   assert.ok(reconcile(g,t.read()));
-  assert.equal(store.getItem("decky-fsr:layers:1:15:123:saving"),null);
+  assert.equal(store.getItem("decky-fsr:layers:2:15:app:123:saving"),null);
   assert.equal(backup(g)?.after,t.read());
   assert.doesNotMatch(backup(g)!.before,/lsfg/);
   assert.equal(writes,0);
@@ -1244,10 +1362,10 @@ test("FrameFix4 interrupted return to baseline recovers without losing mod or ex
   assert.equal(plan.text,original);
   const store=w.localStorage, write=store.setItem;
   store.setItem=(k:string,v:string)=>{
-    if(k==="decky-fsr:layers:1:15:123") throw Error("storage busy");
+    if(k==="decky-fsr:layers:2:15:app:123") throw Error("storage busy");
     write(k,v);
   };
-  await assert.rejects(commitCombo(g,t.read(),plan.text,false,15,backup(g),plan),/storage busy/);
+  await assert.rejects(commitCombo(g,t.read(),plan.text,false,15,backup(g),plan),{message:historyUnavailable});
   store.setItem=write;
   assert.equal(t.read(),original);
   assert.ok(reconcile(g,t.read()));

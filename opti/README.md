@@ -32,12 +32,14 @@ Close the game and select it under **Opti → Games**. Both installers show the 
 
 - Turn on **Set Steam launch options** to merge `SteamDeck=0` and the required DLL overrides into the selected game’s launch options. This applies to Dragon’s Dogma 2 as well. Check that the preview includes any MAKO or LSFG-VK commands and other options you already use. If you skip this step, enter the required options in Steam manually.
 - Updating the plugin leaves your game files and settings untouched. During a manual installation, select **Keep OptiScaler.ini** to convert compatible settings to the new version’s format.
-- When you switch between 0.9.5 and v10, the plugin backs up the files it manages in a ZIP archive in the game folder. Updating from one v10 build to another skips this backup.
+- When you switch between 0.9.5 and v10, the plugin backs up the files it manages in a ZIP archive in the game folder. For v10 updates, enable **Keep the previous v10 build** to save one build per game. Close the game and select **Restore build** to go back while keeping your current INI settings and Steam launch options.
+- Before downloading an update with that option enabled, the plugin checks any existing `decky-previous-v10.zip`. If the file is damaged or doesn’t match the installation record, the plugin leaves it untouched. You can still update without saving the previous build.
+- If restoring a build, deleting a backup, or clearing a saved download gets no reply within 15 seconds, the plugin checks the current status without repeating the operation. Select **Recheck status** if the result is still unclear.
 - The plugin includes the official OptiScaler 0.9.5 release and FidelityFX SDK 2.4 with FSR 4.1.2 and FSR-FG 4.0.2.
 - For Onimusha: Way of the Sword, the plugin uses REFramework to load the FSR 4.1.2 Lite libraries from a separate folder. This preserves the game’s original FidelityFX DLLs.
 - On Steam Deck, the default settings for Cyberpunk 2077 keep DLSS frame generation input enabled and disable frame generation output. This helps reduce repeated warnings about frame counts.
 - The log summary shows separate counts for errors and warnings. Open **Errors & warnings** to see up to 25 recent issues.
-- The [wiki snapshot](defaults/wiki-snapshot.json) in v0.1.11 covers 809 games and includes 206 detailed guides. Some games require extra steps or a manual installation.
+- The [bundled wiki snapshot](defaults/wiki-snapshot.json) covers 809 games and includes 207 detailed guides. Some games require extra steps or a manual installation.
 - The plugin sets **Home** as the menu key for REFramework and **Insert** for OptiScaler. The REFramework menu stays closed when the game starts.
 - Save your settings and restart the game for changes to take effect. Live editing is disabled.
 

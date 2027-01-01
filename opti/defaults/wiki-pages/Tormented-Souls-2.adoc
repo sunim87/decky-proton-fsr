@@ -1,0 +1,48 @@
+[cols="1,1"]
+|===
+|**Last Tested Version**
+|v10
+
+|**Filename**
+|`dxgi.dll`
+
+|**OS**
+|W10 22H2
+
+|**GPU**
+|RX 9060 XT
+
+|**Upscaler Inputs**
+|DLSS (DX11), FSR3.1 (DX12; check known issues)
+
+|**FG Inputs**
+|DLSSG via Streamline (check notes)
+
+|**Known Issues**
+a|
+* FSR3.1 inputs *crash* in *DX12* when forced by using the `-dx12` launch argument.
+** *To fix it*, add the following lines to your `Engine.ini` file located at `%LOCALAPPDATA%\TormentedSouls2\Saved\Config\Windows`:
+```ini
+[SystemSettings]
+r.FidelityFX.FSR3.UseNativeDX12=1
+r.FidelityFX.FSR3.UseRHI=0
+```
+* DLSS doesn't appear in DX12 on AMD, use FSR3.1 inputs with the fix above.
+* Upscaler deactivates on each game boot. Open the game settings once to activate it.
+
+|**Notes**
+a|
+* To use *DLSSG inputs*, add the following lines to your `Engine.ini` file:
+```ini
+[SystemSettings]
+r.ngx.dlss.enable=1
+r.Streamline.InitializePlugin=1
+r.Streamline.DLSSG.Enable=1
+t.Streamline.Reflex.Enable=1
+r.NGX.DLSS.DilateMotionVectors=0
+r.Streamline.DilateMotionVectors=0
+```
+
+|**Reported By**
+|masiva
+|=== 

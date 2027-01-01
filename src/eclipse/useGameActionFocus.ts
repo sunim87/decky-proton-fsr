@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
-const actions = ".eclipseDownload,.eclipseInstall,.eclipseRestore,.eclipseRecheck,.transferControl,.transferCancel";
+const actions = ".eclipseDownload,.eclipseInstall,.eclipseRestore,.eclipseCleanup,.eclipseRecheck,.transferControl,.transferCancel";
 
 // A download may become active after its RPC has returned. Keep the Back
 // button reachable while preparing/validating, then hand off to the relevant

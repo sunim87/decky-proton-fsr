@@ -81,6 +81,60 @@ class TransactionTests(unittest.TestCase):
             self.assertTrue(result["ok"],result)
             self.assertTrue(m.restore("123")["ok"])
 
+    def test_space_estimate_uses_peak_and_excludes_reserved_bytes_without_writing(self):
+        from types import SimpleNamespace
+        m = self.manager
+        self.recipe.update(size=100, unpacked_size=250)
+        m.downloads.jobs["99"] = dict(finished=False, budget=120)
+        m.downloads.jobs["88"] = dict(finished=True, budget=990)
+        m.downloads.install_budget = 30
+        margin = 64 * 1024**2
+        with patch("shutil.disk_usage", return_value=SimpleNamespace(free=margin+700)):
+            result = operations.estimate_space(m, "test", "123", "456", str(self.root))
+        self.assertEqual(result["prepare"], margin+450)
+        self.assertEqual(result["backup"], len(b"ORIGINAL"))
+        self.assertEqual(result["reserved"], 150)
+        self.assertEqual(result["volumes"], [dict(scope="runtime", required=margin+608, free=margin+550)])
+        self.assertEqual(m.downloads.install_budget, 30)
+        self.assertEqual(self.exe.read_bytes(), b"ORIGINAL")
+        self.assertFalse(self.journal.exists())
+        self.assertFalse((m.runtime / "work").exists())
+
+    def test_space_estimate_handles_complete_parts_ready_cache_and_separate_drive(self):
+        import hashlib
+        from pathlib import Path
+        from types import SimpleNamespace
+        m = self.manager
+        data = b"large-archive" * 64
+        self.recipe.update(size=len(data), sha256=hashlib.sha256(data).hexdigest(), unpacked_size=100)
+        parts = m.runtime / "downloads" / self.recipe["sha256"]
+        parts.mkdir(parents=True)
+        (parts / "0.part").write_bytes(data)
+        margin = 64 * 1024**2
+        stat = Path.stat
+        def separate(path, *args, **kwargs):
+            st = stat(path, *args, **kwargs)
+            return SimpleNamespace(st_dev=-1, st_mode=st.st_mode) if path == self.root else st
+        with patch.object(Path, "stat", separate), patch("shutil.disk_usage",
+                side_effect=lambda p: SimpleNamespace(free=margin+(50 if p == self.root else 5000))):
+            result = operations.estimate_space(m, "test", "123", "456", str(self.root))
+            self.assertEqual(result["prepare"], margin+100+len(data))
+            self.assertEqual(result["volumes"][1], dict(scope="game", required=margin+100, free=margin+50))
+            ready = m.runtime / (self.recipe["sha256"]+".ready")
+            (parts / "0.part").rename(ready)
+            cached = operations.estimate_space(m, "test", "123", "456", str(self.root))
+            self.assertEqual(cached["prepare"], margin+100)
+            self.assertEqual(cached["volumes"][0]["required"], margin+108)
+            self.assertEqual(ready.read_bytes(), data)
+
+    def test_space_estimate_ignores_stale_selection_or_installed_game(self):
+        m = self.manager
+        for slug, build, path in [("wrong","456",str(self.root)), ("test","789",str(self.root)),
+                                  ("test","456",str(self.root.parent))]:
+            self.assertIsNone(operations.estimate_space(m, slug, "123", build, path))
+        self.assertTrue(m.apply("test","123")["ok"])
+        self.assertIsNone(operations.estimate_space(m, "test", "123", "456", str(self.root)))
+
     def test_failed_extraction_keeps_verified_archive_for_retry(self):
         import hashlib
         from eclipse_mod.eclipse import EclipseManager
@@ -94,12 +148,283 @@ class TransactionTests(unittest.TestCase):
         with patch.object(m, "extract", side_effect=OSError("disk full")):
             self.assertFalse(m.apply("test","123")["ok"])
         self.assertEqual(ready.read_bytes(),data)
+        self.assertEqual(m.downloads.download_files("test","123")["size"], len(data))
         self.assertEqual(self.exe.read_bytes(),b"ORIGINAL")
         with patch("eclipse_mod.eclipse.open_url",side_effect=AssertionError("unexpected download")):
             self.assertTrue(m.apply("test","123")["ok"])
         self.assertFalse(ready.exists())
         self.assertTrue(m.restore("123")["ok"])
         self.assertEqual(self.exe.read_bytes(),b"ORIGINAL")
+
+    def cache_asset(self, asset, body):
+        import hashlib
+        asset.update(size=len(body), sha256=hashlib.sha256(body).hexdigest())
+        path = self.manager.runtime / (asset["sha256"] + ".ready")
+        path.write_bytes(body)
+        return path
+
+    def test_cleanup_only_verified_ready_files_keeps_install_parts_and_recovery(self):
+        m = self.manager
+        pool = m.downloads
+        self.assertTrue(m.apply("test", "123")["ok"])
+        before = {p: p.read_bytes() for p in [self.exe, self.journal, self.backup]}
+        extra = {}
+        self.recipe["extras"] = [extra]
+        ready = self.cache_asset(self.recipe, b"main")
+        second = self.cache_asset(extra, b"additional")
+        part = m.runtime / "downloads" / self.recipe["sha256"] / "0.part"
+        part.parent.mkdir(parents=True)
+        part.write_bytes(b"unfinished")
+        pool.jobs["123"] = dict(slug="test", finished=True, worker=m)
+        self.assertEqual(pool.status()["cached"], ["test"])
+        info = pool.download_files("test", "123")
+        self.assertEqual((info["size"], info["count"], info["shared"], info["busy"]), (14,2,0,False))
+        self.assertEqual(pool.delete_download("test", "123", info["revision"]), {"ok":True,"size":14})
+        self.assertFalse(ready.exists() or second.exists())
+        self.assertEqual(pool.status()["cached"], [])
+        self.assertEqual(pool.status()["jobs"], [])
+        self.assertEqual(part.read_bytes(), b"unfinished")
+        self.assertEqual(before, {p:p.read_bytes() for p in before})
+        self.assertTrue(m.restore("123")["ok"])
+
+    def test_cleanup_after_partial_delete_offers_only_the_remaining_file(self):
+        from pathlib import Path
+        m = self.manager
+        pool = m.downloads
+        extra = {}
+        self.recipe["extras"] = [extra]
+        ready = self.cache_asset(self.recipe, b"main")
+        other = self.cache_asset(extra, b"extra")
+        pool.jobs["123"] = dict(slug="test", finished=True, worker=m)
+        token = pool.download_files("test", "123")["revision"]
+        unlink = Path.unlink
+        def interrupted(p):
+            if p == other:
+                raise PermissionError()
+            unlink(p)
+        with patch.object(Path, "unlink", interrupted):
+            self.assertFalse(pool.delete_download("test", "123", token)["ok"])
+        self.assertFalse(ready.exists())
+        self.assertFalse(pool.status()["jobs"])
+        self.assertEqual(other.read_bytes(), b"extra")
+        self.assertFalse(pool.delete_download("test", "123", token)["ok"])
+        remaining = pool.download_files("test", "123")
+        self.assertEqual(remaining["size"], 5)
+        self.assertTrue(pool.delete_download("test", "123", remaining["revision"])["ok"])
+
+    def test_cleanup_protects_shared_archives_and_other_shortcuts(self):
+        m = self.manager
+        pool = m.downloads
+        extra = {}
+        self.recipe["extras"] = [extra]
+        ready = self.cache_asset(self.recipe,b"main")
+        other = self.cache_asset(extra,b"shared")
+        info = pool.download_files("test","123")
+        m.recipes["other"] = dict(extra, appid="999")
+        self.assertFalse(pool.delete_download("test","123",info["revision"])["ok"])
+        info = pool.download_files("test","123")
+        self.assertEqual((info["size"], info["shared"]), (4,6))
+        with patch.object(m, "games", return_value=m.games()+[dict(appid="42", mod_slug="test")]):
+            self.assertEqual(pool.download_files("test","123")["shared"], 10)
+            self.assertFalse(pool.delete_download("test","123",info["revision"])["ok"])
+        self.assertTrue(pool.delete_download("test","123",info["revision"])["ok"])
+        self.assertFalse(ready.exists())
+        self.assertEqual(other.read_bytes(),b"shared")
+        self.assertEqual(pool.download_files("test","123")["size"],0)
+
+    def test_cleanup_rejects_stale_or_invalid_targets_and_links(self):
+        import stat
+        from pathlib import Path
+        from types import SimpleNamespace
+        pool = self.manager.downloads
+        ready = self.cache_asset(self.recipe,b"main")
+        old = pool.download_files("test","123")["revision"]
+        other = self.root / "backup"
+        ready.rename(other)
+        ready.write_bytes(b"main")
+        self.assertFalse(pool.delete_download("test","123",old)["ok"])
+        token = pool.download_files("test","123")["revision"]
+        for args in [("test","999",token), ("../test","123",token), ("test","123",None)]:
+            self.assertFalse(pool.delete_download(*args)["ok"])
+        ready.write_bytes(b"bad!")
+        self.assertIsNone(pool.download_files("test","123"))
+        ready.write_bytes(b"main")
+        token = pool.download_files("test","123")["revision"]
+        lstat = Path.lstat
+        for mode,nlink in [(stat.S_IFREG,2),(stat.S_IFLNK,1)]:
+            info = SimpleNamespace(st_mode=mode, st_nlink=nlink)
+            with patch.object(Path, "lstat", lambda p: info if p == ready else lstat(p)):
+                self.assertIsNone(pool.download_files("test","123"))
+                self.assertFalse(pool.delete_download("test","123",token)["ok"])
+        self.assertEqual(ready.read_bytes(),b"main")
+        self.assertEqual(other.read_bytes(),b"main")
+
+    def test_cleanup_blocks_conflicting_jobs_and_invalidates_racing_space_check(self):
+        m = self.manager
+        pool = m.downloads
+        ready = self.cache_asset(self.recipe,b"main")
+        token = pool.download_files("test","123")["revision"]
+        def delete():
+            return pool.delete_download("test","123",token)["ok"]
+        with m.lock:
+            self.assertFalse(delete())
+        self.assertTrue(pool.reserve("123","test"))
+        self.assertFalse(delete())
+        pool.release()
+        pool.jobs["99"] = dict(appid="99", hashes={self.recipe["sha256"]}, finished=False, budget=10)
+        self.assertTrue(pool.download_files("test","123")["busy"])
+        self.assertFalse(delete())
+        self.assertTrue(ready.exists())
+        pool.jobs.clear()
+        def estimate(items):
+            self.assertTrue(delete())
+            return 0
+        with patch.object(pool,"required_space",estimate), patch("threading.Thread.start") as start:
+            self.assertFalse(pool.start("test","123")["ok"])
+            start.assert_not_called()
+
+    def test_old_cleanup_scans_metadata_then_checks_only_the_chosen_archive(self):
+        m = self.manager
+        pool = m.downloads
+        self.assertTrue(m.apply("test", "123")["ok"])
+        old = self.cache_asset(self.recipe, b"old")
+        current = self.cache_asset(self.recipe, b"current")
+        another = self.cache_asset({}, b"another")
+        unrelated = m.runtime / "other.ready"
+        unrelated.write_bytes(b"keep")
+        kept = [self.journal, self.backup, self.exe, current, another, unrelated]
+        before = {p: p.read_bytes() for p in kept}
+        with patch("eclipse_mod.downloads.digest") as verify:
+            items = pool.old_downloads()["items"]
+            verify.assert_not_called()
+        self.assertEqual([(i["name"], i["size"], i["reason"]) for i in items],
+                         [(another.name,7,"old"), (old.name,3,"old")])
+        token = items[1]["revision"]
+        pool.jobs["123"] = dict(finished=True, hashes={old.stem}, worker=m, slug="test")
+        with patch("eclipse_mod.downloads.digest", return_value=old.stem) as verify:
+            self.assertEqual(pool.delete_old_download(token), {"ok":True,"size":3})
+            verify.assert_called_once_with(old)
+        self.assertFalse(old.exists())
+        self.assertFalse(pool.jobs)
+        self.assertFalse(pool.delete_old_download(token)["ok"])
+        self.assertEqual(before, {p:p.read_bytes() for p in kept})
+        self.assertTrue(m.restore("123")["ok"])
+
+    def test_old_cleanup_cannot_start_twice_after_reopening_the_panel(self):
+        pool = self.manager.downloads
+        ready = self.cache_asset({}, b"older")
+        token = pool.old_downloads()["items"][0]["revision"]
+        def checking(path):
+            self.assertFalse(pool.delete_old_download(token)["ok"])
+            self.assertTrue(path.exists())
+            return path.stem
+        with patch("eclipse_mod.downloads.digest", side_effect=checking) as verify:
+            self.assertTrue(pool.delete_old_download(token)["ok"])
+            verify.assert_called_once_with(ready)
+        self.assertFalse(ready.exists())
+
+    def test_old_cleanup_rechecks_reinstalled_game_shortcuts_and_shared_assets(self):
+        m = self.manager
+        pool = m.downloads
+        ready = self.cache_asset(self.recipe, b"current")
+        self.recipe["version"] = "1.2"
+        self.assertFalse(pool.old_downloads()["items"])
+        manifest = self.manifest.read_bytes()
+        self.manifest.unlink()
+        item, = pool.old_downloads()["items"]
+        self.assertEqual((item["name"], item["version"], item["reason"]), ("test.rar","1.2","uninstalled"))
+        token = item["revision"]
+        self.manifest.write_bytes(manifest)
+        self.assertFalse(pool.delete_old_download(token)["ok"])
+        self.manifest.unlink()
+        shortcut = dict(appid="42", mod_slug="other", variants=[dict(mod_slug="test")])
+        with patch.object(m, "games", return_value=[shortcut]):
+            self.assertFalse(pool.delete_old_download(token)["ok"])
+        m.recipes["other"] = dict(self.recipe, appid="456")
+        self.assertFalse(pool.old_downloads()["items"])
+        self.assertFalse(pool.delete_old_download(token)["ok"])
+        del m.recipes["other"]
+        self.assertEqual(pool.delete_old_download(token), {"ok":True,"size":7})
+        self.assertFalse(ready.exists())
+
+    def test_old_cleanup_excludes_incomplete_paused_and_interrupted_downloads(self):
+        m = self.manager
+        pool = m.downloads
+        ready = self.cache_asset(self.recipe, b"main")
+        extra = {}
+        self.recipe["extras"] = [extra]
+        other = self.cache_asset(extra, b"more")
+        self.manifest.unlink()
+        token = pool.old_downloads()["items"][0]["revision"]
+        with m.lock:
+            self.assertTrue(pool.old_downloads()["busy"])
+            self.assertFalse(pool.delete_old_download(token)["ok"])
+        self.assertTrue(pool.reserve("123","test"))
+        self.assertFalse(pool.delete_old_download(token)["ok"])
+        pool.release()
+        pool.jobs["123"] = dict(finished=False, paused=True)
+        self.assertEqual(pool.old_downloads(), {"items":[], "busy":True})
+        self.assertFalse(pool.delete_old_download(token)["ok"])
+        pool.jobs.clear()
+        for marker in [m.runtime / "active-download.json", m.runtime / ("job-"+ready.stem+".json")]:
+            marker.write_text(json.dumps({"hash":ready.stem}))
+            self.assertFalse(pool.old_downloads()["items"])
+            self.assertFalse(pool.delete_old_download(token)["ok"])
+            marker.unlink()
+        part = m.runtime / "downloads" / other.stem / "0.part"
+        part.parent.mkdir(parents=True)
+        part.write_bytes(b"unfinished")
+        self.assertFalse(pool.old_downloads()["items"])
+        self.assertFalse(pool.delete_old_download(token)["ok"])
+        self.assertEqual([p.read_bytes() for p in (ready,other,part)], [b"main",b"more",b"unfinished"])
+
+    def test_old_cleanup_rejects_modified_archives_links_and_changes_during_hashing(self):
+        import stat
+        from pathlib import Path
+        from types import SimpleNamespace
+        m = self.manager
+        pool = m.downloads
+        ready = self.cache_asset({}, b"old")
+        token = pool.old_downloads()["items"][0]["revision"]
+        for invalid in [None, "../" + ready.name, ready.stem]:
+            self.assertFalse(pool.delete_old_download(invalid)["ok"])
+        lstat = Path.lstat
+        for mode,nlink in [(stat.S_IFREG,2), (stat.S_IFLNK,1)]:
+            info = SimpleNamespace(st_mode=mode, st_nlink=nlink)
+            with patch.object(Path, "lstat", lambda p: info if p == ready else lstat(p)):
+                self.assertFalse(pool.old_downloads()["items"])
+                self.assertFalse(pool.delete_old_download(token)["ok"])
+        def changed(path):
+            self.assertFalse(m.lock.locked())
+            self.recipe.update(sha256=path.stem, size=3)
+            return path.stem
+        with patch("eclipse_mod.downloads.digest", side_effect=changed):
+            self.assertFalse(pool.delete_old_download(token)["ok"])
+        self.assertEqual(ready.read_bytes(), b"old")
+        self.recipe.update(sha256="test")
+        ready.write_bytes(b"fake")
+        self.assertFalse(pool.delete_old_download(token)["ok"])
+        fresh = pool.old_downloads()["items"][0]["revision"]
+        self.assertFalse(pool.delete_old_download(fresh)["ok"])
+        self.assertFalse(pool.old_downloads()["items"])
+        self.assertEqual(ready.read_bytes(), b"fake")
+
+    def test_old_cleanup_requires_rules_and_does_not_follow_unsafe_cache_locations(self):
+        from pathlib import Path
+        m = self.manager
+        pool = m.downloads
+        ready = self.cache_asset({}, b"old")
+        token = pool.old_downloads()["items"][0]["revision"]
+        with patch.object(m, "recipes", {}):
+            self.assertFalse(pool.delete_old_download(token)["ok"])
+        for unsafe in [m.runtime, m.runtime / "downloads", m.runtime / "active-download.json"]:
+            with patch.object(Path, "is_symlink", lambda p: p == unsafe):
+                self.assertFalse(pool.old_downloads()["items"])
+                self.assertFalse(pool.delete_old_download(token)["ok"])
+        with patch.object(Path, "unlink", side_effect=PermissionError()):
+            self.assertFalse(pool.delete_old_download(token)["ok"])
+        self.assertFalse(m.lock.locked())
+        self.assertEqual(ready.read_bytes(), b"old")
 
     def change_build(self):
         self.manifest.write_text(self.manifest.read_text(encoding='utf8').replace('456', '789'), encoding='utf8')
@@ -371,6 +696,29 @@ class TransactionTests(unittest.TestCase):
         for path in (stale, other):
             self.assertEqual(path.read_bytes(), b'Unrelated')
 
+    def test_launch_task_retains_original_game_type_without_exposing_shortcut_path(self):
+        self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
+        self.assertTrue(self.manager.apply('test', '123', '')['launch_pending'])
+        self.assertEqual(self.manager.launch_task('123')['source'], 'steam')
+        current = self.manager.game('123')
+        current.update(source='shortcut', shortcut_root=current['path'])
+        with patch.object(self.manager, 'game', return_value=current):
+            self.assertFalse(self.manager.restore('123')['ok'])
+        self.assertTrue(self.backup.exists())
+        state = json.loads(self.journal.read_text(encoding='utf8'))
+        state['shortcut_root'] = str(self.root)
+        operations.save(self.journal, state)
+        task = self.manager.launch_task('123')
+        self.assertEqual(task['source'], 'shortcut')
+        self.assertNotIn('shortcut_root', task)
+        del state['shortcut_root']
+        operations.save(self.journal, state)
+        self.assertIsNone(self.manager.launch_task('123')['source'])
+        state['shortcut_root'] = []
+        operations.save(self.journal, state)
+        with self.assertRaises(ValueError):
+            self.manager.launch_task('123')
+
     def test_retry_restore_keeps_task_and_does_not_touch_files(self):
         self.recipe['launch'] = {'env': {'SteamDeck': '0'}}
         self.assertTrue(self.manager.apply('test','123','')['launch_pending'])
@@ -444,9 +792,56 @@ class TransactionTests(unittest.TestCase):
             operations.save(path, state)
         self.assertIsNone(self.manager.launch_task('1222680'))
         self.assertEqual(self.manager.launch_task()['appid'], '999')
+        self.assertEqual([g['appid'] for g in self.manager.pending_launch_games(15)], ['999'])
         suspended['phase'] = 'restore_launch_pending'
         operations.save(self.manager.journal('1222680'), suspended)
         self.assertEqual(self.manager.launch_task()['appid'], '1222680')
+        self.assertEqual([g['appid'] for g in self.manager.pending_launch_games(15)], ['1222680', '999'])
+
+    def test_disconnected_library_lists_every_pending_id_without_returning_commands(self):
+        self.manifest.unlink()
+        m = self.manager
+        saved = {}
+        for appid, owner in [('11111', 15), ('22222', 15), ('33333', 16), ('44444', None)]:
+            path = m.journal(appid)
+            path.parent.mkdir(parents=True)
+            state = dict(appid=appid, launch_before='old', launch_after='new', slug='test' if appid!='22222' else 'removed',
+                         phase='install_launch_pending' if appid == '22222' else 'restore_launch_pending')
+            if owner is not None:
+                state['launch_owner'] = owner
+            operations.save(path, state)
+            saved[path] = path.read_bytes()
+        self.assertEqual(m.games(), [])
+        for invalid in [None, 0, -1, 4294967296, '15', True, 15.0]:
+            self.assertEqual(m.pending_launch_games(invalid), [])
+        self.assertEqual(m.pending_launch_games(15), [
+            dict(appid='11111', title='Test', restore=True),
+            dict(appid='22222', title=None, restore=False),
+            dict(appid='44444', title=None, restore=True),
+        ])
+        self.assertEqual([g['appid'] for g in m.pending_launch_games(16)], ['33333', '44444'])
+        self.assertEqual(m.launch_task()['options'], 'old')
+        self.assertEqual(m.launch_task('22222')['options'], 'new')
+        self.assertEqual(saved, {p: p.read_bytes() for p in saved})
+
+    def test_invalid_launch_journals_do_not_hide_other_pending_ids(self):
+        m = self.manager
+        for appid, changes in [
+            ('0', {}), ('001', {}), ('4294967296', {}), ('11', {'appid': '12'}),
+            ('12', {'launch_before': []}), ('13', {'phase': 'installed'}),
+            ('14', {'launch_owner': True}), ('15', {'launch_owner': '1'}),
+            ('16', {'launch_owner': 1.0}), ('4294967295', {}),
+        ]:
+            path = m.journal(appid)
+            path.parent.mkdir(parents=True)
+            state = dict(appid=appid, launch_before='', launch_after='new',
+                         phase='restore_launch_pending', launch_owner=1)
+            operations.save(path, {**state, **changes})
+        self.journal.parent.mkdir(parents=True)
+        self.journal.write_text('{', encoding='utf8')
+        self.assertEqual([g['appid'] for g in m.pending_launch_games(1)], ['4294967295'])
+        with self.assertRaises(ValueError):
+            m.launch_task('11')
 
     def test_unrelated_pending_and_corrupt_record_do_not_block_install(self):
         for appid in ['001', '999']:

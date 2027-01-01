@@ -226,7 +226,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   useLayoutEffect(() => () => { ++operation.current; }, [
     appid, steamOwner, detail.path, target, filename, releaseChoice.release, running, launchOption,
   ]);
-  useLayoutEffect(() => setInstallError(null), [steamOwner, target, filename, releaseChoice.release]);
+  useLayoutEffect(() => setInstallError(null), [releaseChoice.scope, target, filename, releaseChoice.release]);
   // Reinstalling triggers our own INI reload, which can keep savingConfig
   // true for a render. Do not invalidate that install's pending decision.
   // A subsequent replacement in the same folder must invalidate a modal.

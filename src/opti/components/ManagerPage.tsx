@@ -4,6 +4,7 @@ import { useLanguage } from "../../locale/LanguagePicker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getStatus, preparePayload } from "../api";
 import { resolveGame } from "../shortcuts";
+import { optionGame } from "../../steam";
 import {
   subscribeManagerTarget,
   takePendingTarget,
@@ -25,6 +26,11 @@ interface Selection {
   path: string;
   name: string;
   appid: string | null;
+}
+
+// OptiScaler resolves low numeric folder IDs from Steam manifests only.
+function checkFolder(appid?: string | null) {
+  if (appid && Number(appid) > 0 && Number(appid) < 0x80000000) optionGame(appid, "steam");
 }
 
 /** Full-screen page: library browser, or one game's detail view. */
@@ -64,6 +70,8 @@ export function ManagerPage() {
     setTab("games");
     if (target.path && target.name) {
       setResolving(false);
+      try { checkFolder(target.appid); }
+      catch (err) { setSelection(null); setResolveError(String(err)); return; }
       setSelection({ recovery:target.recovery, path: target.path, name: target.name, appid: target.appid ?? null });
       return;
     }
@@ -121,6 +129,8 @@ export function ManagerPage() {
   const selectGame = (game: Selection) => {
     ++targetRequest.current;
     setResolving(false);
+    try { checkFolder(game.appid); }
+    catch (err) { setSelection(null); setResolveError(String(err)); return; }
     setResolveError(null);
     setSelection({ path: game.path, name: game.name, appid: game.appid });
   };

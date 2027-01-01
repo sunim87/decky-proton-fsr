@@ -463,25 +463,43 @@ def _framegen(chosen_input, chosen_output, source, detail):
 
 # -- launch options ----------------------------------------------------------
 
+_LAUNCH_FAILURE = r"(?:crash(?:es|ing|ed)?|freez(?:e|es|ing)|hangs?|ctds?|black screen|instability|unstable|broken)"
+
+
+def _recommends_flag(before, after):
+    if CONDITIONAL_RE.search(before):
+        return False
+    # "Avoid -dx12, use -dx11 instead" recommends only the latter.
+    before = re.split(r",\s*(?=(?:use|run|add|launch|force)\b)", before)[-1]
+    # Keep warnings after a comma, but separate a different option or upscaler input.
+    after = re.split(r"\b(?:instead of|rather than)\b|,\s*(?:otherwise\b|not\s+`?-)|"
+                     r"launch (?:command|parameter),\s*(?:fsr|dlss|xess)[\d.]*\s+inputs?\b", after, 1)[0]
+    return not (CONDITIONAL_RE.search(after) or re.search(
+        rf"\b(?:{_LAUNCH_FAILURE}|fails?|failure|error|unsupported|incompatible|not|never|"
+        r"without|avoid|remove|disable|omit|only|no need|no longer|don'?t|doesn'?t|won'?t|isn'?t|"
+        r"instead of|rather than|can be forced|possible to force)\b", before + " " + after))
+
+
 def _mine_launch_flags(sources):
     """Game arguments the wiki says to launch with, e.g. -dx12."""
     found = []
-    for origin, text in sources:
+    for _, text in sources:
+        # A crash can precede its cause. Keep explicit remedies such as "to avoid crashes".
+        text = re.sub(r"\b(?:avoid|fix|prevent|resolve)\s+(?:[\w.]+\s+){0,3}" + _LAUNCH_FAILURE + r"\b",
+                      "", text.lower().replace("*", ""))
+        sentences = re.split(r"[\n;!?]|(?<!e\.g)\.(?=\s)", text)
         for flag in LAUNCH_FLAGS:
             if flag in found:
                 continue
-            # A bare token: the leading lookbehind is what keeps "non-DX11
-            # device error" from reading as an instruction to add -dx11, which
-            # it did for every Luma Unreal Engine entry on the list.
-            for match in re.finditer(r"(?<![\w])" + re.escape(flag) + r"\b", text, re.I):
-                before = text[max(0, match.start() - 65):match.start()].lower()
-                after = text[match.end():].split("\n", 1)[0].split(".", 1)[0]
-                if re.search(r"\b(don'?t|do not|never|avoid|without|instead of|if|can be forced|possible to force)\b", before):
-                    continue
-                if re.search(r"\b(?:doesn.t work|does not work|will crash|randomly crash|crashes on startup)\b", after, re.I):
-                    continue
+            # Exclude non-DX11, paths and switches with a longer name.
+            token = r"(?<![\w/\\=-])" + re.escape(flag.lower()) + r"(?![\w/\\=-]|\.\w)"
+            if any(_recommends_flag(s[:m.start()], s[m.end():])
+                   for s in sentences for m in re.finditer(token, s)):
                 found.append(flag)
-                break
+    # Alternative renderers in wiki prose are not a combined launch command.
+    renderers = [flag for flag in found if flag != "-forceReflexMarkers"]
+    if len(renderers) > 1:
+        return [flag for flag in found if flag not in renderers]
     return found
 
 
@@ -574,13 +592,16 @@ def build(recommendation):
     settings, unresolved = _mine_settings(sources)
     flags = _mine_launch_flags(sources)
     filename = recommendation.get("filename") or DEFAULT_PROXY
+    if game_key == "tormentedsouls2":
+        # DX12 and DLSSG both depend on manual game settings outside OptiScaler.
+        flags = []
     if game_key == "zenlesszonezero":
         # Game-local Proton installation, not the separate system32/umu build.
         filename, flags = "d3d12.dll", ["-use-d3d12"]
         settings = [s for s in settings if s["key"].lower() != "dxgi"]
         unresolved = [u for u in unresolved if not u["text"].lower().startswith(("dxvk_config_file=", "d3d12=n"))]
         plan["warnings"].append("Steam 시작 옵션을 켜면 런처를 건너뛰고 DX12와 DXVK GPU 설정을 적용합니다. 게임 업데이트가 필요하면 시작 옵션을 잠시 해제하세요.")
-    if game_key in ("satisfactory", "palworld") and "-dx12" not in flags:
+    if game_key in ("satisfactory", "palworld") and not any(f != "-forceReflexMarkers" for f in flags):
         flags.append("-dx12")
     # A few RE Engine games are on the list as working and are — but only with
     # REFramework already in the folder. Without it OptiScaler loads, reports
@@ -655,7 +676,15 @@ def build(recommendation):
     elif game_key == "systemshock2023":
         plan["warnings"].append("DX12를 강제하면 일부 구역에서 충돌할 수 있어 기본 DX11을 유지합니다.")
     elif game_key == "tormentedsouls2":
-        plan["warnings"].append("위키에 DX12 강제 실행 시 시작 단계에서 종료되는 문제가 보고됐습니다. 기존 시작 옵션에 -dx12가 있으면 제거하세요.")
+        plan["framegen"] = None
+        plan["settings"] = [item for item in settings if item["section"] != "FrameGen"]
+        plan["warnings"].append("DX11에서는 DLSS 입력을 사용하세요. 실행할 때마다 게임 설정을 한 번 열어야 업스케일러가 켜집니다.")
+        unresolved.append({"text": "DX12에서 FSR 3.1 입력을 쓰려면 충돌 방지를 위해 먼저 Engine.ini의 [SystemSettings]에 다음 두 줄을 설정하세요.\n"
+                                   r"%LOCALAPPDATA%\TormentedSouls2\Saved\Config\Windows\Engine.ini" "\n"
+                                   "r.FidelityFX.FSR3.UseNativeDX12=1\nr.FidelityFX.FSR3.UseRHI=0",
+                           "source": "wiki entry, “Known Issues”"})
+        unresolved.append({"text": "DLSSG 프레임 생성은 자동으로 켜지지 않습니다. 사용하려면 위키의 Notes를 참고해 Engine.ini를 추가로 설정하세요.",
+                           "source": "wiki entry, “Notes”"})
     elif game_key == "oddroom":
         unresolved.append({"text": "DLSS 입력이 동작하지 않을 때만 시작 옵션에 -dx12를 추가하세요.",
                            "source": "compatibility list notes"})
@@ -697,10 +726,15 @@ def build(recommendation):
         unresolved.append({"text": "Windows에서 0.9.5의 DX12 시작 중 ERR_GFX_D3D_DEFERRED_MEM 오류가 보고됐습니다. 같은 오류가 반복될 때만 OverlayMenu=false를 시험하세요. Steam Deck 재현 여부는 확인되지 않았습니다.",
                            "source": "https://github.com/optiscaler/OptiScaler/issues/1381"})
     elif game_key == "wherewindsmeet":
+        unresolved.append({"text": "2027-01-01자 v10은 글로벌판(wwm.exe)과 중국판(yysls.exe)을 모두 인식하고 DXGI 스푸핑을 기본으로 끕니다.",
+                           "source": "OptiScaler v10, nightly-20270101"})
         plan["settings"] = [item for item in settings
                             if (item["section"], item["key"]) != ("Plugins", "LoadAsiPlugins")]
         unresolved.append({"text": "위키는 XeSS 입력과 OptiFG를 대체 조합으로 안내합니다. 외부 스푸핑 플러그인의 사용 여부는 게임별 주의사항을 확인하세요.",
                            "source": "wiki entry, “Known Issues”"})
+    elif game_key == "finalfantasyxvi":
+        unresolved.append({"text": "2027-01-01자 v10은 본편과 체험판에서 XeLL 대기 시간이 GPU 작업 시간에 포함되던 문제를 수정했습니다.",
+                           "source": "OptiScaler v10, nightly-20270101"})
     elif game_key == "nierautomata":
         unresolved.append({"text": "DLSS 입력을 제공하는 별도 모드가 필요합니다. YoRHa Protocol Launcher를 사용하면 DLL 위치도 달라집니다. 위키 테스트 환경은 Windows의 OptiScaler v10 Nightly입니다.",
                            "source": "wiki entry, “Notes”"})

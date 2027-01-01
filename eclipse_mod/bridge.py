@@ -5,6 +5,9 @@ import decky
 
 
 from .eclipse import EclipseManager
+from .steamdata import valid_owner
+
+LOGIN_REQUIRED = {"ok": False, "error": "Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요."}
 
 
 class Plugin:
@@ -30,21 +33,52 @@ class Plugin:
     async def eclipse_catalog(self, refresh=False):
         return await asyncio.to_thread(self.eclipse_manager.catalog, refresh)
 
-    async def eclipse_games(self):
-        return await asyncio.to_thread(self.eclipse_manager.games)
+    async def eclipse_games(self, owner=0):
+        return await asyncio.to_thread(self.eclipse_manager.games, owner)
 
-    async def eclipse_download_control(self, token, action):
+    async def eclipse_space(self, slug, appid, expected_build, expected_path, owner=0):
+        from .operations import estimate_space
+        return await asyncio.to_thread(estimate_space, self.eclipse_manager, slug, appid, expected_build, expected_path, owner)
+
+    async def eclipse_download_control(self, token, action, owner=0):
+        if not valid_owner(owner):
+            return False
         manager = self.eclipse_manager
-        return manager.download_control(token, action) or manager.downloads.control(token, action)
+        return manager.download_control(token, action, owner) or manager.downloads.control(token, action, owner)
 
-    async def eclipse_download(self, slug, appid):
-        return await asyncio.to_thread(self.eclipse_manager.downloads.start, slug, appid)
+    async def eclipse_download(self, slug, appid, owner=0):
+        if not valid_owner(owner):
+            return LOGIN_REQUIRED
+        return await asyncio.to_thread(self.eclipse_manager.downloads.start, slug, appid, owner=owner)
 
-    async def eclipse_status(self):
+    async def eclipse_download_files(self, slug, appid, owner=0):
+        return await asyncio.to_thread(self.eclipse_manager.downloads.download_files, slug, appid, owner)
+
+    async def eclipse_delete_download(self, slug, appid, revision, owner=0):
+        if not valid_owner(owner):
+            return LOGIN_REQUIRED
+        return await asyncio.to_thread(self.eclipse_manager.downloads.delete_download, slug, appid, revision, owner)
+
+    async def eclipse_old_downloads(self):
+        return await asyncio.to_thread(self.eclipse_manager.downloads.old_downloads)
+
+    async def eclipse_delete_old_download(self, revision):
+        return await asyncio.to_thread(self.eclipse_manager.downloads.delete_old_download, revision)
+
+    async def eclipse_status(self, owner=0):
         # Progress can still be idle while the file worker starts.
         busy = self._mods_lock.locked()
-        state = await asyncio.to_thread(self.eclipse_manager.downloads.status)
+        state = await asyncio.to_thread(self.eclipse_manager.downloads.status, owner=owner)
         return dict(state, file_busy=busy or self._mods_lock.locked())
+
+    async def eclipse_transfer_count(self, owner=0):
+        return await asyncio.to_thread(self.eclipse_manager.downloads.transfer_count, owner)
+
+    async def eclipse_prioritize(self, slug):
+        return self.eclipse_manager.downloads.prioritize(slug)
+
+    async def eclipse_pending_launch_games(self, owner):
+        return await asyncio.to_thread(self.eclipse_manager.pending_launch_games, owner)
 
     async def _change_mod(self, action, *args):
         # A cancelled RPC must not let another installer start during file writes.
@@ -57,21 +91,29 @@ class Plugin:
                 raise
 
     async def eclipse_apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None, expected_build=None, expected_path=None):
+        if not valid_owner(owner):
+            return LOGIN_REQUIRED
         return await self._change_mod(self.eclipse_manager.apply, slug, appid, launch_before, allow_build_mismatch, owner, expected_build, expected_path)
 
     async def eclipse_restore(self, appid, owner=None, revision=None):
+        if not valid_owner(owner):
+            return LOGIN_REQUIRED
         return await self._change_mod(self.eclipse_manager.restore, appid, owner, revision)
 
-    async def eclipse_launch_task(self, appid=None):
-        return await asyncio.to_thread(self.eclipse_manager.launch_task, appid)
+    async def eclipse_launch_task(self, appid=None, owner=0):
+        if not valid_owner(owner):
+            return None
+        return await asyncio.to_thread(self.eclipse_manager.launch_task, appid, owner)
 
-    async def eclipse_finish_launch(self, appid, task_id, phase):
-        if not isinstance(task_id, str) or not task_id or phase not in ('install_launch_pending', 'restore_launch_pending'):
+    async def eclipse_finish_launch(self, appid, task_id, phase, owner=0):
+        if not valid_owner(owner) or not isinstance(task_id, str) or not task_id or phase not in ('install_launch_pending', 'restore_launch_pending'):
             return {'ok': False, 'error': '시작 옵션 작업을 확인할 수 없습니다.'}
-        return await asyncio.to_thread(self.eclipse_manager.finish_launch, appid, task_id, phase)
+        return await asyncio.to_thread(self.eclipse_manager.finish_launch, appid, task_id, phase, owner)
 
-    async def eclipse_fail_launch(self, message):
-        return self.eclipse_manager.fail_launch(message)
+    async def eclipse_fail_launch(self, message, owner=0):
+        if not valid_owner(owner):
+            return LOGIN_REQUIRED
+        return self.eclipse_manager.fail_launch(message, owner)
 
     async def eclipse_read_launch_options(self, appid, account_id=None):
         from .steamdata import launch_options

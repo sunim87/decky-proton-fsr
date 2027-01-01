@@ -30,6 +30,126 @@ export async function verifyGuards(page,errors) {
   const goal=page.getByText("Stellar Blade™",{exact:true}).first();
   await page.setViewportSize({width:300,height:454});
   await page.goto("http://localhost/");
+  await button("게임 선택").waitFor();
+  const original = 'LANG=ko_KR.UTF-8 %command% -title "시작 옵션"';
+  const applied = "PROTON_FSR4_UPGRADE=1 %command%";
+  const backupKey = "decky-fsr:v1:42:app:3489700:undo";
+  await page.evaluate(({original, applied, backupKey})=>{
+    window.statusMock.state="installed";
+    window.statusMock.protonFsr={"Proton-CachyOS Latest":true};
+    window.testTools={3489700:{strCompatToolName:"Proton-CachyOS-Latest",strCompatToolDisplayName:"Proton-CachyOS Latest"}};
+    localStorage.setItem(backupKey,JSON.stringify({name:"Stellar Blade™",before:original,after:applied}));
+  },{original,applied,backupKey});
+  await click("게임 선택");
+  await goal.click();
+  const hint=page.locator(".protonHint");
+  await hint.waitFor();
+  assert.match(await hint.innerText(),/11.0-20261203-slr/);
+  assert.equal(await hint.locator(".warntext").count(),0);
+  await page.evaluate(()=>{window.testTools[3489700].strCompatToolName="external_tool_17";});
+  await reread();
+  assert.match(await hint.innerText(),/11.0-20261203-slr/);
+  await page.locator(".advancedToggle").click();
+  await click("Proton 기본 DLL");
+  assert.doesNotMatch(await page.locator(".fsrSettings .title").innerText(),/4\.1\.2/);
+  await page.evaluate(()=>{window.testTools[3489700]={strCompatToolName:"proton_experimental"};});
+  await reread();
+  await hint.locator(".warntext").waitFor();
+  assert.doesNotMatch(await hint.innerText(),/CachyOS/);
+  await click("기존 백업 확인");
+  const comparison=page.getByRole("dialog");
+  const current=await page.evaluate(()=>window.options[3489700]);
+  assert.deepEqual(await comparison.locator(".code").allTextContents(),[applied,current,original]);
+  await comparison.locator(".code").last().press("ArrowDown");
+  await focus(".backupCopy");
+  await click("원본 복사");
+  assert.equal(await page.evaluate(()=>window.copied),original);
+  await page.evaluate(()=>{window.testToasts=[];window.options[3489700]="-another-change";});
+  await click("백업만 삭제");
+  await page.waitForFunction(()=>window.testToasts.some(body=>body?.includes("백업을 유지했습니다.")));
+  await button("기존 백업 확인").waitFor();
+  assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).before,backupKey),original);
+  await page.evaluate(()=>window.holdOptiHistory=true);
+  await click("관리");
+  await page.locator(".historyProgress").filter({hasText:"OptiScaler"}).waitFor();
+  await goal.waitFor();
+  await click(/Cyberpunk 2077/);
+  assert.ok(await button("이클립스 원상 복구").isDisabled());
+  await page.evaluate(()=>window.finishOptiHistory([]));
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  assert.ok(await button("이클립스 원상 복구").isEnabled());
+  await page.evaluate(()=>{window.finishOptiHistory=null;});
+  await page.locator(".appliedHeading button").click();
+  await page.locator(".historyProgress").filter({hasText:"OptiScaler"}).waitFor();
+  await page.waitForFunction(()=>!!window.finishOptiHistory);
+  assert.ok(await button("이클립스 원상 복구").isDisabled());
+  await page.evaluate(()=>window.finishOptiHistory([]));
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  await page.evaluate(()=>localStorage.clear());
+  console.log("Per-game Proton hint, backup comparison, stale delete rejection and incremental records passed.");
+  await page.goto("http://localhost/");
+  await button("게임 선택").waitFor();
+  const legacy="decky-fsr:layers:1:42:3489700";
+  await page.evaluate(key=>{
+    window.statusMock.state="installed";
+    localStorage.setItem(key,JSON.stringify({base:"-older"}));
+  },legacy);
+  await click("게임 선택");
+  await goal.click();
+  const conflict=page.locator(".dockReason").filter({hasText:"기존 시작 옵션 기록의 게임 유형"});
+  await conflict.waitFor();
+  await reread();
+  await conflict.waitFor();
+  assert.ok(await button("게임에 적용").isDisabled());
+  assert.ok(await page.locator(".launchCopy").isDisabled());
+  assert.equal(await page.evaluate(key=>localStorage.getItem(key+":kind"),legacy),null);
+  await page.evaluate(()=>window.options[3489700]="-older");
+  await reread();
+  assert.equal(await conflict.count(),0);
+  assert.ok(await button("게임에 적용").isEnabled());
+  assert.equal(await page.evaluate(key=>localStorage.getItem(key+":kind"),legacy),"app");
+  console.log("Ambiguous launch history explains the conflict and stays locked until a matching reread.");
+  await page.evaluate(key=>{
+    localStorage.clear();
+    localStorage.setItem(key,JSON.stringify({base:"-older"}));
+    const save=Storage.prototype.setItem;
+    window.reenableHistory=()=>{Storage.prototype.setItem=save;};
+    Storage.prototype.setItem=function(k,v){
+      if(k===key+":kind")throw new DOMException("full","QuotaExceededError");
+      save.call(this,k,v);
+    };
+  },legacy);
+  await reread();
+  await page.locator(".dockReason").filter({hasText:"저장할 공간이 부족"}).waitFor();
+  assert.ok(await button("게임에 적용").isDisabled());
+  assert.ok(await page.locator(".launchCopy").isDisabled());
+  await page.evaluate(key=>{
+    window.reenableHistory();
+    localStorage.setItem(key,'{"base":false}');
+  },legacy);
+  await reread();
+  await page.locator(".dockReason").filter({hasText:"기록이 손상"}).waitFor();
+  assert.ok(await button("게임에 적용").isDisabled());
+  assert.ok(await page.locator(".launchCopy").isDisabled());
+  assert.equal(await page.evaluate(key=>localStorage.getItem(key),legacy),'{"base":false}');
+  await page.evaluate(key=>{
+    const read=Storage.prototype.getItem;
+    window.reenableHistory=()=>{Storage.prototype.getItem=read;};
+    Storage.prototype.getItem=function(k){
+      if(k===key)throw new DOMException("blocked","SecurityError");
+      return read.call(this,k);
+    };
+  },legacy);
+  await reread();
+  await page.locator(".dockReason").filter({hasText:"저장소에 접근할 수 없습니다"}).waitFor();
+  assert.ok(await button("게임에 적용").isDisabled());
+  assert.ok(await page.locator(".launchCopy").isDisabled());
+  await page.evaluate(()=>{window.reenableHistory();localStorage.clear();});
+  await reread();
+  assert.ok(await button("게임에 적용").isEnabled());
+  assert.equal(await page.evaluate(()=>window.options[3489700]),"-older");
+  console.log("History quota, corruption and denied access are distinct. Retry recovered without a Steam write.");
+  await page.goto("http://localhost/");
   await page.addStyleTag({content:".panel{height:100vh;overflow-y:auto;padding-bottom:0}"});
   await page.locator(".launchToggle").waitFor();
   await page.evaluate(()=>window.statusMock.state="installed");
@@ -168,9 +288,14 @@ export async function verifyGuards(page,errors) {
 
   await page.evaluate(()=>{
     window.mockManaged=true;
+    window.testBuilds={3489700:"222",4567:"444"};
+    localStorage.setItem("decky-proton-fsr.build.3489700","111");
+    localStorage.setItem("decky-proton-fsr.build.4567","333");
     window.mockEclipseGames=[
       {appid:"3489700", name:"Stellar Blade™", installed:true, launch_required:true},
-      {appid:"1091500", name:"A clear record", installed:true},
+      {appid:"1091500", name:"A clear record", installed:true, source:"steam"},
+      {appid:"5332", name:"A shortcut", installed:true, source:"shortcut"},
+      {appid:"2147483751", name:"Another shortcut", installed:true, source:"shortcut"},
       {appid:"4567", name:"Z pending", installed:true, launch_pending:true, restore_pending:true},
     ];
   });
@@ -179,6 +304,83 @@ export async function verifyGuards(page,errors) {
   await page.locator('[data-recovery-id="4567"]').waitFor();
   assert.equal(await records.first().getAttribute("data-recovery-id"),"4567");
   assert.match(await records.first().textContent(),/시작 옵션 복구 대기/);
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  const filters=page.locator(".appliedFilters button");
+  await click("복구 필요");
+  assert.deepEqual(await records.evaluateAll(rows=>rows.map(r=>r.dataset.recoveryId)),["4567"]);
+  await search.fill("４５６７");
+  await click(/Z pending/);
+  await page.locator(".recoveryBack").press("Escape");
+  await focus('button.game:has([data-recovery-id="4567"])');
+  assert.equal(await search.inputValue(),"４５６７");
+  await click("업데이트 감지");
+  await search.fill("stellar-blade");
+  await page.locator('[data-recovery-id="3489700"]').waitFor();
+  assert.equal(await records.count(),1);
+  await search.fill("unknown");
+  await page.getByText("일치하는 게임이 없습니다.").waitFor();
+  await search.fill("");
+  assert.equal(await records.count(),2);
+  const issues=page.locator(".buildIssues");
+  assert.match(await issues.innerText(),/빌드 미확인 · 1/);
+  await search.fill("1091500");
+  assert.equal(await page.getByText("일치하는 게임이 없습니다.").count(),0);
+  await issues.click();
+  assert.deepEqual(await records.evaluateAll(rows=>rows.map(r=>r.dataset.recoveryId)),["1091500"]);
+  await click(/A clear record/);
+  await page.getByText(/Steam 설치 정보를 읽지 못했습니다/).waitFor();
+  await page.locator(".recoveryBack").press("Escape");
+  await focus('button.game:has([data-recovery-id="1091500"])');
+  await issues.click();
+  await search.fill("");
+  await click(/Stellar Blade.*OptiScaler 0\.9\.0/);
+  await click("이 빌드 확인 완료");
+  await page.getByText("Steam 빌드 222",{exact:true}).waitFor();
+  await click("‹ 게임 목록");
+  await focus('button.game:has([data-recovery-id="4567"])');
+  assert.equal(await records.count(),1);
+  await search.fill("3489700");
+  await page.getByText("확인한 Steam 빌드에 변경이 없습니다.").waitFor();
+  await search.fill("");
+  await page.evaluate(()=>window.holdBuilds=true);
+  await refresh.click();
+  await page.getByText("업데이트 확인 중…").waitFor();
+  assert.equal(await issues.count(),0);
+  assert.equal(await records.count(),0);
+  await page.evaluate(()=>{window.holdBuilds=false;window.resumeBuilds();});
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  assert.equal(await filters.last().getAttribute("aria-pressed"),"true");
+  await page.evaluate(()=>window.failBuilds=true);
+  await refresh.click();
+  await page.getByText(/업데이트 확인에 실패/).waitFor();
+  assert.equal(await page.getByText("일치하는 게임이 없습니다.").count(),0);
+  assert.equal(await issues.count(),0);
+  await page.evaluate(()=>{
+    window.failBuilds=false;
+    window.testBuilds={1091500:"123",3489700:"0",4567:"444"};
+    localStorage.removeItem("decky-proton-fsr.build.1091500");
+    window.saveOriginal=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if (key==="decky-proton-fsr.build.1091500") throw new Error("storage full");
+      return window.saveOriginal.call(this,key,value);
+    };
+  });
+  await refresh.click();
+  await issues.filter({hasText:"기록 저장 실패"}).waitFor();
+  await page.evaluate(()=>Storage.prototype.setItem=window.saveOriginal);
+  assert.match(await issues.innerText(),/빌드 미확인 · 1/);
+  await issues.click();
+  await click(/Stellar Blade.*빌드 미확인/);
+  await page.getByText(/유효한 빌드 번호가 없습니다/).waitFor();
+  await click("‹ 게임 목록");
+  await click(/A clear record.*기록 저장 실패/);
+  await page.getByText(/빌드 기록을 저장하지 못했습니다/).waitFor();
+  await click("‹ 게임 목록");
+  console.log("Missing Steam builds, invalid IDs, storage failures, shortcut exclusion, and issue list focus passed.");
+  await page.evaluate(()=>{window.failBuilds=false;window.testBuilds={};});
+  await click("전체");
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  console.log("Management search, pending and updated filters, delayed/failed checks, acknowledgment and filtered return focus passed.");
   await click(/Stellar Blade.*OptiScaler 0\.9\.0/);
   assert.match(await page.locator(".recoverySummary .kept").textContent(),/이클립스/);
   await click("이클립스 원상 복구");
@@ -238,6 +440,101 @@ export async function verifyGuards(page,errors) {
   assert.equal(await search.inputValue(),"");
   assert.equal(await button("전체").getAttribute("aria-pressed"),"true");
   console.log("Picker refresh stays focused and account switches reset search and filters.");
+
+  // The same numeric ID can appear in backups for two different Steam fields.
+  await page.goto("http://localhost/");
+  await page.locator(".launchToggle").waitFor();
+  await page.evaluate(()=>{
+    localStorage.clear();
+    window.mockEclipseGames=[];
+    window.collectionStore.localGamesCollection.allApps.push({appid:1234,display_name:"Twin",app_type:1});
+    window.options[1234]="-same";
+    window.twinWrites=[];
+    for (const [type,method] of [["shortcut","SetShortcutLaunchOptions"],["app","SetAppLaunchOptions"]]){
+      localStorage.setItem("decky-fsr:v1:42:"+type+":1234:undo",
+        JSON.stringify({name:"Twin",before:"-"+type,after:"-same"}));
+      window.SteamClient.Apps[method]=(id,value)=>{window.twinWrites.push([type,id,value]);window.options[id]=value;};
+    }
+  });
+  await manage();
+  const normalRow='button.game:has([data-recovery-id="1234"])';
+  const shortcutRow='button.game:has([data-recovery-id="shortcut:1234"])';
+  assert.match(await page.locator(normalRow).innerText(),/Steam · 1234/);
+  assert.match(await page.locator(shortcutRow).innerText(),/비 Steam · 1234/);
+  await page.locator(shortcutRow).click();
+  const restoreCombo=button("시작 옵션 원상 복구");
+  assert.ok(await restoreCombo.isDisabled());
+  await click("전체 명령어 보기");
+  assert.equal(await page.locator(".launchPreview .code").last().textContent(),"-shortcut");
+  await page.locator(".recoveryBack").press("Escape");
+  await focus(shortcutRow);
+  await page.locator(normalRow).click();
+  await restoreCombo.click();
+  assert.match(await page.getByRole("dialog").innerText(),/-app/);
+  await page.evaluate(()=>window.collectionStore.localGamesCollection.allApps.at(-1).app_type=1073741824);
+  await click("복구 실행");
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.twinWrites),[]);
+  assert.ok(await restoreCombo.isDisabled());
+  await page.locator(".recoveryBack").press("Escape");
+  await focus(normalRow);
+  await page.locator(shortcutRow).click();
+  await restoreCombo.click();
+  await click("복구 실행");
+  await page.waitForFunction(()=>!localStorage.getItem("decky-fsr:v1:42:shortcut:1234:undo"));
+  assert.deepEqual(await page.evaluate(()=>window.twinWrites),[["shortcut",1234,"-shortcut"]]);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem("decky-fsr:v1:42:app:1234:undo")).before),"-app");
+  await page.locator(normalRow).waitFor();
+  assert.equal(await page.locator(shortcutRow).count(),0);
+  await page.evaluate(()=>{
+    window.collectionStore.localGamesCollection.allApps.at(-1).app_type=1;
+    window.options[1234]="-same";
+  });
+  await page.locator(".appliedHeading button:enabled").click();
+  await page.locator(".appliedHeading button:enabled").waitFor();
+  await page.locator(normalRow).click();
+  await restoreCombo.click();
+  await click("복구 실행");
+  await page.waitForFunction(()=>!localStorage.getItem("decky-fsr:v1:42:app:1234:undo"));
+  assert.deepEqual(await page.evaluate(()=>window.twinWrites),[["shortcut",1234,"-shortcut"],["app",1234,"-app"]]);
+  await page.evaluate(()=>localStorage.clear());
+  console.log("Distinct Steam and shortcut backups, focus, live type change, isolated restore and retained original.");
+
+  await page.goto("http://localhost/");
+  await click("게임 선택");
+  await page.locator('[data-picker-id="app:3489700"]').click();
+  await page.locator(".launchToggle").waitFor();
+  const selection=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("decky-fsr:v1:42:selected")));
+  assert.deepEqual(await selection(),{id:3489700,shortcut:false});
+  await page.evaluate(()=>{
+    window.hidePanel(true);
+    window.SteamClient.Apps.GetAllShortcuts=async()=>[{appid:3489700,data:{strAppName:"Alternate launcher"}}];
+    window.mockEclipseGames=[{appid:"3489700",name:"Stellar Blade",source:"steam"}];
+    window.hidePanel(false);
+  });
+  await click("게임 선택");
+  const alternate=page.locator('[data-picker-id="shortcut:3489700"]');
+  await alternate.waitFor();
+  assert.equal(await alternate.innerText(),"Alternate launcher");
+  assert.equal(await page.locator(".game.active").count(),0);
+  assert.deepEqual(await selection(),{id:3489700,shortcut:false});
+  await alternate.click();
+  await page.locator(".launchToggle").waitFor();
+  assert.deepEqual(await selection(),{id:3489700,shortcut:true});
+  await page.evaluate(()=>{window.hidePanel(true);window.hidePanel(false);});
+  await page.getByText("Alternate launcher",{exact:true}).waitFor();
+  await click("이클립스");
+  await page.locator('[data-eclipse-id="3489700"]').first().waitFor();
+  assert.equal(await page.locator("[data-preferred]").count(),0);
+  await click("조합");
+  await page.getByText("Alternate launcher",{exact:true}).click();
+  await page.evaluate(()=>window.SteamClient.Apps.GetAllShortcuts=async()=>[]);
+  await page.locator(".pickerRefresh").click();
+  await page.locator('[data-picker-id="app:3489700"]').waitFor();
+  assert.equal(await page.locator(".game.active").count(),0);
+  assert.deepEqual(await selection(),{id:3489700,shortcut:true});
+  await page.evaluate(()=>localStorage.clear());
+  console.log("Typed selection survived remount, same-ID shortcuts kept their own names, refresh never selected another type.");
 
   await page.clock.install();
   for (const mode of ["clear","read","eclipse"]) {

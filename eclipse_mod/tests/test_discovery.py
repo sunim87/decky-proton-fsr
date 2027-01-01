@@ -102,6 +102,7 @@ class DiscoveryTests(unittest.TestCase):
         with patch.object(self.manager, 'catalog', return_value={'items': [dict(item, supported=False)]}):
             game = self.manager.game('555')
         self.assertTrue(game['verification_pending'])
+        self.assertEqual(game['pending_reason'], 'link')
         self.assertFalse(game['can_install'])
 
     def test_pending_release_without_a_version_has_a_localizable_notice(self):
@@ -114,9 +115,26 @@ class DiscoveryTests(unittest.TestCase):
                                gameVersionEn=version)
                 with patch.object(self.manager, "catalog", return_value={"items": [release, pending]}):
                     game = self.manager.game("1285190")
-                expected = "새 배포본 1.12 · 검증 대기" if version and version.strip() else "새 배포본 · 검증 대기"
+                expected = "새 배포본 1.12 · 설치 규칙 대기" if version and version.strip() else "새 배포본 · 설치 규칙 대기"
                 self.assertIn(expected, game["notes"])
                 self.assertEqual(game["mod_slug"], "borderlands-4")
+                pending["modFileUrl"] = None
+                with patch.object(self.manager, "catalog", return_value={"items": [release, pending]}):
+                    game = self.manager.game("1285190")
+                self.assertIn(expected.replace("설치 규칙", "다운로드 링크"), game["notes"])
+
+    def test_changed_release_distinguishes_link_and_rule_waits_without_old_file_details(self):
+        self.steam("1285190", "Borderlands 4", "26007962")
+        release = next(x for x in self.manager.catalog()["items"] if x["slug"] == "borderlands-4")
+        for url, why in ((None, 'link'), ('  ', 'link'), ('https://example.invalid/new', 'rules')):
+            pending = dict(release, supported=False, modFileUrl=url, gameVersionEn="Updated edition")
+            with patch.object(self.manager, 'catalog', return_value={'items':[pending]}):
+                game = self.manager.game("1285190")
+            self.assertEqual(game["pending_reason"], why)
+            self.assertEqual(game["mod_version"], "Updated edition")
+            self.assertTrue(game["verification_pending"])
+            self.assertFalse(game["can_install"] or game["download_size"] or game["launch_required"])
+        self.assertIsNone(self.manager.game("1285190")["pending_reason"])
 
     def test_malformed_library_item_journal_and_cache_are_isolated(self):
         self.steam('2358720', 'Game A', '21393610')
@@ -192,11 +210,11 @@ class DiscoveryTests(unittest.TestCase):
         shortcut = dict(appid='4000000000', name='Cyberpunk 2077', source='shortcut', build='', path=str(other))
         with patch('eclipse_mod.steamdata.shortcuts', return_value=[shortcut]):
             for appid in ('1091500', '4000000000'):
-                game = self.manager.game(appid)
+                game = self.manager.game(appid, owner=12)
                 self.assertEqual(game['mod_slug'], 'cyberpunk-2077-2')
                 self.assertEqual({v['mod_slug'] for v in game['variants']}, {'cyberpunk-2077', 'cyberpunk-2077-2'})
-                self.assertTrue(self.manager.game(appid, 'cyberpunk-2077')['can_install'])
-                self.assertIsNone(self.manager.game(appid, 'black-myth-wukong'))
+                self.assertTrue(self.manager.game(appid, 'cyberpunk-2077', 12)['can_install'])
+                self.assertIsNone(self.manager.game(appid, 'black-myth-wukong', 12))
 
     def test_unchanged_shortcut_restores_without_catalog_or_recipe(self):
         root = self.home / 'Games' / 'Silent Hill 2'
@@ -217,11 +235,11 @@ class DiscoveryTests(unittest.TestCase):
         self.manager.extractor = lambda: 'fixture'
         self.manager.extract = extract
         with patch('eclipse_mod.steamdata.shortcuts', return_value=[shortcut]):
-            self.assertEqual(Path(self.manager.game(appid)['path']), root)
-            result = self.manager.apply('silent-hill-2', appid)
+            self.assertEqual(Path(self.manager.game(appid, owner=12)['path']), root)
+            result = self.manager.apply('silent-hill-2', appid, owner=12)
             self.assertTrue(result['ok'], result)
             self.manager.recipes.clear()
             with patch.object(self.manager, 'catalog', return_value={'items': []}):
-                result = self.manager.restore(appid)
+                result = self.manager.restore(appid, owner=12)
             self.assertTrue(result['ok'], result)
             self.assertEqual(exe.read_bytes(), b'original')

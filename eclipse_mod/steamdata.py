@@ -81,18 +81,26 @@ def config_files(home, name):
     return sorted(times, key=times.get, reverse=True)
 
 
-def shortcuts(home, account_id=None):
+def valid_owner(owner):
+    return type(owner) is int and 0 < owner <= 0xffffffff
+
+
+def shortcuts(home, account_id=None, *, strict=False):
+    if account_id is not None and (not re.fullmatch(r'[1-9][0-9]{0,9}', str(account_id)) or int(account_id) > 0xffffffff):
+        return []
     found = {}
     files = config_files(home, 'shortcuts.vdf') if account_id is None else [
         steam_root(home)/'userdata'/str(account_id)/'config/shortcuts.vdf']
     for file in files:
         try:
-            values = binary_vdf(file.read_bytes()).get('shortcuts', {})
+            values = binary_vdf(file.read_bytes()).get('shortcuts')
             if not isinstance(values, dict):
-                continue
+                raise ValueError('Missing shortcut list')
             for item in values.values():
                 if not isinstance(item, dict) or not all(isinstance(item.get(key, ''), str)
                         for key in ('appname', 'exe', 'startdir', 'launchoptions')):
+                    if strict:
+                        raise ValueError('Invalid shortcut entry')
                     continue
                 name = item.get('appname', ''); exe = item.get('exe', '').strip()
                 start = item.get('startdir', '').strip('" ')
@@ -103,11 +111,14 @@ def shortcuts(home, account_id=None):
                 if not name or not root.is_absolute() or not root.is_dir():
                     continue
                 appid = str(item.get('appid') or (zlib.crc32((exe+name).encode()) | 0x80000000))
-                if appid not in found:
+                if re.fullmatch(r'[1-9][0-9]{0,9}', appid) and int(appid) <= 0xffffffff and appid not in found:
                     found[appid] = dict(appid=appid, name=name, path=str(root.resolve()), build='',
                                         source='shortcut', shortcut_launch=item.get('launchoptions',''))
-        except (OSError, ValueError, KeyError, struct.error):
+        except FileNotFoundError:
             continue
+        except (OSError, ValueError, KeyError, struct.error) as exc:
+            if strict:
+                raise ValueError('시작 옵션 작업 정보를 확인하지 못했습니다.') from exc
     return list(found.values())
 
 

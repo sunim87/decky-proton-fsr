@@ -26,14 +26,17 @@ export function useBuilds(trigger: unknown, enabled = true) {
   const [names, setNames] = useState<Record<string,string>>({});
   const [rows, set] = useState<Record<string,Build>>({});
   const [error, fail] = useState(false);
+  const [pending, setPending] = useState(enabled);
   const [tick, retry] = useState(0);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    setPending(true);
     const timeout = setTimeout(() => {
       active = false;
       set({});
       fail(true);
+      setPending(false);
     }, 12000);
     void fetchBuilds(true).then(({builds:values,names}) => {
       if (!active) return;
@@ -51,7 +54,10 @@ export function useBuilds(trigger: unknown, enabled = true) {
       }
       set(next);
       fail(false);
-    }).catch(() => { if (active) { set({}); fail(true); } }).finally(() => clearTimeout(timeout));
+    }).catch(() => { if (active) { set({}); fail(true); } }).finally(() => {
+      clearTimeout(timeout);
+      if (active) setPending(false);
+    });
     return () => { active = false; clearTimeout(timeout); };
   }, [tick,trigger,enabled]);
   useEffect(() => {
@@ -59,11 +65,19 @@ export function useBuilds(trigger: unknown, enabled = true) {
     window.addEventListener("dfsr-build-confirmed",sync);
     return () => window.removeEventListener("dfsr-build-confirmed",sync);
   }, []);
-  function changed(id:string) { return rows[id] && rows[id].old !== rows[id].now; }
+  function changed(id:string) { return !pending && !error && !!rows[id] && rows[id].old !== rows[id].now; }
+  function issue(id:string) {
+    if (pending || error || changed(id)) return;
+    if (!rows[id]) return "빌드 미확인";
+    if (rows[id].failed) return "기록 저장 실패";
+  }
   function info(id:string) {
     const row = rows[id];
+    if (pending) return <div className="hint" role="status">업데이트 확인 중…</div>;
     if (error) return <div className="warn">빌드 기록을 확인할 수 없습니다.</div>;
-    if (!row) return null;
+    if (!row) return <div className="warn">{names[id]
+      ? "Steam 설치 정보에 유효한 빌드 번호가 없습니다. 게임 업데이트 후 새로고침하세요."
+      : "Steam 설치 정보를 읽지 못했습니다. 게임 설치 여부와 저장 장치 연결을 확인한 뒤 새로고침하세요."}</div>;
     if (row.failed && !changed(id)) return <div className="warn">빌드 기록을 저장하지 못했습니다. 저장 공간을 확인하세요.</div>;
     if (!changed(id)) return <div className="detail">Steam 빌드 {row.now}</div>;
     return <div className="warn">게임 업데이트 감지 · {row.old} → {row.now}
@@ -83,7 +97,7 @@ export function useBuilds(trigger: unknown, enabled = true) {
   const failures = Object.values(rows).filter(row => row.failed && row.old === row.now).length;
   const notice = error ? "업데이트 확인에 실패했습니다. 새로고침해 주세요."
     : failures ? `게임 ${failures}개의 빌드 기록을 저장할 수 없습니다. 저장 공간을 확인하세요.` : "";
-  return { changed, info, notice, names };
+  return { changed, info, notice, names, pending, error, issue, known: (id: string) => !!rows[id] || !!names[id] };
 }
 
 export function LiveStatus({id}:{id:number}) {
@@ -138,6 +152,8 @@ export function LiveStatus({id}:{id:number}) {
         <>
           <div className="h liveLabel"><Icon name="tune" size={15}/>환경 설정</div>
           <div>{data.configured.map(describeSetting).join(" · ") || "감지 안 됨"}</div>
+          {data.configured.filter(v => v.startsWith("FSR 4 (")).length > 1 &&
+            <div className="warntext">FSR DLL 설정이 여러 개입니다. 시작 옵션을 확인하세요.</div>}
           {new Set(data.configured.filter(v => v.startsWith("모델 "))).size > 1 &&
             <div className="warntext">여러 모델이 감지됐습니다. 시작 옵션의 모델 설정을 확인하세요.</div>}
           <div className="h liveLabel pos"><Icon name="box" size={15}/>실행 중 모듈 감지</div>

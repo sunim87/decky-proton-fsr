@@ -10,6 +10,7 @@ import { AppOverviewExt } from './interface';
 type ActiveAppChangedHandler = (newAppId: string, oldAppId: string) => void;
 type UnregisterFn = () => void;
 export const DEFAULT_APP = "0";
+export type LevelScope = { global: boolean | undefined; apps: string[] };
 
 export function textInputError(name: ParamName, text: string, existing=false): string {
   if (!text.trim() || /[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(text))
@@ -343,10 +344,7 @@ export class Settings {
       Settings.applyProfile();
       return;
     }
-    if (!Settings.hasGlobalLevel && !Settings.perAppOverWrite() && level>=0 && level<=4) {
-      Settings._instance.perAppSetting[DEFAULT_APP].index=level;
-      Settings.hasGlobalLevel=true;
-    }
+    if (!Settings.perAppOverWrite() && level>=0 && level<=4) Settings.rememberGlobal(level);
     Settings.setSettingsIndex(level);
   }
 
@@ -359,6 +357,7 @@ export class Settings {
     if (this.hasGlobalLevel || current === -1) return;
     this._instance.perAppSetting[DEFAULT_APP].index = current;
     this.hasGlobalLevel = true;
+    this.settingChangeEventBus.dispatchEvent(new Event("overlay-profiles"));
   }
 
   private static applyProfile() {
@@ -429,10 +428,29 @@ export class Settings {
     return this.ensurePerAppSetting().index;
   }
 
+  public static levelScope(level:number): LevelScope {
+    const profiles=this._instance.perAppSetting;
+    // A disabled override can retain its previous level for the next toggle.
+    const apps=Object.keys(profiles).filter(id=>id!==DEFAULT_APP &&
+      profiles[id].overwrite && profiles[id].index===level);
+    return {global:this.hasGlobalLevel ? profiles[DEFAULT_APP].index===level : undefined, apps};
+  }
+
+  public static canResetLevel(level:number, target:ParamSetting, app:string, expected:LevelScope) {
+    if (!this.canEdit(level,target) || app!==RunningApps.currentId() ||
+        prefStore.awaitingLevel || this.pendingClears.size) return false;
+    const live=prefStore.getSteamIndex();
+    if (live!==-1 && live!==level) return false;
+    const current=this.levelScope(level);
+    return expected.global===current.global && expected.apps.length===current.apps.length &&
+      expected.apps.every((id,i)=>id===current.apps[i]);
+  }
+
   public static setPerAppIndex(index:number){
     if(this.perAppIndex()!==index){
       if (!this.perAppOverWrite()) this.hasGlobalLevel=true;
       this.ensurePerAppSetting().index=index;
+      this.settingChangeEventBus.dispatchEvent(new Event("overlay-profiles"));
       void this.saveSettingsToStorage();
     }
   }
@@ -469,6 +487,7 @@ export class Settings {
       entry.overwrite=overwrite;
       profiles[id]=entry;
       this.setSettingsIndex(target,false);
+      this.settingChangeEventBus.dispatchEvent(new Event("overlay-profiles"));
       void this.saveSettingsToStorage();
     };
     if (target===live) {
@@ -921,6 +940,7 @@ export class Settings {
     if(!entry?.overwrite || entry.index!==index) return false;
     this.pendingClears.set(id,entry);
     delete profiles[id];
+    this.settingChangeEventBus.dispatchEvent(new Event("overlay-profiles"));
     const saved=await this.saveSettingsToStorage();
     if(this.pendingClears.get(id)!==entry) return false;
     this.pendingClears.delete(id);
@@ -931,6 +951,7 @@ export class Settings {
     const now=RunningApps.currentId();
     if(saved && now!==undefined && now!==id) return true;
     profiles[id]=entry;
+    this.settingChangeEventBus.dispatchEvent(new Event("overlay-profiles"));
     if(now===id) this.applyProfile();
     await this.saveSettingsToStorage();
     return false;

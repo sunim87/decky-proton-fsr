@@ -28,7 +28,7 @@ function step(node: HTMLElement, direction: number) {
   }
   const body = node.closest(".confirmBody");
   if (!body || body === node) return false;
-  const sections = Array.from(body.querySelectorAll<HTMLElement>(".code[tabindex='0'],.commandNotes[tabindex='0']"));
+  const sections = Array.from(body.querySelectorAll<HTMLElement>(".code[tabindex='0'],.backupCopy,.commandNotes[tabindex='0']"));
   const next = sections[sections.indexOf(node) + direction];
   if (!next) return false;
   next.focus();

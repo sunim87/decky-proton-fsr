@@ -54,7 +54,7 @@ class TransferTests(unittest.TestCase):
         m = eclipse.EclipseManager(base, base, base, base)
         extra = dict(size=1, sha256=hashlib.sha256(b"x").hexdigest())
         m.recipes = {"demo": dict(self.recipe, appid="123", extras=[extra])}
-        m.game = lambda appid, slug: {"can_install": True, "mod_slug": slug}
+        m.game = lambda appid, slug,owner=None: {"can_install": True, "mod_slug": slug}
         path = base / (self.recipe["sha256"] + ".ready")
         with patch("eclipse_mod.downloads.shutil.disk_usage", return_value=SimpleNamespace(free=64*1024**2+2)), patch("threading.Thread.start"):
             path.write_bytes(self.data[::-1])
@@ -210,7 +210,7 @@ class TransferTests(unittest.TestCase):
         marker=base/"active-download.json"
         marker.write_text(json.dumps({"hash":recipe["sha256"]}))
         with patch.object(eclipse,"open_url",side_effect=lambda url,host,h:self.request(h)):
-            m.game=lambda appid,slug: {"can_install":True,"mod_slug":slug}
+            m.game=lambda appid,slug,owner=None: {"can_install":True,"mod_slug":slug}
             m.downloads.resume()
             self.wait_jobs(m)
         self.assertEqual(m.downloads.status()["jobs"][0]["phase"],"done",m.downloads.status())
@@ -241,7 +241,7 @@ class TransferTests(unittest.TestCase):
         from eclipse_mod import eclipse
         base=self.manager.runtime
         m=eclipse.EclipseManager(base,base,base,base)
-        m.game=lambda appid,slug: {"can_install":True,"mod_slug":slug}
+        m.game=lambda appid,slug,owner=None: {"can_install":True,"mod_slug":slug}
         m.recipes={str(i):dict(size=10,appid=str(i),url=str(i),
                     sha256=hashlib.sha256(bytes([i])*10).hexdigest()) for i in range(1,5)}
         gate=threading.Barrier(4,timeout=4)
@@ -295,21 +295,172 @@ class TransferTests(unittest.TestCase):
             self.assertTrue(release.wait(4))
             return hashlib.sha256(path.read_bytes()).hexdigest()
         with patch("eclipse_mod.downloads.digest", side_effect=verify) as hashed, ThreadPoolExecutor(2) as executor:
-            one = executor.submit(pool.status)
-            self.assertTrue(entered.wait(2))
-            two = executor.submit(pool._ready, m.recipes["demo"])
+            first = executor.submit(pool.status)
             try:
-                duplicate.wait(.15)
+                self.assertTrue(entered.wait(2))
+                report = first.result(timeout=1)
+                self.assertEqual(report["cached"], [])
+                self.assertEqual(report["verifying"], ["demo"])
+                two = executor.submit(pool._ready, m.recipes["demo"])
                 with pool.lock:
                     worker = SimpleNamespace(status=lambda: {"phase":"done"})
                     pool.jobs["demo"] = dict(slug="demo", worker=worker, finished=True)
+                for _ in range(3):
+                    report = executor.submit(pool.status).result(timeout=1)
+                    self.assertEqual(report["jobs"], [dict(phase="done", slug="demo")])
+                    self.assertEqual(report["cached"], [])
+                    self.assertEqual(report["verifying"], ["demo"])
+                self.assertFalse(duplicate.is_set())
             finally:
                 release.set()
-            report = one.result()
             self.assertTrue(two.result())
             self.assertEqual(hashed.call_count, 1)
-            self.assertEqual(report["jobs"], [dict(phase="done", slug="demo")])
-            self.assertEqual(report["cached"], ["demo"])
+            self.assertEqual(pool.status()["cached"], ["demo"])
+            self.assertFalse(pool.status()["verifying"])
+
+    def test_selected_release_and_its_extras_move_ahead_without_restarting_a_hash(self):
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        pool = m.downloads
+        def make_asset(i):
+            data = bytes([i]) * 1048576
+            key = hashlib.sha256(data).hexdigest()
+            (base / (key + ".ready")).write_bytes(data)
+            return dict(sha256=key, size=len(data))
+        first, normal, selected, extra, arrival = [make_asset(i) for i in range(5)]
+        m.recipes = {"normal":normal, "first":first, "extra":extra, "selected":dict(selected, extras=[extra])}
+        entered, release = threading.Event(), threading.Event()
+        order = []
+        def verify(path):
+            order.append(path.stem)
+            entered.set()
+            release.wait(3)
+            return path.stem
+        with patch("eclipse_mod.downloads.digest", side_effect=verify):
+            pool.status(priority="first")
+            try:
+                self.assertTrue(entered.wait(2))
+                m.recipes["late"] = arrival
+                self.assertTrue(pool.prioritize("late"))
+                self.assertTrue(pool.prioritize("selected"))
+                for bad in ([], {}, "not-a-release"):
+                    self.assertFalse(pool.prioritize(bad))
+                for _ in range(3):
+                    report = pool.status()
+                    self.assertEqual(len(report["verifying"]), 5)
+                    self.assertCountEqual(report["verification_waiting"], ["normal", "extra", "selected", "late"])
+                self.assertEqual(order, [first["sha256"]])
+            finally:
+                release.set()
+            self.assertTrue(pool._verifier.acquire(timeout=3))
+            pool._verifier.release()
+        self.assertEqual(order, [a["sha256"] for a in (first, selected, extra, normal, arrival)])
+        self.assertTrue(pool.prioritize(None))
+        self.assertEqual(pool.status()["cached"], list(m.recipes))
+
+    def test_selected_release_and_shared_file_leave_verification_queue_together(self):
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        def asset(data):
+            key = hashlib.sha256(data).hexdigest()
+            (base / (key + ".ready")).write_bytes(data)
+            return dict(sha256=key, size=len(data))
+        first, shared = asset(b"a"*1048576), asset(b"b"*1048576)
+        m.recipes = {"first":first, "selected":dict(first, extras=[shared]), "other":shared}
+        entered, release = threading.Event(), threading.Event()
+        def verify(path):
+            if path.stem == shared["sha256"]:
+                entered.set()
+                release.wait(3)
+            return path.stem
+        with patch("eclipse_mod.downloads.digest", side_effect=verify) as hashed:
+            pool = m.downloads
+            pool.status(priority="selected")
+            try:
+                self.assertTrue(entered.wait(2))
+                report = pool.status()
+                self.assertEqual(report["cached"], ["first"])
+                self.assertEqual(report["verifying"], ["selected","other"])
+                self.assertFalse(report["verification_waiting"])
+            finally:
+                release.set()
+            self.assertTrue(pool._verifier.acquire(timeout=3))
+            pool._verifier.release()
+            self.assertEqual(hashed.call_count, 2)
+        self.assertEqual(pool.status()["cached"], list(m.recipes))
+        self.assertFalse(pool.status()["verification_waiting"])
+
+    def test_off_tab_count_excludes_terminal_jobs_and_never_touches_files(self):
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        pool = m.downloads
+        with patch.object(Path, "glob", side_effect=AssertionError("cache scan")), \
+             patch.object(pool, "_ready_stamp", side_effect=AssertionError("file verification")), \
+             patch.object(m, "status", side_effect=AssertionError("full progress read")):
+            self.assertEqual(pool.transfer_count(), dict(count=0, active=False))
+            m.update("prepare", "")
+            self.assertEqual(pool.transfer_count(), dict(count=0, active=True))
+            for phase in ("idle", "done", "cancelled", "error", "launch", "download", "verify"):
+                progress = dict(phase=phase, paused=phase=="download")
+                pool.jobs[phase] = dict(worker=SimpleNamespace(progress=progress))
+            m.update("download", "")
+            self.assertEqual(pool.transfer_count(), dict(count=3, active=True))
+            m.update("launch", "")
+            self.assertEqual(pool.transfer_count(), dict(count=2, active=True))
+            for phase in ("download", "verify"):
+                pool.jobs[phase]["worker"].progress = dict(phase="done")
+            self.assertEqual(pool.transfer_count(), dict(count=0, active=False))
+
+    def test_verification_rejects_files_replaced_or_removed_during_a_scan(self):
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        pool = m.downloads
+        body = b"a" * 1048576
+        key = hashlib.sha256(body).hexdigest()
+        archive = base / (key + ".ready")
+        m.recipes = {"one":dict(sha256=key, size=len(body)), "two":dict(sha256=key,size=len(body))}
+        def scan():
+            self.assertEqual(pool.status()["verifying"], ["one","two"])
+            self.assertTrue(pool._verifier.acquire(timeout=2))
+            pool._verifier.release()
+        def swap(path):
+            path.unlink()
+            path.write_bytes(b"b" * len(body))
+            return key
+        archive.write_bytes(body)
+        with patch("eclipse_mod.downloads.digest", side_effect=swap) as verify:
+            scan()
+            verify.assert_called_once_with(archive)
+        scan()
+        self.assertFalse(pool.status()["cached"])
+        self.assertFalse(pool.status()["verifying"])
+        archive.unlink()
+        archive.write_bytes(body)
+        with patch("eclipse_mod.downloads.digest", side_effect=lambda path: path.unlink() or key):
+            scan()
+        self.assertFalse(pool.status()["cached"])
+        self.assertFalse(pool.status()["verifying"])
+
+    def test_background_failure_is_recoverable_and_all_assets_must_be_ready(self):
+        base = self.manager.runtime
+        m = EclipseManager(base, base, base, base)
+        pool = m.downloads
+        body = b"x" * 1048576
+        key = hashlib.sha256(body).hexdigest()
+        large = dict(sha256=key, size=len(body))
+        m.recipes = {"demo":dict(self.recipe, extras=[large])}
+        (base / (self.recipe["sha256"]+".ready")).write_bytes(self.data)
+        (base / (key+".ready")).write_bytes(body)
+        with patch("threading.Thread.start", side_effect=RuntimeError("busy")):
+            self.assertFalse(pool.status()["cached"])
+        with patch("eclipse_mod.downloads.digest", side_effect=PermissionError):
+            self.assertEqual(pool.status()["verifying"], ["demo"])
+            self.assertTrue(pool._verifier.acquire(timeout=2))
+            pool._verifier.release()
+        self.assertFalse(pool.status()["cached"])
+        self.assertFalse(pool.status()["verifying"])
+        self.assertTrue(pool._ready(large))
+        self.assertEqual(pool.status()["cached"], ["demo"])
 
     def test_cache_requires_matching_hash_not_just_size(self):
         from eclipse_mod import eclipse
@@ -365,7 +516,7 @@ class TransferTests(unittest.TestCase):
         marker.write_text(json.dumps(dict(hash=self.recipe["sha256"],appid="2",slug="2")))
         with patch.object(m.downloads,"start",return_value={"ok":True}) as start:
             m.downloads.resume()
-            start.assert_called_once_with("2","2",self.recipe["sha256"])
+            start.assert_called_once_with("2","2",self.recipe["sha256"],None)
 
     def test_full_response_interrupted_before_first_byte_resets_offset(self):
         data = self.data[:32]
@@ -397,14 +548,14 @@ class TransferTests(unittest.TestCase):
             (base/name).write_text(json.dumps(dict(hash=key, slug="demo", appid="1")))
         with patch.object(m.downloads, "start", return_value={"ok":True}) as start:
             m.downloads.resume()
-            start.assert_called_once_with("demo", "1", key)
+            start.assert_called_once_with("demo", "1", key, None)
 
     def test_changed_recipe_during_game_lookup_rejected(self):
         from eclipse_mod import eclipse
         base = self.manager.runtime
         m = eclipse.EclipseManager(base, base, base, base)
         m.recipes = {"demo": dict(self.recipe, appid="1")}
-        def lookup(appid, slug):
+        def lookup(appid, slug, owner=None):
             m.recipes = {"demo": dict(self.recipe, appid="2")}
             return {"mod_slug": slug, "can_install": True}
         m.game = lookup
@@ -417,7 +568,7 @@ class TransferTests(unittest.TestCase):
         base = self.manager.runtime
         m = eclipse.EclipseManager(base, base, base, base)
         m.recipes = {"demo": dict(self.recipe, appid="1")}
-        m.game = lambda appid,slug: {"mod_slug": slug, "can_install": True}
+        m.game = lambda appid,slug,owner=None: {"mod_slug": slug, "can_install": True}
         job = self.job()
         job.root.mkdir(parents=True)
         for i, start in enumerate(range(0, len(self.data), 64)):
@@ -447,7 +598,7 @@ class TransferTests(unittest.TestCase):
         base = self.manager.runtime
         m = eclipse.EclipseManager(base, base, base, base)
         m.recipes = {"demo": dict(self.recipe, appid="1")}
-        m.game = lambda appid,slug: {"mod_slug": slug, "can_install": True}
+        m.game = lambda appid,slug,owner=None: {"mod_slug": slug, "can_install": True}
         (base/(self.recipe["sha256"]+".ready")).write_bytes(self.data)
         with patch("shutil.disk_usage",return_value=SimpleNamespace(free=64*1024**2)):
             self.assertTrue(m.downloads.start("demo", "1")["ok"])

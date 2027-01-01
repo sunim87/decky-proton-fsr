@@ -1,0 +1,25 @@
+name: DeckyHub release check
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Get the DeckyHub release checker
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: mazillka/deckyhub-registry
+          ref: 08e0b6bc598939e224911ec4796eca51ed847cc1
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Check the published ZIP against the release tag
+        run: python3 scripts/check_release.py "$GITHUB_REPOSITORY" --tag "$GITHUB_REF_NAME"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -2,6 +2,8 @@
 
 [English](THIRD_PARTY.md) · **한국어**
 
+Decky Proton FSR에서 직접 개발한 코드에는 [MIT 라이선스](LICENSE)가 적용됩니다. 외부 구성 요소에는 각각의 기존 라이선스가 적용됩니다.
+
 Decky Proton FSR은 Steam Deck용 비공식 플러그인입니다. AMD, Valve, Decky Loader, CachyOS, DWProton, MAKO 및 LSFG-VK와 독립적으로 개발했습니다.
 
 - **AMD** — 공용 Proton 드라이버 DLL은 별도로 받습니다. DLL 설치를 선택하면 AMD에서 [AMD Software Adrenalin Edition 26.10.1](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-10-1.html)의 필요한 구간을 받아 원본 `amdxcffx64.dll`(2.4.0.4370, FSR 업스케일러 4.1.2)을 검증합니다. 설치 전에 [AMD 소프트웨어 사용 조건](https://www.amd.com/en/legal/eula/amd-software-eula.html)을 확인하세요. 드라이버 내 파일 위치는 [FSR4Injector](https://github.com/Rayekkk/FSR4Injector/blob/2444e0643c51c973d404affea01d4730a2469839/fsr4_dll.py)를 참고했습니다.

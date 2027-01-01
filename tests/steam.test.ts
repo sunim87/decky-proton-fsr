@@ -5,6 +5,7 @@ import {
   copy, prefs, savePrefs, forget, verifySource, canSet,
 } from "../src/steam";
 import { defaults, parts, type Status } from "../src/commands";
+import { resolveGame } from "../src/opti/shortcuts";
 import { Router } from "@decky/ui";
 
 const game = { id: 2358720, name: "오공", shortcut: false, last: 0 };
@@ -21,6 +22,19 @@ const disk = {
   },
 };
 const path = "/home/deck/.local/share/decky-fsr/4.1.2/amdxcffx64.dll";
+test("compatibility info belongs to the live game and cannot interfere with launch options",async()=>{
+  glob.SteamClient.Apps.RegisterForAppDetails=(id:number,cb:any)=>{
+    cb({unAppID:id, strLaunchOptions:"-x", strCompatToolName:"GE-Proton-Latest", strCompatToolDisplayName:"GE-Proton Latest"});
+    cb({unAppID:id+1, strLaunchOptions:"-other",strCompatToolName:"proton_experimental"});
+  };
+  const info=await read(game);
+  assert.deepEqual(info?.tool,{name:"GE-Proton-Latest",display:"GE-Proton Latest"});
+  glob.SteamClient.Apps.RegisterForAppDetails=(id:number,cb:any)=>
+    cb({unAppID:id, strShortcutLaunchOptions:"plain", get strCompatToolName(){throw Error("unavailable");}});
+  const shortcut=await read(sc);
+  assert.equal(shortcut?.value,"plain");
+  assert.equal(shortcut?.tool,undefined);
+});
 let value = "",
   called = 0,
   released = 0;
@@ -199,12 +213,12 @@ test("failure to back up prevents write", async () => {
     value: {
       ...disk,
       setItem() {
-        throw Error("quota");
+        throw new DOMException("full","QuotaExceededError");
       },
     },
     configurable: true,
   });
-  await assert.rejects(commit(game, "", "new"), /quota/);
+  await assert.rejects(commit(game, "", "new"), /저장할 공간이 부족/);
   assert.equal(called, 0);
 });
 test("a dropped storage write cannot permit Steam to change options without a backup", async () => {
@@ -410,10 +424,71 @@ test("invalid app IDs cannot wrap around and select an unrelated app", () => {
 });
 
 test("remembered signed shortcuts resolve to the installed ID and explicit deselection persists", () => {
-  selectGame(sc.id - 4294967296);
-  assert.equal(lastGame(), sc.id);
-  selectGame(0);
-  assert.equal(lastGame(), 0);
+  map.set("decky-fsr:v1:15:selected", String(sc.id - 4294967296));
+  assert.equal(lastGame([sc]), sc);
+  selectGame();
+  assert.equal(lastGame([sc]), undefined);
+});
+
+test("LocalFix7 a low-ID shortcut owns its name and play time in either collection order",async()=>{
+  const store={appid:1441,app_type:1,display_name:"Steam title",rt_last_played:999};
+  const entry={appid:1441,app_type:1073741824,display_name:"Shortcut title",rt_last_played:11};
+  for (const allApps of [[store,entry],[entry,store]]) {
+    glob.collectionStore={localGamesCollection:{allApps}};
+    const list=await library();
+    assert.deepEqual(list,[{id:1441,shortcut:true,name:"Shortcut title",last:11,running:false}]);
+    assert.equal(optionGame("1441").shortcut,list[0].shortcut);
+  }
+  glob.collectionStore={localGamesCollection:{allApps:[store]}};
+  glob.SteamClient.Apps.GetAllShortcuts=async()=>[{appid:1441,data:{strAppName:"Non-Steam title"}}];
+  (Router as any).MainRunningApp=store;
+  const [shortcut]=await library();
+  assert.deepEqual(shortcut,{id:1441,shortcut:true,name:"Non-Steam title",last:0,running:false});
+  assert.equal(lastGame([shortcut]),undefined);
+  (Router as any).MainRunningApp=undefined;
+  glob.location.pathname="/library/app/1441";
+  glob.appStore={GetAppOverviewByAppID:()=>store};
+  assert.equal(lastGame([shortcut]),undefined);
+  glob.SteamClient.Apps.GetAllShortcuts=async()=>[{appid:1441}];
+  assert.equal((await library())[0].name,"App 1441");
+});
+
+test("LocalFix7 OptiScaler cannot open a same-ID Steam folder for a shortcut",async()=>{
+  glob.collectionStore={localGamesCollection:{allApps:[{appid:1443,app_type:1073741824}]}};
+  const result={found:true,source:"steam",appid:"1443",path:"/games/steam"};
+  glob.backend=(method:string)=>{assert.equal(method,"find_running_game");return Promise.resolve(result);};
+  await assert.rejects(resolveGame(1443),/선택한 게임/);
+  result.source="shortcut";
+  assert.equal(await resolveGame(1443),result);
+  result.appid="1444";
+  await assert.rejects(resolveGame(1443),/게임 ID/);
+  assert.equal(called,0);
+});
+
+test("LocalFix7 a remembered game must keep its account and kind even across refresh",async()=>{
+  const id=1442, key="decky-fsr:v1:15:selected";
+  const list=async(shortcut:boolean)=>{
+    glob.collectionStore={localGamesCollection:{allApps:[{appid:id,app_type:shortcut?1073741824:1}]}};
+    return library();
+  };
+  for(const shortcut of [true,false]){
+    const first=await list(shortcut);
+    selectGame(first[0]);
+    assert.deepEqual(JSON.parse(map.get(key)!),{id,shortcut});
+    assert.equal(lastGame(first),first[0]);
+    glob.g_AccountID=16;
+    assert.equal(lastGame(first),undefined);
+    glob.g_AccountID=15;
+    const other=await list(!shortcut);
+    assert.equal(lastGame(other),undefined);
+    assert.equal(lastGame(other,first[0]),undefined);
+    assert.equal(lastGame(await list(shortcut))?.shortcut,shortcut);
+  }
+  map.set(key,String(id));
+  assert.equal(lastGame(await list(true)),undefined);
+  assert.equal(lastGame(await list(false))?.shortcut,false);
+  map.set(key,JSON.stringify({id,shortcut:"false"}));
+  assert.equal(lastGame(await list(false)),undefined);
 });
 
 test("incomplete running-app data is enriched by the actual shortcut", async () => {
@@ -721,11 +796,39 @@ test("Audit5 management ignores noncanonical or out-of-range backup keys",()=>{
   assert.deepEqual(backedGames().map(g=>g.id),[123,4294967295]);
 });
 
+test("a low-ID shortcut cannot be restored after its matching Steam app takes over", async () => {
+  const shortcut={id:1234,name:"Shortcut",last:0,shortcut:true};
+  const record={name:"Shortcut",before:"-shortcut",after:"-same"};
+  const regular={name:"Steam",before:"-steam",after:"-same"};
+  map.set("decky-fsr:v1:15:shortcut:1234:undo",JSON.stringify(record));
+  map.set("decky-fsr:v1:15:app:1234:undo",JSON.stringify(regular));
+  assert.equal(backedGames().length,2);
+  glob.collectionStore={localGamesCollection:{allApps:[{appid:1234,app_type:1}]}};
+  glob.backend=()=>({});
+  glob.SteamClient.Apps.RegisterForAppDetails=(_:number,cb:Function)=>cb({
+    strLaunchOptions:"-same", strShortcutLaunchOptions:"-same",
+  });
+  const dispatch={submitted:false,checkStatus:()=>{}};
+  await assert.rejects(commit(shortcut,"-same","-shortcut",true,15,record,undefined,dispatch),/바뀌었습니다/);
+  assert.equal(dispatch.submitted,false);
+  assert.deepEqual(backup(shortcut),record);
+  assert.deepEqual(backup({...shortcut,shortcut:false}),regular);
+});
+
+test("LocalFix8 denied storage access is distinct from malformed history",async()=>{
+  const key="decky-fsr:v1:15:app:"+game.id+":undo";
+  const raw=JSON.stringify({name:game.name,before:"",after:"test"});
+  map.set(key,raw);
+  Object.defineProperty(globalThis,"localStorage",{value:{...disk,getItem(){throw new DOMException("blocked","SecurityError");}},configurable:true});
+  await assert.rejects(commit(game,"","new"),/저장소에 접근할 수 없습니다/);
+  assert.equal(map.get(key),raw);
+  assert.equal(called,0);
+});
 test("a corrupt recovery record must survive a new launch option request", async () => {
   const k = "decky-fsr:v1:15:app:2358720:undo";
   for (const broken of ["{", "null", '{"before":0,"after":"saved"}']) {
     map.set(k,broken);
-    await assert.rejects(commit(game, "", "new"), /백업/);
+    await assert.rejects(commit(game, "", "new"), /백업.*손상/);
     assert.equal(map.get(k),broken);
     assert.equal(called,0);
   }

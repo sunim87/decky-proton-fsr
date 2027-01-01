@@ -4,9 +4,9 @@ import { reconcile } from "./layers";
 import { call } from "@decky/api";
 import { t } from "./locale";
 import { toaster } from "./locale/toast";
-import { Focusable } from "@decky/ui";
+import { Focusable, TextField } from "@decky/ui";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ask, Btn, Icon } from "./components";
+import { ask, Btn, Icon, Row } from "./components";
 import { CommandText } from "./CommandText";
 import { LaunchChanges } from "./LaunchPreview";
 import {
@@ -15,7 +15,9 @@ import {
   backedGames,
   backup,
   canSet,
+  copy,
   matchesApplied,
+  optionGame,
   read,
   response,
   running,
@@ -23,6 +25,7 @@ import {
   type Game,
 } from "./steam";
 import { listAllGames } from "./opti/api";
+import { gameSearchText } from "./opti/gameSearch";
 import { openManager } from "./opti/navigation";
 import { available, games as eclipseGames, restore, useRestoreBlocked } from "./eclipse/Content";
 import { syncLaunch } from "./eclipse/launch";
@@ -30,9 +33,12 @@ import { Settings, RunningApps } from "./overlay/util/settings";
 import { inspectOptions, launchChanges, launchLabels, type Status } from "./commands";
 
 type Entry = {
+  key: string;
   id: string;
   name: string;
   game?: Game;
+  shortcut: boolean;
+  duplicate?: boolean;
   undo?: ReturnType<typeof backup>;
   opti: Awaited<ReturnType<typeof listAllGames>>;
   eclipse?: Awaited<ReturnType<typeof eclipseGames>>[number];
@@ -74,7 +80,8 @@ async function scan<T>(request: Promise<T>, ms: number) {
     window.clearTimeout(timer);
   }
 }
-async function collect(previousGames: Game[]) {
+type Records = { owner: number; items: Entry[]; warnings: string[]; pending: string[] };
+async function collect(previousGames: Game[], progress: (result: Records) => void): Promise<Records> {
   const owner = account(),
     rows = new Map<string, Entry>(),
     warnings: string[] = [];
@@ -85,66 +92,72 @@ async function collect(previousGames: Game[]) {
     return previousGames;
   });
   if (owner !== account()) throw Error(conflict);
-  function row(id: string, name: string) {
+  function row(id: string, name: string, source?: boolean) {
     if (/^-\d+$/.test(id)) id = RunningApps.normalizeId(id);
-    let item = rows.get(id);
+    const current = games.find((g) => String(g.id) === id);
+    const shortcut = source ?? current?.shortcut ?? (Number(id) >= 0x80000000);
+    // Steam can reuse a numeric ID. Keep each backup bound to its own kind of launch options.
+    const key = shortcut ? "shortcut:" + id : id;
+    let item = rows.get(key);
     if (!item) {
-      const game = games.find((g) => String(g.id) === id);
-      item = { id, name: game?.name || name, game, opti: [] };
-      rows.set(id, item);
+      const game = current?.shortcut === shortcut ? current : undefined;
+      item = { key, id, shortcut, name: game?.name || name, game, duplicate: !!current && !game, opti: [] };
+      const other = rows.get(shortcut ? id : "shortcut:" + id);
+      if (other) item.duplicate = other.duplicate = true;
+      rows.set(key, item);
     }
     return item;
   }
   try {
     for (const g of backedGames()) {
-      const item = row(String(g.id), g.name);
-      if (item.game?.shortcut !== g.shortcut) item.game = undefined;
+      const item = row(String(g.id), g.name, g.shortcut);
       item.undo = backup(g);
     }
   } catch {
     warnings.push("시작 옵션 기록 확인 실패");
   }
-  const [op, ec, hud] = await Promise.allSettled([
-    scan(listAllGames(), 30000),
-    scan(
-      available().then((ok) => (ok ? eclipseGames() : null)),
-      15000,
-    ),
-    scan(profiles(), 6000),
+  const pending = new Set(["OptiScaler", "이클립스", "오버레이"]);
+  function snapshot(): Records {
+    if (owner !== account()) throw Error(conflict);
+    // A later scan can add a second feature to an already visible game.
+    const items = Array.from(rows.values(), i => ({
+      ...i, opti: [...i.opti], name: i.duplicate && typeof i.undo?.name === "string" && i.undo.name || i.name,
+    })).sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)) ||
+      a.name.localeCompare(b.name, language()) || Number(a.shortcut) - Number(b.shortcut));
+    return { owner, warnings: [...warnings], items, pending: [...pending] };
+  }
+  async function source<T>(name: string, request: Promise<T>, ms: number, merge: (value: T) => void) {
+    try { merge(await scan(request, ms)); }
+    catch { warnings.push(name + " 확인 실패"); }
+    pending.delete(name);
+    if (pending.size && owner === account()) progress(snapshot());
+  }
+  progress(snapshot());
+  await Promise.all([
+    source("OptiScaler", listAllGames(), 30000, games => {
+      const failed = games.filter(o => o.scan_failed).length;
+      if (failed) warnings.push(t("옵티에서 확인할 폴더 읽기 오류") + " · " + failed);
+      for (const o of games) {
+        if (o.scan_failed) continue;
+        if (o.managed || o.pending_launch_dir || (o.incomplete_install && o.recorded_version))
+          row(o.appid || "path:" + o.path, o.name, o.source === "steam" ? false : undefined).opti.push(o);
+      }
+    }),
+    source("이클립스", available().then(ok => ok ? eclipseGames(owner) : null), 15000, games => {
+      if (!games) warnings.push("이클립스 기록은 단독 플러그인에서 확인하세요.");
+      for (const e of games ?? []) if (e.installed || e.launch_pending || e.restore_pending)
+        row(e.appid, e.name, e.source ? e.source === "shortcut" : undefined).eclipse = e;
+    }),
+    source("오버레이", profiles(), 6000, ({duplicates, normalized}) => {
+      if (duplicates.size)
+        warnings.push(`오버레이 기록이 중복된 게임 ${duplicates.size}개는 복구할 수 없습니다. 앱 ID ${[...duplicates].slice(0,3).join(", ")}`);
+      for (const [id, p] of Object.entries(normalized))
+        if (/^[1-9]\d*$/.test(id) && Number(id) <= 0xffffffff && !duplicates.has(id) &&
+            p?.overwrite === true && Number.isInteger(p.index) && p.index >= 0 && p.index <= 4)
+          row(id, "Steam · " + id).level = p.index;
+    }),
   ]);
-  if (op.status === "fulfilled") {
-    const failed = op.value.filter(o => o.scan_failed).length;
-    if (failed) warnings.push(t("옵티에서 확인할 폴더 읽기 오류") + " · " + failed);
-    for (const o of op.value) {
-      if (o.scan_failed) continue;
-      // A missing proxy is recoverable only when the backend validated its prior install record.
-      if (o.managed || o.pending_launch_dir || (o.incomplete_install && o.recorded_version))
-        row(o.appid || "path:" + o.path, o.name).opti.push(o);
-    }
-  } else warnings.push("OptiScaler 확인 실패");
-  if (ec.status === "fulfilled") {
-    if (!ec.value) warnings.push("이클립스 기록은 단독 플러그인에서 확인하세요.");
-    for (const e of ec.value ?? []) if (e.installed || e.launch_pending || e.restore_pending) row(e.appid, e.name).eclipse = e;
-  } else warnings.push("이클립스 확인 실패");
-  if (hud.status === "fulfilled") {
-    if (hud.value.duplicates.size)
-      warnings.push(`오버레이 기록이 중복된 게임 ${hud.value.duplicates.size}개는 복구할 수 없습니다. 앱 ID ${[...hud.value.duplicates].slice(0,3).join(", ")}`);
-    for (const [id, p] of Object.entries(hud.value.normalized))
-      if (
-        /^[1-9]\d*$/.test(id) &&
-        Number(id) <= 0xffffffff &&
-        !hud.value.duplicates.has(id) &&
-        p?.overwrite === true &&
-        Number.isInteger(p.index) &&
-        p.index >= 0 &&
-        p.index <= 4
-      )
-        row(id, "Steam · " + id).level = p.index;
-  } else warnings.push("오버레이 확인 실패");
-  if (owner !== account()) throw Error(conflict);
-  const items = [...rows.values()].sort((a, b) =>
-    Number(needsReview(b)) - Number(needsReview(a)) || a.name.localeCompare(b.name, language()));
-  return { owner, warnings, items };
+  return snapshot();
 }
 
 type OptiEntry = Entry["opti"][number];
@@ -152,7 +165,15 @@ type RecoveryTarget = "combo" | "eclipse" | "overlay" | OptiEntry;
 
 function needsReview(item: Entry) {
   return !!(item.undo?.pending || item.eclipse?.launch_pending || item.eclipse?.restore_pending ||
-    item.opti.some(o => o.pending_launch_dir || o.incomplete_install || o.needs_attention));
+    item.opti.some(o => o.pending_launch_dir || o.incomplete_install || o.proxy_changed || o.needs_attention));
+}
+
+function matchesSearch(item: Entry, term: string, names: Record<string,string>) {
+  if (!term) return true;
+  const matches = (name?: string) => !!name && gameSearchText(name).includes(term);
+  return matches(item.name) || (/^\d+$/.test(item.id) && item.id.includes(term)) ||
+    (!item.shortcut && matches(names[item.id])) || matches(item.eclipse?.name) ||
+    item.opti.some(o => matches(o.name) || o.search_names?.some(matches));
 }
 
 function optiLabel(o: OptiEntry) {
@@ -165,6 +186,10 @@ function optiLabel(o: OptiEntry) {
   const issue = o.incomplete_install ? "설치 불완전" : o.missing_ini ? "INI 누락" : o.invalid_ini ? "INI 읽기 오류"
     : o.extra_proxies ? "DLL 중복" : o.needs_attention ? "확인 필요" : "";
   return issue ? name + " · " + t(issue) : name;
+}
+
+function targetName(item: Entry) {
+  return item.duplicate ? item.name + " · " + (item.shortcut ? t("비 Steam") : "Steam") + " · " + item.id : item.name;
 }
 
 function labels(item: Entry, except?: RecoveryTarget) {
@@ -213,6 +238,44 @@ function RecoverySummary({ item, target, live }: { item: Entry; target: Recovery
 type RecordEntry = NonNullable<ReturnType<typeof backup>>;
 export type RestoreCombo = (g: Game, owner: number, current: string, record: RecordEntry, status: Status) => Promise<void>;
 
+export function BackupCommands({ record, live, review }: {
+  record: RecordEntry;
+  live?: string;
+  review?: { game: Game; owner: number };
+}) {
+  const [state, setState] = useState<"ready" | "copying" | "copied" | "error">("ready");
+  async function copyOriginal() {
+    if (!review || !record.before || state === "copying") return;
+    if (!review.owner || review.owner !== account() || JSON.stringify(backup(review.game)) !== JSON.stringify(record)) {
+      setState("error");
+      return;
+    }
+    setState("copying");
+    try {
+      await copy(record.before);
+      setState("copied");
+    } catch { setState("error"); }
+  }
+  return <>
+    <div className="detail">{record.pending ? "마지막 저장 요청 · 미확인" : "적용 기록"}</div>
+    <CommandText>{record.after || t("없음")}</CommandText>
+    {record.pending && record.previousAfter !== undefined && record.previousAfter !== record.after && <>
+      <div className="detail">적용 기록</div>
+      <CommandText>{record.previousAfter || t("없음")}</CommandText>
+    </>}
+    {live !== undefined && (review || live !== record.after) && <>
+      <div className="detail">현재 옵션</div>
+      <CommandText>{live || t("없음")}</CommandText>
+    </>}
+    <div className="detail">{review ? "원본 시작 옵션" : "조합 복구 후"}</div>
+    <CommandText>{record.before || t("없음")}</CommandText>
+    {review && !!record.before && <Btn cls="mini backupCopy" pending={state === "copying"} onClick={copyOriginal}>
+      <Icon name={state === "copied" ? "apply" : "copy"}/>{state === "copied" ? "복사됨" : state === "copying" ? "복사 중…" : "원본 복사"}
+    </Btn>}
+    {state === "error" && <div className="warn" role="alert">원본을 복사하지 못했습니다.</div>}
+  </>;
+}
+
 function RecoveryCommands({ record, live }: { record: RecordEntry; live?: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -229,16 +292,7 @@ function RecoveryCommands({ record, live }: { record: RecordEntry; live?: string
       <span className="grow">{open ? "전체 명령어 접기" : "전체 명령어 보기"}</span>
       <Icon name={open ? "up" : "down"} size={14} />
     </Btn>
-    {open && <>
-      <div className="detail">{record.pending ? "마지막 저장 요청 · 미확인" : "적용 기록"}</div>
-      <CommandText>{record.after || t("없음")}</CommandText>
-      {live !== undefined && live !== record.after && <>
-        <div className="detail">현재 옵션</div>
-        <CommandText>{live || t("없음")}</CommandText>
-      </>}
-      <div className="detail">조합 복구 후</div>
-      <CommandText>{record.before || t("없음")}</CommandText>
-    </>}
+    {open && <BackupCommands record={record} live={live} />}
   </Focusable>;
 }
 
@@ -263,41 +317,69 @@ export function AppliedGames({
     previous = useRef(""),
     lastIndex = useRef(0),
     refreshing = useRef<{ owner: number; button: HTMLElement | null } | null>(null);
-  const [records, setData] = useState<Awaited<ReturnType<typeof collect>>>();
+  const [records, setData] = useState<Records>();
   const data = records?.owner === account() ? records : undefined;
   const [loading, setLoading] = useState(true);
-  const [id, select] = useState(""),
+  const [selection, select] = useState(""),
     [error, report] = useState(""),
     [recovering, setRecovering] = useState(busy),
     [tick, reload] = useState(0);
   const builds = useBuilds(tick);
+  const [search, query] = useState("");
+  const [filter, setFilter] = useState(0);
+  const [showIssues, toggleIssues] = useState(false);
+  const term = gameSearchText(search);
+  function steamGame(i: Entry) {
+    if (i.shortcut ||
+        !/^[1-9]\d*$/.test(i.id) || Number(i.id) >= 0x80000000) return false;
+    // An overlay-only ID without a library match could be a non-Steam shortcut.
+    return !!(i.game || i.undo || i.eclipse?.source === "steam" || i.opti.some(o => o.source === "steam") ||
+      builds.known(i.id));
+  }
+  function buildLabel(i: Entry) {
+    if (!steamGame(i)) return "";
+    const label = builds.changed(i.id) ? "업데이트 감지" : builds.issue(i.id);
+    return label ? " · " + t(label) : "";
+  }
+  const matched = data?.items.filter(i => matchesSearch(i, term, builds.names)) ?? [];
+  const candidates = filter === 2 ? matched.filter(steamGame) : [];
+  const issues = candidates.filter(i => builds.issue(i.id));
+  const missing = issues.filter(i => builds.issue(i.id) === "빌드 미확인").length;
+  const visible = filter === 2 ? candidates.filter(i => builds.changed(i.id)).concat(showIssues ? issues : [])
+    : filter === 1 ? matched.filter(needsReview) : matched;
   const [snap, setSnap] = useState<{ row: Entry; value?: string; status?: Status }>();
-  const item = data?.items.find((i) => i.id === id),
+  const item = data?.items.find((i) => i.key === selection),
+    id = item?.id ?? "",
     game = item?.game,
     b = item?.undo,
     e = item?.eclipse;
   const waitForExit = useRestoreBlocked(e?.appid);
+  const wrongType = item?.duplicate && !game;
   useEffect(() => {
     const panel = root.current;
     if (!data || !panel) return;
     const doc = panel.ownerDocument;
     const active = doc.activeElement;
     const old = previous.current;
-    previous.current = id;
-    if (id) lastIndex.current = data.items.findIndex((i) => i.id === id);
+    previous.current = selection;
+    if (selection) {
+      const index = visible.findIndex(i => i.key === selection);
+      if (index >= 0) lastIndex.current = index;
+    }
     // A refresh can remove the selected record. Keep its neighbour reachable
     // without pulling focus back from the tabs, language picker or a modal.
     if (refreshing.current?.button || (active && active !== doc.body && !panel.contains(active))) return;
-    if (old === id && (!id || (active && panel.contains(active)))) return;
+    if (old === selection && (!selection || (active && panel.contains(active)))) return;
     const rows = panel.querySelectorAll<HTMLButtonElement>("button.game");
-    const index = data.items.findIndex((i) => i.id === old);
-    const target = id
+    const index = visible.findIndex((i) => i.key === old);
+    const target = selection
       ? panel.querySelector<HTMLButtonElement>("button.recoveryBack")
       : (rows[index >= 0 ? index : Math.min(lastIndex.current, rows.length - 1)] ??
+        panel.querySelector<HTMLButtonElement>(".appliedFilters .active") ??
         panel.querySelector<HTMLButtonElement>("button:not(:disabled)"));
     target?.focus();
     target?.scrollIntoView({ block: "nearest" });
-  }, [data, id]);
+  }, [data, selection]);
   const live = snap?.row === item ? snap?.value : undefined;
   useEffect(() => {
     const update = () => {
@@ -311,12 +393,17 @@ export function AppliedGames({
     let current = true;
     report("");
     setLoading(true);
-    collect(games)
+    collect(games, partial => {
+      // Keep a selected detail screen mounted until its source responds.
+      if (!current) return;
+      setData(old => selection && old?.owner === partial.owner && !partial.items.some(i => i.key === selection)
+        ? {...old, pending:partial.pending} : partial);
+    })
       .then((result) => {
         if (current) {
           setLoading(false);
           setData(result);
-          select((old) => (result.items.some((i) => i.id === old) ? old : ""));
+          select((old) => (result.items.some((i) => i.key === old) ? old : ""));
         }
       })
       .catch((err) => {
@@ -333,10 +420,11 @@ export function AppliedGames({
   }, [games, tick]);
   useEffect(() => {
     let current = true;
-    if (item && game && b)
+    if (!loading && item && game && b)
       void Promise.all([read(game),statusFor(game.id).catch(() => undefined)])
         .then(([s,status]) => {
           if (!current) return;
+          if (optionGame(id).shortcut !== game.shortcut) return setSnap({row:item});
           if (s && !s.disk && data?.owner === account() && reconcile(game, s.value)) {
             reload((v) => v + 1);
             return;
@@ -349,11 +437,11 @@ export function AppliedGames({
     return () => {
       current = false;
     };
-  }, [item]);
+  }, [item, loading]);
   function confirm(label: string, message: ReactNode, action: () => Promise<void>) {
     if (!item || !data || busy || refreshing.current || waiting) return;
     ask(
-      item.name + " · " + label,
+      targetName(item) + " · " + label,
       <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message}</div>,
       "복구 실행",
       async () => {
@@ -371,7 +459,7 @@ export function AppliedGames({
           busy = false;
           notifyRecoveryChange();
         }
-        if (data.owner === account()) toaster.toast({ title: item.name, body }, true);
+        if (data.owner === account()) toaster.toast({ title: targetName(item), body }, true);
       },
       true,
     );
@@ -427,7 +515,7 @@ export function AppliedGames({
         <div className="h heading appliedHeading">
           <Icon name="pad" size={16} />
           <span className="grow">적용한 게임</span>
-          {data && <span className="tag">{data.items.length}{language() === "ko" && "개"}</span>}
+          {data && <span className="tag">{!item && (term || filter !== 0) ? visible.length + "/" : ""}{data.items.length}{language() === "ko" && "개"}</span>}
           <Btn
             cls="mini flat"
             disabled={waiting}
@@ -460,16 +548,42 @@ export function AppliedGames({
             {w}
           </div>
         ))}
-        {loading && <div className="hint" role="status">적용 기록 확인 중…</div>}
-        {!loading && data?.items.length === 0 && <div className="hint">확인된 적용 기록이 없습니다.</div>}
+        {loading && <div className="hint historyProgress" role="status">적용 기록 확인 중…
+          {!!data?.pending.length && <span className="detail">{data.pending.map(t).join(" · ")}</span>}
+        </div>}
+        {!item && data && (!!data.items.length || !!search || filter !== 0) && <>
+          <TextField value={search} placeholder="게임 이름 또는 App ID" bShowClearAction
+            onChange={event => query(event.target.value)} />
+          <Row cls="seg appliedFilters">
+            {["전체","복구 필요","업데이트 감지"].map((label, index) => (
+              <Btn key={label} cls={filter === index ? "active" : "flat"} pressed={filter === index}
+                onClick={() => setFilter(index)}>{label}</Btn>
+            ))}
+          </Row>
+          {filter === 2 && (builds.pending
+            ? <div className="hint" role="status">업데이트 확인 중…</div>
+            : builds.error ? <div className="warn">{builds.notice}</div>
+            : !!issues.length && <Btn cls="line thin buildIssues" expanded={showIssues}
+                onClick={() => toggleIssues(!showIssues)}>
+              <span className="grow warntext">
+                {!!missing && <span className="detail">{t("빌드 미확인")} · {missing}</span>}
+                {missing < issues.length && <span className="detail">{t("기록 저장 실패")} · {issues.length - missing}</span>}
+              </span>
+              <Icon name={showIssues ? "up" : "down"} size={14} />
+            </Btn>)}
+        </>}
+        {!item && !loading && data && !visible.length && !issues.length && !(filter === 2 && (builds.pending || builds.error)) &&
+          <div className="hint" role="status">{!data.items.length ? "확인된 적용 기록이 없습니다."
+            : candidates.length ? "확인한 Steam 빌드에 변경이 없습니다." : "일치하는 게임이 없습니다."}</div>}
         {!item ? (
-          data?.items.map((i) => (
-            <Btn key={i.id} cls="game" onClick={() => select(i.id)}>
+          visible.map((i) => (
+            <Btn key={i.key} cls="game" onClick={() => select(i.key)}>
               <Icon name={needsReview(i) ? "restore" : "pad"} />
               <span className="grow">
                 <span className="gname">{i.name}</span>
-                <span className={needsReview(i) ? "detail warntext" : "detail"} data-recovery-id={i.id}
-                  style={{ overflowWrap: "anywhere" }}>{labels(i)}{builds.changed(i.id) && " · 업데이트 감지"}</span>
+                {i.duplicate && <span className="detail">{i.shortcut ? t("비 Steam") : "Steam"} · {i.id}</span>}
+                <span className={needsReview(i) ? "detail warntext" : "detail"} data-recovery-id={i.key}
+                  style={{ overflowWrap: "anywhere" }}>{labels(i)}{buildLabel(i)}</span>
               </span>
               <Icon name="right" />
             </Btn>
@@ -480,17 +594,19 @@ export function AppliedGames({
               ‹ 게임 목록
             </Btn>
             <div className="heading" translate="no" style={{ overflowWrap: "anywhere" }}>
-              {item.name}
+              {targetName(item)}
             </div>
             <div className="hint" style={{ overflowWrap: "anywhere" }}>{labels(item)}</div>
-            {builds.info(item.id)}
-            <LiveStatus key={item.id} id={Number(item.id)} />
+            {steamGame(item) && builds.info(item.id)}
+            {wrongType
+              ? <div className="hint">Steam에서 현재 확인되는 게임 유형만 복구할 수 있습니다. 등록 상태를 확인한 뒤 새로고침하세요.</div>
+              : <LiveStatus key={item.key} id={Number(item.id)} />}
             {b && (
               <>
                 <div className="rule" />
                 <div className="heading">Steam 시작 옵션</div>
-                <RecoveryCommands key={item.id} record={b} live={live} />
-                {!safe && (
+                <RecoveryCommands key={item.key} record={b} live={live} />
+                {!safe && !wrongType && (
                   <div className={restoreCheck?.restoreBlock ? "warn" : "hint"}>
                     {!game
                       ? "Steam 라이브러리에서 게임을 찾지 못했습니다."
@@ -517,7 +633,11 @@ export function AppliedGames({
                         {!!restoreCheck?.warnings.length && <div className="warn">{restoreCheck.warnings.join(" / ")}</div>}
                         조합 탭의 변경을 되돌립니다. 복구할 시작 옵션을 확인하세요.{"\n"}
                         <CommandText>{b.before || t("시작 옵션 없음")}</CommandText></>,
-                      () => restoreCombo(game, data!.owner, live!, b, status),
+                      async () => {
+                        const current = (await library(false)).find(g => g.id === game.id);
+                        if (current?.shortcut !== game.shortcut || data!.owner !== account()) throw Error(conflict);
+                        await restoreCombo(game, data!.owner, live!, b, status);
+                      },
                     )
                   }
                 >
@@ -556,16 +676,17 @@ export function AppliedGames({
                 {waitForExit && <div className="hint warntext">게임 종료 후 복구 가능</div>}
                 <Btn
                   cls="red"
-                  disabled={waiting || waitForExit}
+                  disabled={waiting || waitForExit || wrongType}
                   onClick={() =>
                     confirm(
                       "이클립스 복구",
                       <><RecoverySummary item={item} target="eclipse" />
                         {e.restore_pending ? "시작 옵션 복구 재시도" : "모드 파일 및 관련 시작 옵션을 백업에서 복구합니다."}</>,
                       async () => {
-                        const now = (await eclipseGames()).find((g) => g.appid === e.appid);
+                        const now = (await eclipseGames(data!.owner)).find((g) => g.appid === e.appid);
                         if (
                           !now ||
+                          now.source !== e.source ||
                           now.journal_revision !== e.journal_revision ||
                           now.path !== e.path ||
                           now.mod_slug !== e.mod_slug ||
@@ -578,6 +699,7 @@ export function AppliedGames({
                           throw Error(conflict);
                         const ensureStopped = () => {
                           const runningId = RunningApps.currentId();
+                          if (e.source && optionGame(id).shortcut !== item.shortcut) throw Error(conflict);
                           if (runningId === undefined || runningId === id || account() !== data!.owner)
                             throw Error("Steam 계정과 게임 종료 상태를 다시 확인하세요.");
                         };
@@ -589,7 +711,7 @@ export function AppliedGames({
                           if (!r.ok) throw Error(r.error || "복구 실패");
                         }
                         ensureStopped();
-                        await syncLaunch(e.appid, true);
+                        await syncLaunch(e.appid, true, undefined, e.source);
                       },
                     )
                   }

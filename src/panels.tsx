@@ -5,7 +5,7 @@ import { TextField } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Btn, Icon, Row, Select, Toggle } from "./components";
 import { lsfgIssue, models, type Model, type Settings, type Status } from "./commands";
-import { backup, usesDll, type Game } from "./steam";
+import { backup, usesDll, type Game, type Snapshot } from "./steam";
 
 const modelTargets: Record<Model, string> = {
   int8_lite: "스팀덱 추천 · 경량 모델",
@@ -15,8 +15,22 @@ const modelTargets: Record<Model, string> = {
   auto: "Proton과 DLL에 맡김",
 };
 
+function ProtonHint({ tool, status }: { tool: Snapshot["tool"] | null; status: Status }) {
+  // "Latest" folders can be updated in place. Never pick a build just because it is installed.
+  const key = (name: string) => name.toLowerCase().replace(/[ _-]/g, "");
+  const matches = tool && status.protons?.filter(p => key(p) === key(tool.name) || key(p) === key(tool.display));
+  const folder = matches?.length === 1 ? matches[0] : undefined;
+  const version = folder && status.protonVersions?.[folder];
+  return <div className="hint protonHint">
+    {tool ? <span translate="no">{tool.display}{version && !tool.display.includes(version) && " · " + version}</span>
+      : "Steam 호환 도구 미확인"}
+    {(!folder || !status.protonFsr?.[folder]) && <span className="detail warntext">FSR 4 지원 확인 필요</span>}
+  </div>;
+}
+
 export function Options({
   view,
+  tool,
   checkingFrame,
   uncertainFrame,
   s,
@@ -27,6 +41,7 @@ export function Options({
   checking,
 }: {
   view: {advanced:boolean};
+  tool?: Snapshot["tool"] | null;
   checkingFrame: boolean;
   uncertainFrame: boolean;
   s: Settings;
@@ -43,10 +58,11 @@ export function Options({
   return (
     <>
       <div className="card main fsrSettings">
-        <Toggle label="FSR 4.1.2" icon="mark" cls="title" checked={s.fsr} change={(fsr) => update({ fsr })}
+        <Toggle label={s.builtin ? "FSR 4" : "FSR 4.1.2"} icon="mark" cls="title" checked={s.fsr} change={(fsr) => update({ fsr })}
           sub={s.fsr && !needs && <span className="pos">{s.builtin ? "Proton 기본 DLL 사용" : "✓ 공용 DLL 설치됨"}</span>} />
         {s.fsr && (
           <>
+            {tool !== undefined && <ProtonHint tool={tool} status={status} />}
             {needs && (
               status.state === "missing" ? (
                 <Btn cls="primary download" disabled={checking} onClick={setup}>
@@ -88,7 +104,7 @@ export function Options({
                 />
                 <div className="hint">
                   {s.builtin
-                    ? "기본 버전을 사용합니다. 4.1.2 내장판에 권장합니다."
+                    ? "DLL 버전은 게임에 지정된 Proton에 따라 달라집니다."
                     : "공용 DLL 경로를 직접 지정합니다."}
                 </div>
                 {s.model !== "auto" && (

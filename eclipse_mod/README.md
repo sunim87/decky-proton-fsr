@@ -9,7 +9,7 @@ Open **Decky Proton FSR → Eclipse** to download, install, or remove optimizati
 ## Features
 
 - Find games in your Steam libraries, including games on microSD cards and non-Steam shortcuts. Eclipse hides tools such as Proton, Steam Linux Runtime, Steamworks Common Redistributables, and ProtonPlus.
-- Choose from 62 mod releases for 60 games in v0.1.11. You can restore the original files after installing a mod.
+- Choose from 62 mod releases for 60 games in v0.1.12. You can restore the original files after installing a mod.
 - Track overall progress and see which files Eclipse is downloading, backing up, or copying for each game.
 - Apply any required launch options and Proton DLL settings, then restore the previous settings when you remove a mod.
 - Select **Refresh games and releases** to get the latest catalog and verified installation rules. Once a mod is verified, you can install it without reinstalling the plugin.
@@ -19,7 +19,8 @@ Open **Decky Proton FSR → Eclipse** to download, install, or remove optimizati
 |---|---|
 | 🟢 Supported | A mod is available and Eclipse found no build mismatch. |
 | 🟠 Build mismatch | Your Steam build differs from the one the mod targets. |
-| 🟠 Awaiting verification | The download link is missing or the release doesn’t match a verified installation rule. |
+| 🟠 Waiting for download link | The publisher hasn’t provided a download link yet. |
+| 🟠 Waiting for install rules | The release doesn’t match a verified installation rule yet. |
 | 🔴 Install on hold | A security warning or an unreadable installation record prevents installation. |
 | 🔴 Unsupported | The game is missing from the catalog. |
 
@@ -34,9 +35,17 @@ Eclipse can’t flag a mismatch if a release has no Steam build ID or a non-Stea
 
 If Eclipse is slow to confirm an installation or restore, select **Check job status**. Eclipse checks progress and the installation record without repeating the operation.
 
+If you disconnect a game drive, **Launch setup pending** lists each missing game with an unfinished launch option change or restore. Reconnect the drive and refresh the game list.
+
 ### Pause or resume downloads
 
 You can download mods for up to three games at once. To start another download, return to the list and choose a different game. Expand **Downloads** to see each game’s progress.
+
+The clock icon shows **Awaiting verification** while a downloaded file is in the queue and **Verifying** while Eclipse checks it. Eclipse finishes the current file first, then gives priority to the release you have open.
+
+Select **Delete downloads only** in the game's details to check the release and file size before deleting verified downloads. Eclipse keeps installed mods, backups, shared files and partial downloads.
+
+Reconnect external storage and open **Clean up old downloads** in the game list to review older releases and downloads for games that are no longer detected. Select one file at a time. Eclipse records game names and mod versions locally and tries to identify existing downloads before replacing its installation rules. Files that can't be identified still appear by their `.ready` filename.
 
 - Select **Pause** to keep what you’ve downloaded and **Resume** to continue. Paused downloads count toward the three-game limit.
 - After a restart, Eclipse tries to resume downloads that were running. To continue one you paused, select **Download mod** on the same release. Look for **Downloaded** before selecting **Install mod**.

@@ -1,14 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { syncLaunch } from "../src/eclipse/launch";
+import { currentLaunchOptions, syncLaunch } from "../src/eclipse/launch";
 import { Router } from "@decky/ui";
 import { verificationClock } from "../src/steam";
 
 const w=globalThis as any;
+test("Eclipse rejects a reused app ID before reading or writing the other type's options", async () => {
+  const task = {appid:"291", task_id:"source", phase:"install_launch_pending", owner:32,
+    options:"-new", allowed:["-old","-new"]};
+  let source:string|null="steam", calls=0;
+  w.g_AccountID=32;
+  const row = {appid:291, app_type:1073741824};
+  w.collectionStore={localGamesCollection:{allApps:[row]}};
+  w.SteamClient={Apps:{
+    RegisterForAppDetails:()=>{++calls;throw Error("wrong type");},
+    SetAppLaunchOptions:()=>{++calls;},
+    SetShortcutLaunchOptions:()=>{++calls;},
+  }};
+  w.backend=(name:string)=>{
+    if(name==="eclipse_launch_task")return {...task,source};
+    ++calls;
+    throw Error(name);
+  };
+  try {
+    await assert.rejects(currentLaunchOptions(task.appid,"steam"),/선택한 게임/);
+    await assert.rejects(syncLaunch(task.appid),/선택한 게임/);
+    source=null;
+    await assert.rejects(syncLaunch(task.appid,false,()=>true,"steam"),/선택한 게임/);
+    source="shortcut";
+    await assert.rejects(syncLaunch(task.appid,false,()=>true,"steam"),/선택한 게임/);
+    row.app_type=1;
+    await assert.rejects(syncLaunch(task.appid),/선택한 게임/);
+    assert.equal(calls,0);
+  } finally {delete w.collectionStore;}
+});
+
 test("Eclipse defers automatic Steam restoration when a game starts during the final read", async ctx=>{
   ctx.mock.method(verificationClock,"wait",async()=>{});
   const router=Router as any;
-  const task={appid:"291",task_id:"restore",phase:"restore_launch_pending",owner:32,
+  const task={appid:"291",task_id:"restore",phase:"restore_launch_pending",owner:32,source:"steam",
     options:"%command%",allowed:["%command%","%command% -dx12"]};
   let value=task.allowed[1], writes=0, finishes=0, reads=0, pending=true;
   w.g_AccountID=32;

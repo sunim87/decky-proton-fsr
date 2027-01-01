@@ -1549,7 +1549,7 @@ def _protect_replacements(target, manifest, paths, logger, *, replacing=None, in
 
 def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
             logger=None, live_asi=None, optipatcher=None, reframework_files=None,
-            reframework_revision=None, *, check_paths=None, version=OPTISCALER_VERSION):
+            reframework_revision=None, *, check_paths=None, version=OPTISCALER_VERSION, keep_previous=None):
     """Copy OptiScaler into target_dir under the given proxy filename.
 
     ``live_asi`` is the path to the compiled live-control plugin; when given it
@@ -1652,6 +1652,13 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
     retaining = {REFRAMEWORK_DLL, REFRAMEWORK_PD_PLUGIN, *FSR4_SUPPORT_FILES}
     replacing = set(_recorded_files(old_manifest)) - retaining
     replacing.update(Path(src).name for src in reframework_files if _nonempty_file(Path(src)))
+    retain_build = (keep_previous is not None and v10 and is_v10(old_manifest)
+                    and old_manifest["optiscaler_version"] != version)
+    if retain_build:
+        from . import backups
+        backups.check_slot(target, old_manifest, keep_previous)
+        if check_paths:
+            check_paths(target, [backups.PREVIOUS])
     if check_paths:
         check_paths(target, paths.union(replacing, _cleanup_artifacts(old_manifest)))
     if not v10:
@@ -1677,6 +1684,8 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
                and not (v10 and is_v10(old_manifest)))
     # Include the same known legacy folder members that _drop_stale removes.
     archive_names = [*_recorded_files(old_manifest), MANIFEST_NAME] if migrate else []
+    if retain_build:
+        archive_names = [*backups.build_files(target, old_manifest), MANIFEST_NAME]
     sources = [source_dll, payload / INI_NAME, optipatcher, live_asi, *reframework_files,
                *(payload / name for name in (*payload_files, *payload_dirs))]
     install_bytes = sum(_copy_bytes(Path(p)) for p in sources if p)
@@ -1685,22 +1694,27 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
                                install_bytes=install_bytes, retiring=v10 and not is_v10(old_manifest)) as (stage, preserved):
         # Only publish a complete migration archive when the install succeeds.
         archive = None
-        if migrate:
+        if migrate or retain_build:
             import zipfile
             label = "v10" if v10 or is_v10(old_manifest) else "v15"
-            archive = stage / f"decky-before-{label}-{time.time_ns()}.zip"
+            archive = stage / (backups.PREVIOUS if retain_build else f"decky-before-{label}-{time.time_ns()}.zip")
             with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=1,
                                  strict_timestamps=False) as saved_zip:
                 for name in archive_names:
                     source = target / name
                     if source.is_file() and source.resolve().is_relative_to(target.resolve()):
                         saved_zip.write(source, name)
+            if retain_build:
+                build["previous_v10"] = backups.verify_previous(archive, old_manifest)
         result = _install(target, payload, filename, preserve_ini, logger, live_asi, optipatcher,
                           reframework_files, reframework_revision, old_manifest, previous, disabled_live,
                           legacy, initial_ini, build, payload_files, payload_dirs)
         if archive:
             destination = target / archive.name
-            if destination.exists() or destination.is_symlink():
+            if retain_build:
+                # Publish the slot as the last operation so failed installs keep the earlier ZIP.
+                backups.check_slot(target, old_manifest, keep_previous)
+            elif destination.exists() or destination.is_symlink():
                 raise FileExistsError(f"이전 백업이 이미 있습니다. {destination}")
             os.replace(archive, destination)
         if preserved:
@@ -2014,6 +2028,8 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     if v10:
         manifest["v10_ini"] = (payload / INI_NAME).read_bytes().decode("utf-8-sig")
         manifest["payload_sizes"] = {name: (target / name).stat().st_size for name in (filename, *payload_files)}
+    if previous_build := build_info.get("previous_v10") or old_manifest.get("previous_v10"):
+        manifest["previous_v10"] = previous_build
     _write_manifest(target, manifest)
     patcher_result = {"installed": had_patcher and (target / patcher).is_file(),
                       "error": None}

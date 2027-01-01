@@ -15,6 +15,7 @@ export type Status = {
   lsfgAbsent?: boolean;
   protons: string[];
   protonVersions?: Record<string, string | null>;
+  protonFsr?: Record<string, boolean>;
 };
 export type Settings = {
   fsr: boolean;

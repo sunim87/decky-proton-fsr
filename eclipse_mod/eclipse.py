@@ -14,6 +14,8 @@ import unicodedata
 import urllib.parse
 import urllib.request
 
+from .steamdata import valid_owner
+
 SOURCE = 'https://steamdeckbase.org/optimization'
 RECIPES_URL = 'https://raw.githubusercontent.com/sunim87/decky-proton-fsr/main/eclipse_mod/recipes.json'
 FILE_HOST = 'file.steamdeckbase.org'
@@ -307,8 +309,9 @@ class EclipseManager:
             progress["slug"] = marker.get("slug")
         return progress
 
-    def update(self, phase, message, percent=None, appid=None):
+    def update(self, phase, message, percent=None, appid=None, owner=None):
         progress = dict(phase=phase, message=message,
+                        owner=self.progress.get("owner") if owner is None else owner,
                         percent=max(0, min(100, percent if percent is not None else self.progress['percent'])),
                         appid=appid if appid is not None else self.progress.get('appid'))
         # A repeated error can have exactly the same message and percentage.
@@ -337,6 +340,7 @@ class EclipseManager:
                         recipes = fetch_json(RECIPES_URL, 'raw.githubusercontent.com',
                                              lambda raw: validate_recipes(json.loads(raw)))
                         recipes = allowed_recipes(recipes)
+                        self.downloads.remember_before_refresh()
                         save(self.recipe_cache, recipes)
                         self.recipes = recipes
                     except Exception:
@@ -428,17 +432,49 @@ class EclipseManager:
                     continue  # One broken manifest or unavailable external library.
         return games
 
-    def _installed_games(self):
+    def _installed_games(self, owner=None, *, strict_shortcuts=False):
         from .steamdata import shortcuts
         games = self.steam_games(self.home)
+        if not valid_owner(owner):
+            return games.values()
         try:
-            for game in shortcuts(self.home):
+            for game in shortcuts(self.home, owner, strict=strict_shortcuts):
                 appid = game['appid']
                 if appid.isdigit() and appid not in games and not is_steam_tool(game['name'], game['path']):
-                    games[appid] = dict(game, shortcut_root=game['path'])
+                    entry = dict(game, shortcut_root=game['path'])
+                    entry.pop("shortcut_launch", None)
+                    games[appid] = entry
         except (OSError, ValueError, AttributeError, TypeError):
-            pass
+            if strict_shortcuts:
+                raise
         return games.values()
+
+    def _other_shortcuts(self, owner):
+        # Only shared archives and ownerless legacy journals need cross-account checks.
+        # Never merge these with the current profile's games by App ID.
+        from .steamdata import steam_root, shortcuts
+        try:
+            profiles = list((steam_root(self.home)/'userdata').iterdir())
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            raise ValueError('시작 옵션 작업 정보를 확인하지 못했습니다.') from exc
+        for profile in profiles:
+            if profile.name != str(owner):
+                yield from shortcuts(self.home, profile.name, strict=True)
+
+    def other_shortcut_releases(self, owner=None):
+        items = None
+        for game in self._other_shortcuts(owner):
+            if items is None:
+                items = self.catalog()['items']
+            for mod in match_variants(game, items):
+                yield mod['slug']
+
+    def ambiguous_shortcut(self, state, owner):
+        return any(game['appid'] == str(state['appid']) and
+                   self._shortcut_path(dict(shortcut_root=game['path']), None, state)
+                   for game in self._other_shortcuts(owner))
 
     def _shortcut_path(self, game, recipe, state):
         candidate = Path(game['shortcut_root'])
@@ -473,18 +509,25 @@ class EclipseManager:
         if broken:
             blocked = '설치 기록을 읽을 수 없습니다. 백업을 보존했습니다.'
         can_install = bool(mod and mod['supported'] and recipe and not blocked)
+        pending = None
         if blocked:
             reason = blocked
         elif not mod:
             reason = '배포 목록에서 이 게임의 ECLIPSE 모드를 찾지 못했습니다.'
-        elif not mod.get('modFileUrl'):
+        elif not (mod.get('modFileUrl') or '').strip():
+            pending = 'link'
             reason = '배포 사이트에 다운로드 링크가 아직 없습니다.'
-        elif not mod['supported']:
-            reason = '새 배포본의 설치 규칙을 검증 중입니다. 나중에 배포 목록을 새로고침하세요.'
+        elif not can_install:
+            pending = 'rules'
+            reason = '이 배포본에 맞는 설치 규칙이 아직 없습니다. 나중에 배포 목록을 새로고침하세요.'
         elif mismatch:
             reason = '설치된 빌드와 지원 빌드가 다릅니다. 지원 빌드: ' + ', '.join(recipe['builds'])
         else:
             reason = '자동 다운로드 및 설치를 지원합니다.'
+        # A new release may reuse a slug while the rules still describe the old file.
+        if pending and not installed:
+            recipe = None
+            mismatch = False
         notes = list(recipe.get('notes', [])) if recipe else []
         if recipe and recipe.get('builds'):
             listed = re.findall(r'\bbuild\s*[-: ]+\s*(\d+)', mod.get('gameVersionEn') or '', re.I)
@@ -502,14 +545,14 @@ class EclipseManager:
                     mod_available=bool(mod and not blocked), build_mismatch=mismatch,
                     mod_slug=mod['slug'] if mod else None, mod_title=mod['title'] if mod else None,
                     mod_version=(recipe or {}).get('version') or (mod or {}).get('gameVersionEn'),
-                    can_install=can_install, verification_pending=bool(mod and not can_install and not blocked),
+                    can_install=can_install, verification_pending=bool(pending), pending_reason=pending,
                     support_reason=reason)
         return game
 
-    def games(self):
+    def games(self, owner=None, *, strict_shortcuts=False):
         items = self.catalog()['items']
         result = []
-        for game in self._installed_games():
+        for game in self._installed_games(owner, strict_shortcuts=strict_shortcuts):
             journal = self.journal(game['appid'])
             state, installed, broken = {}, False, False
             try:
@@ -521,18 +564,34 @@ class EclipseManager:
                         raise ValueError('Invalid journal')
             except (OSError, ValueError, RecursionError):
                 state, broken = {}, True
+            # The backup slot is shared by ID. Never attach another profile's
+            # journal to this shortcut, even if both point at the same folder.
+            other = state.get("launch_owner")
+            conflict = other is not None and (not valid_owner(other) or not valid_owner(owner) or owner != other)
+            moved = "shortcut_root" in state and state["shortcut_root"] != game.get("shortcut_root")
+            if state and game.get('shortcut_root') and self._shortcut_path(game, None, state) is None:
+                moved = True
+            if conflict or moved:
+                state, installed = {}, False
             matches = match_variants(game, items)
             if state.get('slug'):
                 matches.sort(key=lambda item: item['slug'] != state['slug'])
             variants = [self._describe(game, m, state, installed, broken) for m in matches or [None]]
+            if conflict or moved:
+                reason = ('이클립스를 설치한 Steam 계정에서 복구하세요.' if conflict
+                          else '게임 설치 위치가 변경되었습니다. 백업을 보존했습니다.')
+                for v in variants:
+                    v.update(can_install=False, mod_available=False, verification_pending=False, pending_reason=None,
+                             support_reason=reason, blocked_reason=reason)
             if variants[0]['can_install']:
                 for item in items:
-                    if (item not in matches and not item['supported'] and item.get('modFileUrl')
+                    if (item not in matches and not item['supported'] and not item.get('blocked_reason')
                             and not item.get('appid') and game_key(item['title']) == game_key(variants[0]['mod_title'])):
                         version = (item.get("gameVersionEn") or "").strip()
-                        variants[0]['notes'].append(
-                            f"새 배포본 {version} · 검증 대기" if version else "새 배포본 · 검증 대기"
-                        )
+                        waiting = '설치 규칙 대기' if (item.get('modFileUrl') or '').strip() else '다운로드 링크 대기'
+                        note = (f"새 배포본 {version}" if version else "새 배포본") + " · " + waiting
+                        if note not in variants[0]['notes']:
+                            variants[0]['notes'].append(note)
             result.append(dict(variants[0], variants=variants if len(variants) > 1 else []))
         return sorted(result, key=lambda g: (not g['mod_available'], g['name'].lower()))
 
@@ -541,8 +600,8 @@ class EclipseManager:
             raise ValueError('잘못된 Steam AppID입니다.')
         return self.settings / 'backups' / str(appid) / 'journal.json'
 
-    def game(self, appid, slug=None):
-        game = next((g for g in self.games() if g['appid'] == str(appid)), None)
+    def game(self, appid, slug=None, owner=None):
+        game = next((g for g in self.games(owner) if g['appid'] == str(appid)), None)
         if not game or not game['path']:
             return None
         if slug is None or game['mod_slug'] == slug:
@@ -584,8 +643,10 @@ class EclipseManager:
             if ready.stat().st_size == transfer.size and digest(ready) == transfer.hash:
                 if Path(target) != ready:
                     os.replace(ready, target)
+                    self.downloads.forget_label(ready)
                 return
             ready.unlink()
+            self.downloads.forget_label(ready)
         if not hasattr(self, "marker"):
             self.downloads.permit_network()
         marker = getattr(self, "marker", self.runtime / "active-download.json")
@@ -599,8 +660,10 @@ class EclipseManager:
             if not hasattr(self, "marker"):
                 marker.unlink(missing_ok=True)
 
-    def download_control(self, token, action):
+    def download_control(self, token, action, owner=None):
         current = getattr(self, "transfer", None)
+        if self.progress.get("owner") is not None and self.progress["owner"] != owner:
+            return False
         if not current or not current.control(token, action):
             return False
         marker = getattr(self, "marker", self.runtime / "active-download.json")
@@ -653,7 +716,7 @@ class EclipseManager:
             try:
                 recipe = self.recipes.get(slug)
                 if recipe:
-                    self.install_marker = dict(hash=recipe["sha256"], slug=slug, appid=str(appid))
+                    self.install_marker = dict(hash=recipe["sha256"], slug=slug, appid=str(appid), owner=owner)
                 return apply(self, slug, str(appid), launch_before, allow_build_mismatch, owner, expected_build, expected_path)
             finally:
                 self.__dict__.pop("install_marker", None)
@@ -676,16 +739,22 @@ class EclipseManager:
         finally:
             self.lock.release()
 
-    def launch_task(self, appid=None):
+    def launch_task(self, appid=None, owner=None):
         from .operations import pending_launch
-        return pending_launch(self, appid)
+        return pending_launch(self, appid, owner)
 
-    def finish_launch(self, appid, task_id=None, phase=None):
+    def pending_launch_games(self, owner):
+        from .operations import pending_launch_games
+        return pending_launch_games(self, owner)
+
+    def finish_launch(self, appid, task_id=None, phase=None, owner=None):
         from .operations import finish_launch
         with self.lock:
-            return finish_launch(self, str(appid), task_id, phase)
+            return finish_launch(self, str(appid), task_id, phase, owner)
 
-    def fail_launch(self, message):
+    def fail_launch(self, message, owner=None):
+        if owner != self.progress.get("owner"):
+            return {"ok": False}
         self.update('error', message)
         return {'ok': False, 'error': message}
 

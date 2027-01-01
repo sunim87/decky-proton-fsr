@@ -1,38 +1,57 @@
+import { sizeLabel, focusCancel, useConfirmation } from './controls';
+import { OldDownloads } from './OldDownloads';
 import { readWithin } from "../readDeadline";
 import { gameSearchText } from "../opti/gameSearch";
 import { Icon, css } from './EclipseTheme';
 import { callable } from '@decky/api';
-import { DialogButton, Focusable, ConfirmModal, showModal, TextField } from '@decky/ui';
+import { DialogButton, Focusable, ConfirmModal, TextField } from '@decky/ui';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {account} from "../steam";
+import {account, optionGame} from "../steam";
 import { t } from "../locale";
 import {eclipseChange,type Recipe} from "../layers";
-import { currentLaunchOptions, launchTask, restoreBlocked, syncLaunch } from './launch';
+import { currentLaunchOptions, restoreBlocked, syncLaunch } from './launch';
 import { useGameActionFocus } from './useGameActionFocus';
 
 type Game = {
   appid: string; name: string; build: string; path: string; installed: boolean;
   mod_available: boolean; mod_slug: string | null; mod_title: string | null;
   mod_version: string | null; can_install: boolean; support_reason: string;
-  verification_pending?: boolean; blocked_reason?: string | null; variants?: Game[];
+  verification_pending?: boolean; pending_reason?: "link" | "rules" | null; blocked_reason?: string | null; variants?: Game[];
   build_mismatch: boolean;
   journal_revision?: string; restore_pending?: boolean;
   launch_spec?:Recipe; launch_required?: boolean; launch_pending?: boolean; notes?: string[]; download_size?: number; source?: string;
 };
-type Progress = { failure_event?:string; jobs?: Progress[]; cached?: string[]; slug?:string; token?: string; paused?: boolean; cancelling?: boolean; received?: number; speed?: number; eta?: number | null; workers?: number; retries?: number; phase: string; message: string; percent: number; appid: string | null };
+type Progress = { failure_event?:string; jobs?: Progress[]; cached?: string[]; verifying?: string[]; verification_waiting?: string[]; slug?:string; token?: string; paused?: boolean; cancelling?: boolean; received?: number; speed?: number; eta?: number | null; workers?: number; retries?: number; phase: string; message: string; percent: number; appid: string | null };
 type Result = { ok: boolean; error?: string };
+const volumeLabels = {runtime:"작업 폴더", game:"게임 폴더", backup:"백업 폴더", prefix:"Proton 프리픽스"};
+type Space = {
+  prepare:number; backup:number; reserved:number;
+  volumes:{scope:keyof typeof volumeLabels; required:number; free:number}[];
+};
+const fetchSpace = callable<[string,string,string,string,number],Space|null>("eclipse_space");
+type DownloadFiles = {size:number; count:number; shared:number; revision:string; busy:boolean};
+const fetchFiles = callable<[string,string,number], DownloadFiles|null>("eclipse_download_files");
+const deleteFiles = callable<[string,string,string,number], Result>("eclipse_delete_download");
 const catalog = callable<[refresh: boolean], { error?: string; needs_refresh?: boolean }>('eclipse_catalog');
-const fetchGames = callable<[], Game[]>('eclipse_games');
-export const games = () => readWithin(fetchGames(), 20000, '이클립스 게임 목록');
-const downloadOnly = callable<[string,string],Result>("eclipse_download");
-const downloadControl = callable<[string, string], boolean>("eclipse_download_control");
-const fetchStatus = callable<[], Progress & {file_busy?:boolean}>('eclipse_status');
-const status = () => readWithin(fetchStatus(), 6000, '이클립스 진행 상태');
-const apply = callable<[slug: string, appid: string, launch_before: string | null, allow_build_mismatch: boolean, owner: number|null, expected_build: string, expected_path: string], Result>('eclipse_apply');
+const fetchGames = callable<[number], Game[]>('eclipse_games');
+export async function games(owner:number) {
+  if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
+  const rows = await readWithin(fetchGames(owner), 20000, '이클립스 게임 목록');
+  if (owner !== account()) throw Error("Steam 계정이 변경되었습니다.");
+  return rows;
+}
+const downloadOnly = callable<[string,string,number],Result>("eclipse_download");
+const downloadControl = callable<[string, string,number], boolean>("eclipse_download_control");
+const fetchStatus = callable<[number], Progress & {file_busy?:boolean}>('eclipse_status');
+const fetchCount = callable<[number], {count:number; active:boolean}>('eclipse_transfer_count');
+const prioritize = callable<[string|null],boolean>('eclipse_prioritize');
+type PendingGame = {appid:string; title:string|null; restore:boolean};
+const fetchPendingGames = callable<[number],PendingGame[]>('eclipse_pending_launch_games');
+const apply = callable<[slug: string, appid: string, launch_before: string | null, allow_build_mismatch: boolean, owner: number, expected_build: string, expected_path: string], Result>('eclipse_apply');
 const restoreFiles = callable<[appid:string,owner:number,revision:string|null],Result>("eclipse_restore");
 export const restore = (id:string,revision?:string)=>restoreFiles(id,account(),revision??null);
 const active = (p: Progress) => !['idle', 'done', 'cancelled', 'error', 'launch'].includes(p.phase);
-const transferCount = (p: Progress) => (p.jobs?.filter(active).length ?? 0) + Number(p.phase === "download");
+const filesBusy = (p: Progress & {file_busy?:boolean}) => active(p) || !!p.file_busy;
 const transferListeners = new Set<(count:number)=>void>();
 
 export function useRestoreBlocked(appid?: string) {
@@ -55,6 +74,7 @@ export function useEclipseTransferCount(onEclipseTab: boolean) {
   const owner = account();
   useEffect(() => {
     setCount(0);
+    if (!owner) return;
     if (onEclipseTab) {
       transferListeners.add(setCount);
       return () => { transferListeners.delete(setCount); };
@@ -63,12 +83,11 @@ export function useEclipseTransferCount(onEclipseTab: boolean) {
     let failures = 0;
     const check = async () => {
       try {
-        const p = await status();
+        const summary = await readWithin(fetchCount(owner), 6000, '이클립스 진행 상태');
         if (!live || owner !== account()) return;
         failures = 0;
-        const n = transferCount(p);
-        setCount(n);
-        if (!n && !active(p)) return;
+        setCount(summary.count);
+        if (!summary.active) return;
       } catch {
         if (!live || ++failures >= 2) {
           if (live) setCount(0);
@@ -105,50 +124,97 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
     <strong style={{textAlign: 'right', minWidth: 0}}>{value}</strong>
   </div>;
 }
-function sizeLabel(bytes: number) {
-  return bytes >= 1024 ** 3 ? (bytes / 1024 ** 3).toFixed(2) + ' GiB'
-    : bytes >= 1024 ** 2 ? (bytes / 1024 ** 2).toFixed(1) + ' MiB' : Math.ceil(bytes / 1024) + ' KiB';
+function InstallSpace({ game, jobs, owner }: { game:Game; jobs:string; owner:number }) {
+  const [attempt, retry] = useState(0);
+  const [space, setSpace] = useState<Space|null>();
+  useEffect(() => {
+    let live = true;
+    setSpace(undefined);
+    void readWithin(fetchSpace(game.mod_slug!, game.appid, game.build, game.path, owner), 12000, "설치 공간")
+      .then(data => {
+        if (live) setSpace(data?.volumes?.length ? data : null);
+      }).catch(() => { if (live) setSpace(null); });
+    return () => { live = false; };
+  }, [game,jobs,attempt,owner]);
+  const low = space?.volumes.some(v => v.free < v.required);
+  return <div className="eclipseSpace">
+    <div className="h">
+      <strong className="grow">설치 공간</strong>
+      <DialogButton className="b flat mini" aria-disabled={space === undefined}
+        onClick={()=>{if (space !== undefined) retry(n=>n+1);}}>
+        <Icon name="refresh" size={14}/>{space === undefined ? "공간 확인 중…" : "다시 확인"}
+      </DialogButton>
+    </div>
+    {space === null && <div className="warntext">예상 용량을 확인하지 못했습니다. 설치 시 공간을 다시 확인합니다.</div>}
+    {space && <>
+      <Info label="설치 준비 공간" value={sizeLabel(space.prepare)} />
+      <Info label="원본 백업" value={sizeLabel(space.backup)} />
+      {space.reserved > 0 && <Info label="다른 작업 예약분" value={sizeLabel(space.reserved)} />}
+      <div className="spaceCaption">예상 필요 공간 / 사용 가능</div>
+      {space.volumes.map(v => <div className="spaceVolume" key={v.scope}>
+        <span>{space.volumes.length === 1 ? "합계" : volumeLabels[v.scope]}</span>
+        <strong style={{color:v.required > v.free ? ORANGE : MINT}}>
+          {sizeLabel(v.required)} / {sizeLabel(v.free)}
+        </strong>
+      </div>)}
+      {low && <div className="warntext" role="alert">설치 공간이 부족할 수 있습니다. 공간을 확보하고 다시 확인하세요.</div>}
+    </>}
+  </div>;
 }
 
-// Repeated A presses must not stack confirmation windows. A modal can outlive
-// the transfer token or game version it was opened for.
-function useConfirmation(subject: Game | string | null) {
-  const pending=useRef<ReturnType<typeof showModal>|null>(null);
-  useLayoutEffect(()=>()=>{
-    const previous=pending.current;
-    pending.current=null;
-    previous?.Close();
-  },[subject]);
-  return (render:(ok:()=>void,cancel:()=>void)=>ReactNode, accept:()=>void) => {
-    if (!subject || pending.current) return;
-    const decide=(accepted:boolean)=>{
-      if (pending.current!==modal) return;
-      pending.current=null;
-      modal.Close();
-      if (accepted) accept();
-    };
-    const modal=showModal(render(()=>decide(true),()=>decide(false)));
-    pending.current=modal;
-    void modal.ClosedPromise?.then(()=>{if(pending.current===modal) pending.current=null;});
-  };
+function releaseWait(g: Game) {
+  return g.pending_reason === "link" ? "다운로드 링크 대기" : g.pending_reason === "rules" ? "설치 규칙 대기" : null;
 }
 
-export function SupportBadge({ supported, buildMismatch, pending, blocked }: { supported: boolean; buildMismatch: boolean; pending?: boolean; blocked?: string | null }) {
-  const mismatch = supported && buildMismatch;
+function SupportBadge({game}: {game: Game}) {
+  const {mod_available:supported, verification_pending:pending, blocked_reason:blocked} = game;
+  const mismatch = supported && game.build_mismatch;
   const tone = blocked ? RED : pending || mismatch ? ORANGE : supported ? GREEN : RED;
-  const label = blocked ? '● 설치 보류' : pending ? '● 검증 대기' : mismatch ? '● 빌드 다름' : supported ? '● 지원' : '● 지원안함';
+  const label = blocked ? '● 설치 보류' : pending ? releaseWait(game) ?? '● 검증 대기' : mismatch ? '● 빌드 다름' : supported ? '● 지원' : '● 지원안함';
   return <span className="badge" style={{color: tone, fontSize: 12, whiteSpace: 'normal', fontWeight: 600}}>
     <Icon name={blocked || !supported ? "stop" : pending ? "clock" : mismatch ? "warn" : "check"} size={14} />
     {t(label).replace(/^●\s*/, "")}
   </span>;
 }
 
-function focusCancel(el: HTMLSpanElement | null) {
-  const button = el?.closest("button");
-  if (button) requestAnimationFrame(() => { if (button.isConnected) button.focus(); });
+function SavedFiles({game, remove, owner}: {game:Game; remove:(game:Game, revision:string)=>void; owner:number}) {
+  const [attempt, retry] = useState(0);
+  const [files, setFiles] = useState<DownloadFiles|null|"error">(null);
+  useEffect(()=>{
+    let live=true;
+    setFiles(null);
+    void readWithin(fetchFiles(game.mod_slug!,game.appid,owner),20000,"이클립스")
+      .then(result=>{if (live) setFiles(result);})
+      .catch(()=>{if (live) setFiles("error");});
+    return ()=>{ live=false; };
+  },[game,attempt,owner]);
+  const available=files && files!=="error" && !files.busy && files.count>0 && files.revision;
+  const confirm=useConfirmation(available ? game : null);
+  if (!files) return null;
+  if (files==="error") return <DialogButton className="b flat" onClick={()=>retry(n=>n+1)}>다운로드 파일 다시 확인</DialogButton>;
+  const shared=files.shared>0 && <span>{t("공유 파일 유지")} · {sizeLabel(files.shared)}</span>;
+  return <>
+    {available && <DialogButton className="b flat eclipseCleanup" onClick={()=>confirm((ok,cancel)=>
+      <ConfirmModal strTitle="다운로드 파일을 삭제할까요?" bDestructiveWarning
+        strCancelButtonText={<span ref={focusCancel}>취소</span>} strOKButtonText="다운로드 파일만 삭제" onOK={ok} onCancel={cancel}>
+        <div style={{overflowWrap:"anywhere",lineHeight:1.5}}>
+          <strong translate="no">{game.name}</strong>
+          <div translate="no">{[game.mod_title || game.mod_slug,game.mod_version].filter(Boolean).join(" · ")}</div>
+          <div>{t("삭제할 용량")} · {sizeLabel(files.size)}</div>
+          {shared}
+          <div>설치한 모드와 복구 백업, 이어받기 파일은 유지합니다.</div>
+        </div>
+      </ConfirmModal>,()=>remove(game,files.revision))}>
+      <span className="grow">다운로드 파일만 삭제
+        {game.installed && <span className="detail" style={{display:"block",overflowWrap:"anywhere"}} translate="no">{game.mod_version || game.mod_slug}</span>}
+      </span><span className="tag">{sizeLabel(files.size)}</span>
+    </DialogButton>}
+    {shared && <div className="hint">{shared}</div>}
+    {files.busy && <div className="hint">다운로드 또는 설치 중에는 삭제할 수 없습니다.</div>}
+  </>;
 }
 
-export function WorkProgress({ progress, compactTitle, game }: { progress: Progress; compactTitle?: string; game?: Game }) {
+export function WorkProgress({ progress, compactTitle, game, owner }: { progress: Progress; compactTitle?: string; game?: Game; owner:number }) {
   const [problem, setProblem] = useState("");
   const [sending, setSending] = useState(false);
   const controlRequest = useRef(0);
@@ -166,6 +232,7 @@ export function WorkProgress({ progress, compactTitle, game }: { progress: Progr
     };
   },[progress.token,progress.phase,!!progress.paused,!!progress.cancelling]);
   const control = async (action:string) => {
+    if (!owner || owner !== account()) return;
     if (!progress.token || pendingControl.current || progress.cancelling) return;
     const request=++controlRequest.current;
     setSending(true);
@@ -182,7 +249,7 @@ export function WorkProgress({ progress, compactTitle, game }: { progress: Progr
     };
     pendingControl.current=setTimeout(()=>release("연결을 확인하고 다시 시도하세요."),8000);
     try {
-      const ok=await downloadControl(progress.token, action);
+      const ok=await downloadControl(progress.token, action, owner);
       if (!ok) release("다운로드 상태가 변경되었습니다.");
     } catch {
       release("연결을 확인하고 다시 시도하세요.");
@@ -265,14 +332,14 @@ export function WorkProgress({ progress, compactTitle, game }: { progress: Progr
 
 const checkAvailable = callable<[], boolean>('eclipse_available');
 export const available = () => readWithin(checkAvailable(), 8000, '이클립스 연결');
-type Detail = { id:string; path:string; shortcut:boolean; listTop:number; variant:string|null };
+type Detail = { id:string; path:string; source?:string; shortcut:boolean; listTop:number; variant:string|null };
 // Only navigation belongs to the parent panel. Games, permissions, transfer
 // status and installation data must be read again each time the tab opens.
 export type EclipseView = {
   owner:number; preferred?:string; search:string; filter:number;
   detail:Detail|null; downloadsExpanded:boolean;
 };
-type EclipseProps = { preferred?:string; view?:{current:EclipseView|null} };
+type EclipseProps = { preferred?:string; preferredShortcut?:boolean; view?:{current:EclipseView|null} };
 
 function scrollContainer(node:HTMLElement) {
   const doc=node.ownerDocument;
@@ -282,7 +349,7 @@ function scrollContainer(node:HTMLElement) {
   return doc.scrollingElement;
 }
 
-export function Content({preferred,view}: EclipseProps) {
+export function Content(props: EclipseProps) {
   const [enabled, setEnabled] = useState<boolean>();
   const [error, setError] = useState("");
   useEffect(()=>{
@@ -293,17 +360,21 @@ export function Content({preferred,view}: EclipseProps) {
   if (!enabled) return <div className="card hint">{error || (enabled === false
     ? "독립형 Decky Eclipse가 설치되어 있습니다. 기존 설정과 복구 기록을 백업하고 독립형을 제거한 뒤 이 탭을 다시 여세요."
     : "이클립스 확인 중…")}</div>;
-  return <EclipseGames preferred={preferred} view={view}/>;
+  if (!account()) return <div className="card hint">{t("Steam 계정을 확인한 뒤 다시 시도하세요.")}</div>;
+  return <EclipseGames {...props}/>;
 }
 
-function EclipseGames({preferred,view}: EclipseProps) {
+function EclipseGames({preferred,preferredShortcut,view}: EclipseProps) {
   const currentOwner=account();
-  const [owner,setOwner] = useState(currentOwner);
+  const [owner] = useState(currentOwner);
+  const status = () => readWithin(fetchStatus(owner), 6000, '이클립스 진행 상태');
   const [saved] = useState(()=>{
     const s=view?.current;
     return owner && s?.owner===owner && s.preferred===preferred ? s : null;
   });
   const [local, setLocal] = useState<Game[]>([]);
+  const preferredGame = preferred && local.find(g => g.appid === preferred &&
+    (preferredShortcut === undefined || !g.source || g.source === (preferredShortcut ? "shortcut" : "steam")));
   const [detail,setDetail]=useState<Detail|null>(saved?.detail ?? null);
   const selectedId=detail?.id;
   const panel = useRef<HTMLDivElement>(null);
@@ -312,7 +383,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
     const row=local.find(g=>g.appid===id);
     if (!row || !panel.current) return;
     const listTop=scrollContainer(panel.current)?.scrollTop ?? 0;
-    setDetail({id,path:row.path,shortcut,listTop,variant:null});
+    setDetail({id,path:row.path,source:row.source,shortcut,listTop,variant:null});
   }
   useLayoutEffect(()=>{
     const previous=previousDetail.current;
@@ -338,7 +409,14 @@ function EclipseGames({preferred,view}: EclipseProps) {
   },[detail]);
   const [search, setSearch] = useState(saved?.search ?? "");
   const [working, setWorking] = useState(true);
-  const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [pending, setPending] = useState<{owner:number; games:PendingGame[]}>();
+  const unavailable = pending?.owner === currentOwner
+    ? pending.games.filter(item=>!local.some(g=>g.appid===item.appid)) : [];
+  const readPending = async () => {
+    if (!owner || owner !== account()) return;
+    const games = await readWithin(fetchPendingGames(owner), 8000, "시작 옵션 기록");
+    if (panel.current && owner === account()) setPending({owner,games});
+  };
   const inFlight = useRef(true);
   // An installer RPC can lose its reply while the status channel is still
   // live. An old terminal record alone never identifies a new request.
@@ -367,8 +445,8 @@ function EclipseGames({preferred,view}: EclipseProps) {
   const [ready, setReady] = useState(false);
   const hadActiveWork = useRef(false);
   const lastLaunch = useRef<string | null>(null);
-  const busy = working || backendBusy;
-  const game = local.find(g => g.appid === selectedId && g.path === detail?.path);
+  const busy = working || backendBusy || (ready && !progress);
+  const game = local.find(g => g.appid === selectedId && g.path === detail?.path && g.source === detail?.source);
   const jobs = progress?.jobs ?? [];
   const own = jobs.find(j=>j.appid===game?.appid);
   const transfer = own && active(own) ? own :
@@ -379,18 +457,17 @@ function EclipseGames({preferred,view}: EclipseProps) {
   const variant = slug && !game?.installed ?
     game?.variants?.find(v => v.appid===game.appid && v.mod_slug===slug) : undefined;
   const selected = variant ?? game;
+  const priority = owner === currentOwner ? selected?.mod_slug ?? null : null;
+  useEffect(()=>{
+    // A selection change should not wait for the next library refresh or start a new scan.
+    void prioritize(priority).catch(()=>{});
+  },[priority]);
   const waitForExit = useRestoreBlocked(selected?.installed ? selected.appid : undefined);
   const [filter, setFilter] = useState(saved?.filter ?? 0);
   useLayoutEffect(()=>{
     // The Steam account can change while the initial game list is pending.
     if (owner!==currentOwner) {
       if (view) view.current=null;
-      previousDetail.current=null;
-      setDetail(null);
-      setSearch("");
-      setFilter(0);
-      setDownloadsExpanded(false);
-      setOwner(currentOwner);
       return;
     }
     if (view) view.current = owner ? {owner,preferred,search,filter,detail,downloadsExpanded} : null;
@@ -447,40 +524,76 @@ function EclipseGames({preferred,view}: EclipseProps) {
   const showStatus = (p: Progress) => {
     statusRevision.current++;
     showDownloads(p);
-    setProgress(p); setBackendBusy(active(p));
-    hadActiveWork.current = active(p);
+    setProgress(p); setBackendBusy(filesBusy(p));
+    hadActiveWork.current = filesBusy(p);
     lastLaunch.current = p.phase === 'launch' ? p.appid : null;
+  };
+  // Keep a confirmed install/restore result even if one read times out.
+  const readBack = async () => {
+    const [list, state] = await Promise.allSettled([games(owner), status()]);
+    if (!panel.current) return;
+    if (list.status === "fulfilled") setLocal(list.value);
+    if (state.status === "fulfilled") showStatus(state.value);
+    if (list.status === "rejected") throw list.reason;
+    if (state.status === "rejected") throw state.reason;
   };
 
   useEffect(() => {
     let live = true;
     let polling = false;
     let initial = true;
+    let checkPending = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const resume = async (g: Game[], p: Progress) => {
-      if (active(p)) return;
+      if (filesBusy(p)) return;
       const pending = g.filter(item => item.launch_pending || (p.phase === 'launch' && p.appid === item.appid));
       if (!pending.length) return;
       let error: string | undefined;
       for (const item of pending) {
-        if (!live) break;
+        if (!live || !owner || owner !== account()) break;
         if (item.restore_pending && restoreBlocked(item.appid)) continue;
-        try { await syncLaunch(item.appid, !!item.blocked_reason); }
+        try { await syncLaunch(item.appid, !!item.blocked_reason, () => live && owner === account(), item.source); }
         catch (e) { error = String(e); }
       }
-      const [updated, state] = await Promise.all([games(), status()]);
-      if (live) { setLocal(updated); showStatus(state); }
+      if (live) await readBack();
       return error;
     };
+    // Retry only the initial reads. A failed Steam write or a lost acknowledgement
+    // must never restart an installation or a launch-option transaction.
+    const initialState = async () => {
+      for (let delay = 1000; live; delay = Math.min(8000, delay * 2)) {
+        let error = "게임 목록을 읽지 못했습니다. 자동으로 다시 확인합니다.";
+        const first = status().catch(() => null);
+        try {
+          const g = await games(owner);
+          if (!live) return;
+          setLocal(g); setReady(true); setMessage("이클립스 작업 상태를 확인하는 중…");
+          const p = await first;
+          if (!live) return;
+          if (p) {
+            showStatus(p); setMessage("");
+            if (filesBusy(p)) return;
+            error = "시작 옵션 기록을 읽지 못했습니다. 자동으로 다시 확인합니다.";
+            await readPending();
+            if (!live) return;
+            checkPending = false;
+            return {g, p};
+          }
+          error = "작업 상태 확인이 늦어지고 있습니다. 자동으로 다시 확인합니다.";
+        } catch {
+          if (!live) return;
+        }
+        setMessage(error);
+        await new Promise<void>(resolve => { retry = setTimeout(resolve, delay); });
+      }
+    };
     const load = async () => {
+      initial = true;
+      setBusy(true);
       try {
-        const [g, p] = await Promise.all([games(), status()]);
-        if (!live) return;
-        setLocal(g); showStatus(p); setReady(true); setMessage('');
-        const missing = await launchTask(null);
-        if (!live) return;
-        if (missing && !g.some(item => item.appid === missing.appid)) setUnavailable(missing.appid);
-        if (active(p)) return;
-        const error = await resume(g, p);
+        const state = await initialState();
+        if (!state || !live) return;
+        const error = await resume(state.g, state.p);
         if (!live) return;
         if (error) setMessage(error);
         const current = await readWithin(catalog(false), 15000, "이클립스 목록");
@@ -488,7 +601,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
         if (current.needs_refresh) {
           if (!error) setMessage('최신 배포 목록과 설치 규칙을 확인하는 중…');
           const c = await refreshCatalog();
-          const updated = await games();
+          const updated = await games(owner);
           if (live) { setLocal(updated); setMessage(error || c.error || ''); }
         } else if (!error && current.error) setMessage(current.error);
       } catch (e) { if (live) setMessage(String(e)); }
@@ -510,7 +623,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
           // unconfirmed. They cannot acknowledge or prolong the install.
           if (operation && (p.appid!==operation.game.appid || !active(p))) {
             showDownloads(p);
-            setProgress(old=>old && {...old,jobs:p.jobs,cached:p.cached});
+            setProgress(old=>old && {...old,jobs:p.jobs,cached:p.cached,verifying:p.verifying,verification_waiting:p.verification_waiting});
           }
           if (operation && p.appid===operation.game.appid) {
             if (active(p)) {
@@ -528,7 +641,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
               // installation record for the same game before trusting that
               // result; status may still describe an earlier operation.
               const before=operation.game;
-              const after=(await games()).find(g=>g.appid===before.appid && g.path===before.path);
+              const after=(await games(owner)).find(g=>g.appid===before.appid && g.path===before.path);
               if (!live || foreground.current!==operation || revision!==statusRevision.current) return;
               operation.nextCheck=Date.now()+3000;
               if (after && (after.installed!==before.installed ||
@@ -537,20 +650,24 @@ function EclipseGames({preferred,view}: EclipseProps) {
           }
           return;
         }
-        const finished = hadActiveWork.current && !active(p);
-        const startedLaunch = p.phase === 'launch' && p.appid !== lastLaunch.current;
+        if (checkPending && !filesBusy(p)) {
+          await load();
+          return;
+        }
+        const finished = hadActiveWork.current && !filesBusy(p);
+        const startedLaunch = !p.file_busy && p.phase === 'launch' && p.appid !== lastLaunch.current;
         showStatus(p);
         if (!inFlight.current && (finished || startedLaunch)) {
           setBusy(true);
           try {
-            const g = await games();
+            const g = await games(owner);
             if (!live) return;
             setLocal(g);
-            if (hasLaunch(p, g)) {
-              setUnavailable(null);
+            await readPending();
+            if (live && hasLaunch(p, g)) {
               const error = await resume(g, p);
               if (live && error) setMessage(error);
-            } else if (p.phase === 'launch') setUnavailable(p.appid);
+            }
           } catch (e) {
             hadActiveWork.current = true;
             if (live) setMessage(String(e));
@@ -562,6 +679,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
     return () => {
       live = false;
       clearInterval(timer);
+      clearTimeout(retry);
       clearTimeout(registrationTimer.current);
       opening.current?.release();
       opening.current=null;
@@ -588,17 +706,16 @@ function EclipseGames({preferred,view}: EclipseProps) {
     return ()=>{for (const event of events) doc.removeEventListener(event,cancel,true);};
   },[working]);
   const refresh = async () => {
-    if (inFlight.current || backendBusy) return;
+    if (inFlight.current || busy) return;
     const button=panel.current?.querySelector<HTMLElement>(".eclipseRefresh");
     refreshFocus.current=button && button.ownerDocument.activeElement===button ? {button,owner:account()} : null;
     statusRevision.current++;
     setBusy(true); setMessage('게임 및 배포 목록을 새로고침하는 중…');
     try {
       const c = await refreshCatalog();
-      const updated = await games();
+      const updated = await games(owner);
       setLocal(updated); setReady(true);
-      const pending = await launchTask(null);
-      setUnavailable(pending && !updated.some(g => g.appid === pending.appid) ? pending.appid : null);
+      await readPending();
       setMessage(c.error || '게임, 배포 목록 및 설치 규칙을 갱신했습니다.');
     } catch (e) { setMessage(String(e)); }
     finally { setBusy(false); }
@@ -617,7 +734,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
     try {
       const p = await status();
       if (foreground.current!==op || revision!==statusRevision.current) return;
-      if (active(p) || p.file_busy) {
+      if (filesBusy(p)) {
         setRegistration("busy");
       } else if (p.file_busy===false) {
         // Drop the unconfirmed wait only. The normal final read refreshes the
@@ -634,28 +751,29 @@ function EclipseGames({preferred,view}: EclipseProps) {
     }
   };
   const run = async (game: Game, action?: (sent:()=>void) => Promise<Result>, restoring = false) => {
-    if (inFlight.current || backendBusy) return;
-    if (owner!==account()) { setMessage("Steam 계정이 변경되었습니다."); return; }
+    if (inFlight.current || busy) return;
+    if (!owner || owner!==account()) { setMessage("Steam 계정이 변경되었습니다."); return; }
     setBusy(true); setMessage('작업을 시작합니다…');
     statusRevision.current++;
     const caller=account();
     try {
       if (restoring) {
-        const fresh = (await games()).find(g=>g.appid===game.appid);
-        if (!fresh?.installed || activeSelection.current!==game || fresh.path!==game.path ||
+        const fresh = (await games(owner)).find(g=>g.appid===game.appid);
+        if (!fresh?.installed || activeSelection.current!==game || fresh.path!==game.path || fresh.source!==game.source ||
             fresh.build!==game.build || fresh.journal_revision!==game.journal_revision ||
             fresh.mod_slug!==game.mod_slug || fresh.mod_version!==game.mod_version ||
             fresh.launch_pending!==game.launch_pending || fresh.restore_pending!==game.restore_pending)
           throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
         if (restoreBlocked(game.appid) || caller!==account())
           throw Error("Steam 계정과 게임 종료 상태를 다시 확인하세요.");
+        if (game.launch_required || game.launch_pending) optionGame(game.appid, game.source);
       }
       let finish!: (p:Progress)=>void;
       const terminal = new Promise<Progress>(resolve=>{ finish=resolve; });
       const sent = () => {
         foreground.current={game, seen:false, previous:jobState(progress ?? undefined), complete:finish};
         observeFileJob();
-        setProgress(p=>({ jobs:p?.jobs?.filter(j=>j.appid!==game.appid), cached:p?.cached, phase: 'prepare', message: '작업 준비 중', percent: 0, appid: game.appid }));
+        setProgress(p=>({ jobs:p?.jobs?.filter(j=>j.appid!==game.appid), cached:p?.cached, verifying:p?.verifying, verification_waiting:p?.verification_waiting, phase: 'prepare', message: '작업 준비 중', percent: 0, appid: game.appid }));
       };
       let result: Result | Progress;
       try {
@@ -675,7 +793,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
         setMessage(result.error || '작업에 실패했습니다.');
       } else {
         if (restoring && restoreBlocked(game.appid)) throw Error("게임 종료 후 복구 가능");
-        await syncLaunch(game.appid, restoring || !!game.blocked_reason);
+        await syncLaunch(game.appid, restoring || !!game.blocked_reason, undefined, game.source);
         setMessage('작업이 완료되었습니다.');
       }
     } catch (e) { setMessage(String(e)); }
@@ -683,16 +801,40 @@ function EclipseGames({preferred,view}: EclipseProps) {
       statusRevision.current++;
       // The file transaction can finish before the first poll, even if Steam options fail.
       try {
-        const [g, p] = await Promise.all([games(), status()]);
-        setLocal(g); showStatus(p);
+        await readBack();
       } catch (e) { hadActiveWork.current = true; setMessage(String(e)); }
       setBusy(false);
     }
   };
 
   const downloading = !!transfer;
+  const removeDownload = async (g:Game, revision:string) => {
+    if (!g.mod_slug || selected!==activeSelection.current || !owner || owner!==account() ||
+        inFlight.current || opening.current || downloading || backendBusy || starting) return;
+    statusRevision.current++;
+    setBusy(true);
+    setStarting(g.appid);
+    setMessage("다운로드 파일 삭제 중…");
+    let result:Result|undefined;
+    try {
+      result=await readWithin(deleteFiles(g.mod_slug,g.appid,revision,owner),15000,"이클립스");
+    } catch { /* A lost reply is not permission to repeat the deletion. */ }
+    try {
+      showStatus(await status());
+    } catch {
+      setProgress(p=>p && {...p,cached:p.cached?.filter(slug=>slug!==g.mod_slug)});
+    } finally {
+      setStarting(null);
+      setBusy(false);
+      setMessage(selected!==activeSelection.current || owner!==account() ? "" : result?.ok ? "다운로드 파일을 삭제했습니다."
+        : result?.error || "다운로드 파일 삭제 결과를 확인하지 못했습니다. 파일 목록을 다시 확인하세요.");
+    }
+  };
+  const verifying = (g:Game) => !!g.mod_slug && !!progress?.verifying?.includes(g.mod_slug);
+  const queued = (g:Game) => !!g.mod_slug && !!progress?.verification_waiting?.includes(g.mod_slug);
+  const checkingFile = !!selected && !selected.installed && verifying(selected);
   useGameActionFocus(panel, selected?.appid, currentOwner,
-    downloading || (!!selected && (starting===selected.appid || foreground.current?.game.appid===selected.appid)));
+    downloading || checkingFile || (!!selected && (starting===selected.appid || foreground.current?.game.appid===selected.appid)));
   const cached = !!selected?.mod_slug && progress?.cached?.includes(selected.mod_slug);
   const transfers = jobs.filter(active);
   // Reserve the slot until the file job is resolved, but never count its
@@ -718,18 +860,23 @@ function EclipseGames({preferred,view}: EclipseProps) {
   }
   function cachedBadge(game: Game, variant = false) {
     if (game.installed) return null;
-    const variants = !variant && game.variants?.length ? game.variants : [game];
+    const variants = (!variant && game.variants?.length ? game.variants : [game]).filter(listed);
     const cached = variants.filter(v=>v.mod_slug && progress?.cached?.includes(v.mod_slug));
-    if (!cached.length) return null;
+    if (!cached.length) {
+      const pending = variants.filter(verifying);
+      if (!pending.length) return null;
+      return <span className="tag stateTag"><Icon name="clock" size={13}/>{pending.every(queued) ? "검증 대기" : "검증 중"}</span>;
+    }
     return <span className="tag stateTag" style={{color:GREEN}}>
       <Icon name="check" size={13}/><span>
-        {variants.length>1 && <span translate="no">{cached.map(v=>v.mod_version || v.mod_title || v.mod_slug).join(", ")} · </span>}
+        {!variant && !!game.variants?.length && <span translate="no">{cached.map(v=>v.mod_version || v.mod_title || v.mod_slug).join(", ")} · </span>}
         다운로드 완료
       </span>
     </span>;
   }
   const startDownload = async (g:Game) => {
-    if (!g.mod_slug || !g.can_install || g.installed || g.blocked_reason || opening.current ||
+    if (!progress || verifying(g) || (inFlight.current && !foreground.current) || !owner || owner!==account() ||
+        !g.mod_slug || !g.can_install || g.installed || g.blocked_reason || opening.current ||
         foreground.current?.game.appid===g.appid || starting || downloading || full) return;
     // Never replay the write. An acknowledgement can come from status()
     // before the start RPC, or the RPC may be lost altogether.
@@ -742,7 +889,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
     setMessage("");
     const timer=setTimeout(release,8000);
     try {
-      const result=await Promise.race([downloadOnly(g.mod_slug,g.appid),observed]);
+      const result=await Promise.race([downloadOnly(g.mod_slug,g.appid,owner),observed]);
       if (opening.current!==request) return;
       if (result && !result.ok) setMessage(result.error || "다운로드를 시작하지 못했습니다.");
       const revision = statusRevision.current;
@@ -763,7 +910,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
   const progressTitle = progressGame?.name;
   const visibleDownloads = folded ? [] : transfers.filter(j=>j.phase==="download" && j.token && !j.cancelling &&
     (!selected || j.appid===selected.appid));
-  const confirmInstall=useConfirmation(!busy && !downloading && !starting && (cached || !full) ? selected ?? null : null);
+  const confirmInstall=useConfirmation(!busy && !checkingFile && !downloading && !starting && (cached || !full) ? selected ?? null : null);
   const confirmRestore=useConfirmation(!busy && !downloading && !waitForExit && selected?.installed && owner===currentOwner ? selected : null);
   const requestRestore = (g: Game) => confirmRestore((ok,cancel)=>
     <ConfirmModal strTitle="이클립스 복구" bDestructiveWarning
@@ -778,15 +925,14 @@ function EclipseGames({preferred,view}: EclipseProps) {
       return restore(g.appid,g.journal_revision);
     }, true));
   const requestInstall = (game: Game) => {
-    if (busy || inFlight.current || opening.current || downloading || (!cached && full) ||
+    if (busy || verifying(game) || inFlight.current || opening.current || downloading || (!cached && full) ||
       game.blocked_reason || !game.can_install || game.installed || !game.mod_slug) return;
     const install = (confirmed: boolean) => run(game, async sent => {
-      const owner=account();
-      const before = game.launch_required ? await currentLaunchOptions(game.appid) : null;
+      const before = game.launch_required ? await currentLaunchOptions(game.appid, game.source) : null;
+      if (owner!==account()) throw Error("Steam 계정이 바뀌었습니다. 다시 확인하세요.");
       if(before!==null && game.launch_spec) eclipseChange(game.appid,before,game.launch_spec,false,[before]);
-      if(before!==null && (!owner||owner!==account()))throw Error("Steam 계정이 바뀌었습니다. 다시 확인하세요.");
       sent();
-      return apply(game.mod_slug!, game.appid, before, confirmed,before===null?null:owner,game.build,game.path);
+      return apply(game.mod_slug!, game.appid, before, confirmed,owner,game.build,game.path);
     });
     if (!game.build_mismatch) { void install(false); return; }
     confirmInstall((ok,cancel)=><ConfirmModal
@@ -821,7 +967,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
       </div>;
       return <div key={j.appid} className="stack">
         {!selected && !folded && <strong className="transferTitle" translate="no">{title}</strong>}
-        <WorkProgress key={j.token ?? j.phase} progress={j} game={target} compactTitle={folded ? title : undefined}/>
+        <WorkProgress key={j.token ?? j.phase} owner={owner} progress={j} game={target} compactTitle={folded ? title : undefined}/>
       </div>;
     })}
     {showProgress && (
@@ -836,7 +982,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
         <DialogButton className="b eclipseRecheck" aria-disabled={registration==="checking"} onClick={()=>void checkRegistration()}>
           <Icon name="refresh"/>{registration==="checking" ? "확인 중…" : "작업 상태 다시 확인"}
         </DialogButton>
-      </div> : <WorkProgress key={progress.token ?? progress.phase} progress={progress} game={progressGame}
+      </div> : <WorkProgress key={progress.token ?? progress.phase} owner={owner} progress={progress} game={progressGame}
         compactTitle={folded && progress.phase==="download" ? progressTitle || progress.appid || "—" : undefined} />}
     </div>
   )}
@@ -849,6 +995,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
     (progress.phase === 'done' && message === '작업이 완료되었습니다.'))) &&
     (!showProgress || !backendBusy || folded) &&
       <div role="status" style={{fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere'}}>{message}</div>;
+  if (owner !== currentOwner) return <div className="card hint">{t("Steam 계정을 확인한 뒤 다시 시도하세요.")}</div>;
   return <Focusable ref={panel} className="eclipse-qam" flow-children="vertical" onCancel={detail ? e=>{
     if(e.defaultPrevented)return;
     e.preventDefault();e.stopPropagation();setDetail(null);
@@ -869,7 +1016,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
           </div>
         </div>
         <div style={{display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0', paddingBottom: 9, borderBottom: '1px solid #ffffff21'}}>
-          <SupportBadge supported={selected.mod_available} buildMismatch={selected.build_mismatch} pending={selected.verification_pending} blocked={selected.blocked_reason} />
+          <SupportBadge game={selected} />
           <span style={{color: selected.launch_pending ? ORANGE : selected.installed ? GREEN : '#afc4d6'}}>
             {selected.restore_pending ? '시작 옵션 복구 대기' : selected.launch_pending ? '시작 옵션 미완료' : selected.installed ? '적용됨' : '미적용'}
           </span>
@@ -878,6 +1025,10 @@ function EclipseGames({preferred,view}: EclipseProps) {
           value={selected.source === 'shortcut' ? '비 Steam 바로가기' : selected.build || '확인 불가'} />
         {selected.mod_version && <Info label="모드 지원 버전" value={<span translate="no">{selected.mod_version}</span>} />}
         {!!selected.download_size && <Info label="다운로드" value={sizeLabel(selected.download_size)} />}
+        {selected.can_install && !selected.installed && !selected.blocked_reason && selected.mod_slug &&
+          !downloading && !checkingFile && !working && starting !== selected.appid && owner === currentOwner &&
+          <InstallSpace key={selected.mod_slug} game={selected} owner={owner}
+            jobs={JSON.stringify([cached,backendBusy,transfers.map(j=>j.appid)])} />}
         {(!selected.can_install || selected.build_mismatch || selected.blocked_reason) &&
           <div style={{color: selected.blocked_reason ? RED : ORANGE, marginTop: 8}}>
             {selected.blocked_reason || selected.support_reason}
@@ -896,7 +1047,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
               setDetail(current=>current?.id===v.appid ? {...current,variant:v.mod_slug} : current);
           }}>
           <span className="variantName" translate="no">{selected.mod_slug === v.mod_slug ? '✓ ' : ''}{v.mod_version || v.mod_title}</span>
-          {cachedBadge(v,true)}
+          {v.verification_pending || v.blocked_reason ? <SupportBadge game={v}/> : cachedBadge(v,true)}
         </DialogButton>)}
       </>}
       <div style={{fontSize: 13, lineHeight: 1.5, overflowWrap: 'anywhere'}}>
@@ -904,8 +1055,8 @@ function EclipseGames({preferred,view}: EclipseProps) {
         {waitForExit ? <strong role="status" className="warntext">게임 종료 후 복구 가능</strong>
           : (selected.can_install || selected.installed) && <strong>설치·복구 전 게임을 완전히 종료하세요.</strong>}
       </div>
-      {!selected.installed && selected.can_install && !selected.blocked_reason && !cached && <>
-        <DialogButton className="b primary download eclipseDownload" disabled={!!starting || downloading || full} onClick={()=>void startDownload(selected)}>
+      {!selected.installed && selected.can_install && !selected.blocked_reason && !cached && !checkingFile && <>
+        <DialogButton className="b primary download eclipseDownload" disabled={!progress || (working && !foreground.current) || owner!==currentOwner || !!starting || downloading || full} onClick={()=>void startDownload(selected)}>
           <Icon name="get" />{downloading && !(registration && showProgress) ? "다운로드 진행 중" : starting===selected.appid ? "준비 중…" : "모드 다운로드"}
         </DialogButton>
         <div className="hint">{transfers.length>=3 ? "다운로드 3개가 진행 중입니다. 하나가 끝나면 추가할 수 있습니다." : "최대 3개 게임의 모드를 동시에 받을 수 있습니다. 다운로드만 하면 게임 파일은 바뀌지 않습니다."}</div>
@@ -913,9 +1064,12 @@ function EclipseGames({preferred,view}: EclipseProps) {
       {cached && !selected.installed && !downloading && <div className="hint" style={{color:GREEN}}>다운로드 완료 · 설치 전 파일을 다시 검증합니다.</div>}
       {((backendBusy && !showProgress) || (starting && starting !== selected.appid && !selected.installed)) &&
         <div className="hint" role="status" style={{color:ORANGE}}>다른 작업이 진행 중입니다.</div>}
-      <DialogButton className={selected.installed ? "b eclipseInstall" : "b primary eclipseInstall"} disabled={busy || downloading || (!cached && full) || !!starting || !!selected.blocked_reason || !selected.can_install || selected.installed}
+      <DialogButton className={selected.installed ? "b eclipseInstall" : "b primary eclipseInstall"} disabled={busy || checkingFile || downloading || (!cached && full) || !!starting || !!selected.blocked_reason || !selected.can_install || selected.installed}
         onClick={() => requestInstall(selected)}>
-        {selected.installed ? <><Icon name="check" /> 설치됨</> : <><Icon name="get" /> {cached ? "모드 설치" : "모드 다운로드 및 설치"}</>}
+        {selected.installed ? <><Icon name="check" /> 설치됨</> : selected.pending_reason ?
+          <span role="status">{releaseWait(selected)}</span> : checkingFile ?
+          <span role="status">{queued(selected) ? "다운로드 파일 검증 대기" : "다운로드 파일 검증 중…"}</span> :
+          <><Icon name="get" /> {cached ? "모드 설치" : "모드 다운로드 및 설치"}</>}
       </DialogButton>
       <DialogButton className="b red eclipseRestore" disabled={busy || downloading || waitForExit || !selected.installed}
         onClick={() => requestRestore(selected)}> <Icon name="restore" /> {selected.restore_pending ? "시작 옵션 복구 재시도" : "원상 복구"}</DialogButton>
@@ -923,11 +1077,15 @@ function EclipseGames({preferred,view}: EclipseProps) {
         onClick={() => run(selected)}>
         시작 옵션 설정 다시 시도
       </DialogButton>}
+      {!busy && !downloading && !starting && owner===currentOwner && !!owner &&
+        (selected.installed && selected.variants?.length ? selected.variants : [selected]).map(v=>v.mod_slug && !verifying(v) &&
+          <SavedFiles owner={owner} key={JSON.stringify([v.mod_slug,progress?.cached?.includes(v.mod_slug),transfers.map(j=>j.appid)])}
+            game={v} remove={removeDownload}/> )}
     </div> : <div className="stack">
-      {!query && preferred && local.some(g=>g.appid===preferred) && <div data-eclipse-id={preferred} data-preferred="true">
-        <DialogButton className="b game" onClick={()=>open(preferred,true)}>
+      {!query && preferredGame && <div data-eclipse-id={preferredGame.appid} data-preferred="true">
+        <DialogButton className="b game" onClick={()=>open(preferredGame.appid,true)}>
           <span className="tile"><Icon name="pad" size={21}/></span>
-          <span className="grow"><span className="gname" translate="no">{local.find(g=>g.appid===preferred)?.name}</span>
+          <span className="grow"><span className="gname" translate="no">{preferredGame.name}</span>
           <span className="detail">조합에서 선택한 게임 · 모드 설정</span></span><Icon name="right"/>
         </DialogButton></div>}
       {work}
@@ -944,12 +1102,21 @@ function EclipseGames({preferred,view}: EclipseProps) {
         <div className="h heading"><Icon name="mark" />{query ? "검색 결과 " : ""}{`${displayed.length}개 게임`}</div>
         <span className="tag" style={{color: mismatches ? ORANGE : undefined}}>빌드 다름 {mismatches}개</span>
       </div>
-      {unavailable && <div style={{fontSize: 13, color: ORANGE}}>
-        {`Steam 앱 ${unavailable}의 시작 옵션이 미완료입니다. 게임 저장 장치를 다시 연결하고 목록을 새로고침하세요.`}
+      {!!unavailable.length && <div className="card stack pendingDrives" role="status">
+        <div className="spread warntext"><strong>시작 옵션 미완료</strong><strong>{unavailable.length}</strong></div>
+        <div className="hint">게임 저장 장치를 다시 연결하고 목록을 새로고침하세요.</div>
+        {unavailable.map(item=><div key={item.appid} style={{overflowWrap:"anywhere"}}>
+          {item.title && <strong translate="no">{item.title}</strong>}
+          <div className="h" style={{flexWrap:"wrap"}}>
+            <span className="tag" translate="no">Steam · {item.appid}</span>
+            <span className="detail">{item.restore ? "복구 대기" : "설정 대기"}</span>
+          </div>
+        </div>)}
       </div>}
       <DialogButton className="b primary eclipseRefresh" disabled={busy} onClick={refresh}>
         <Icon name="refresh" /> 게임 및 배포 목록 새로고침
       </DialogButton>
+      <OldDownloads key={owner} disabled={busy || jobs.some(active) || !!starting || !ready || !owner || owner!==currentOwner} />
       <TextField aria-label="설치된 게임 검색" placeholder="게임 이름 또는 App ID" value={search}
         onChange={e => setSearch(e.target.value)} />
       {displayed.map(game => <div key={game.appid} data-eclipse-id={game.appid}><DialogButton className="b game"
@@ -958,7 +1125,7 @@ function EclipseGames({preferred,view}: EclipseProps) {
         <div className="grow">
           <div translate="no" className="name">{game.name}</div>
           <div className="meta">
-            <SupportBadge supported={game.mod_available} buildMismatch={game.build_mismatch} pending={game.verification_pending} blocked={game.blocked_reason} />
+            <SupportBadge game={game} />
             {transferBadge(game.appid) ?? cachedBadge(game) ?? (game.launch_pending ? <span className="tag stateTag" style={{color:ORANGE}}><Icon name="warn" size={13}/>{game.restore_pending ? "시작 옵션 복구 대기" : "시작 옵션 미완료"}</span>
               : game.installed ? <span className="tag stateTag" style={{color:GREEN}}><Icon name="check" size={13}/>적용됨</span>
               : !!game.variants?.length ? <span className="muted">배포본 {game.variants.length}개</span> : null)}

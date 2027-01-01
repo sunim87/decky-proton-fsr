@@ -116,9 +116,29 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             state = {"phase": "idle", "jobs": []}
             manager.downloads.status.return_value = state
             async with self.backend._mods_lock:
-                self.assertTrue((await self.backend.eclipse_status())["file_busy"])
-            self.assertFalse((await self.backend.eclipse_status())["file_busy"])
+                self.assertTrue((await self.backend.eclipse_status(42))["file_busy"])
+            self.assertFalse((await self.backend.eclipse_status(42))["file_busy"])
             self.assertNotIn("file_busy", state)
+
+    async def test_eclipse_summary_and_priority_never_request_a_full_scan(self):
+        with patch.object(main.Plugin, "eclipse_manager") as manager:
+            summary = {"count": 1, "active": True}
+            manager.downloads.transfer_count.return_value = summary
+            manager.downloads.prioritize.return_value = True
+            games = [dict(appid="123", title="Test", restore=True), dict(appid="345", title=None, restore=False)]
+            manager.pending_launch_games.return_value = games
+            self.assertEqual(await self.backend.eclipse_transfer_count(42), summary)
+            self.assertTrue(await self.backend.eclipse_prioritize("game"))
+            manager.downloads.prioritize.assert_called_once_with("game")
+            self.assertEqual(await self.backend.eclipse_pending_launch_games(42), games)
+            manager.pending_launch_games.assert_called_once_with(42)
+            manager.downloads.status.assert_not_called()
+            manager.launch_task.assert_not_called()
+
+    async def test_snapshot_uses_the_same_shared_path_as_installation(self):
+        with patch.object(main.diagnostics, "snapshot", return_value={}) as snapshot:
+            await self.backend.game_snapshot(42)
+            snapshot.assert_called_once_with(42, self.home.stat().st_uid, shared_dll=self.path)
 
     async def test_lifecycle(self):
         before = await self.backend.get_status()
@@ -749,6 +769,18 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(method=method), deny_path(method, other), deny_path("is_file", bad):
                 status = await self.backend.get_status()
                 self.assertEqual(status["protonVersions"], {"DW-Proton Latest": "11.0-19"})
+
+    async def test_proton_model_hint_tracks_changes_and_incomplete_launchers(self):
+        tools = self.steam / "compatibilitytools.d"
+        launcher = tools / "GE-Proton Latest/proton"
+        put(launcher, b"PROTON_FSR4_UPGRADE")
+        put(tools / "dwproton-11/proton", b"PROTON_FSR4_UPGRADE FSR4_MODEL")
+        self.assertEqual((await self.backend.get_status())["protonFsr"],
+                         {"GE-Proton Latest": False, "dwproton-11": True})
+        put(launcher, b"PROTON_FSR4_UPGRADE PROTON_FSR4_MODEL")
+        self.assertTrue((await self.backend.get_status())["protonFsr"]["GE-Proton Latest"])
+        put(launcher, b" " * (512 * 1024) + b"PROTON_FSR4_UPGRADE PROTON_FSR4_MODEL")
+        self.assertFalse((await self.backend.get_status())["protonFsr"]["GE-Proton Latest"])
 
     async def test_proton_refresh_in_place(self):
         tools = self.steam / "compatibilitytools.d"

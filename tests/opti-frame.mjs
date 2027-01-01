@@ -25,6 +25,8 @@ w.discards = [];
 w.polled = [];
 w.transfer = {};
 w.deleted = [];
+w.restored = [];
+const fileReply = () => w.loseFileReply ? new Promise(resolve => {w.lateFileReply=resolve;}) : {ok:true};
 w.latest = "10.0.1-pre1_20261229_1234abcd";
 w.backups = [
   {name:"decky-before-v10-11.zip", revision:"rev-11", version:"0.9.5", size:65536},
@@ -65,7 +67,7 @@ api.callable = method => method === "record_launch_options"
       w.discards.push(args);
       if(args[2]!==w.transfer.partial.revision) return {ok:false,error:"Changed"};
       w.transfer={};
-      return {ok:true};
+      return fileReply();
     }
   : method === "opti_download_status" ? async (id,cancel,owner) => {
       w.polled.push([id,cancel,owner]);
@@ -85,15 +87,19 @@ api.callable = method => method === "record_launch_options"
       }
       return {ok:true, stage:cancel?"cancelled":w.stage||"downloading", received:2097152,total:4194304,speed:1048576,resumed:w.resumed||0};
     }
+  : method === "opti_restore_previous" ? async (...args) => {
+      w.restored.push(args);
+      return fileReply();
+    }
   : method === "opti_delete_backup" ? async (...args) => {
       w.deleted.push(args);
       w.backups=w.backups.filter(b=>b.revision!==args[3]);
-      return {ok:true};
+      return fileReply();
     }
   : method === "auto_install" || method === "install" ? async (...args) => {
       w.installCalls.push([method, ...args]);
       if(w.holdDownload) return new Promise(resolve=>{ w.finishDownload=resolve; });
-      if(args.at(-3) && args.at(-3)!==w.latest)
+      if(args[7] && args[7]!==w.latest)
         return {ok:false, error:"최신 v10 빌드가 변경되었습니다. 업데이트를 다시 확인하세요."};
       return {ok:false, error:"Test install stopped"};
     }
@@ -794,7 +800,82 @@ try {
   await page.waitForFunction(()=>[...document.querySelectorAll("button:enabled")].some(n=>n.innerText.startsWith("재설치:")));
   assert.deepEqual(await page.evaluate(()=>[window.installCalls.length,window.writes.length,window.manualRefresh]),
     [initial[0]+1,initial[1],initial[2]+1]);
+  // A saved v10 slot is independent of channel-switch archives and Steam writes.
+  await page.evaluate(()=>{
+    window.holdDownload=false;
+    window.transfer={previous_owned:true};
+    window.backups.push({name:"decky-previous-v10.zip",version:"10.0.1-pre1_20261221_2345abcd",
+      size:2097152,revision:"prev-1",previous:true});
+    window.showManual("10.0.1-pre1_20261225_6543abcd");
+  });
+  await page.getByText("2.0 MiB",{exact:true}).waitFor();
+  await btn("업데이트 전 v10 빌드 보관").click();
+  await reinstall.click();
+  await page.getByText("Test install stopped").waitFor();
+  assert.deepEqual(await page.evaluate(()=>window.installCalls.at(-1).slice(-2)), ["s1","prev-1"]);
+  await btn("빌드 복구").click();
+  await dialog.getByRole("button",{name:"취소"}).click();
+  assert.deepEqual(await page.evaluate(()=>window.restored),[]);
+  await btn("빌드 복구").click();
+  await dialog.getByRole("button",{name:"빌드 복구"}).click();
+  await page.waitForFunction(()=>window.restored.length===1);
+  assert.deepEqual(await page.evaluate(()=>window.restored[0]),["/games/test","/games/test","prev-1","r1"]);
+  assert.equal(await page.evaluate(()=>window.writes.length),initial[1]);
   await page.clock.install();
+  // A collision protects the slot only. A normal update must not inherit a previous opt-in.
+  await page.evaluate(()=>{
+    window.transfer={previous_blocked:true};
+    window.showManual("10.0.1-pre1_20261226_6543abcd");
+  });
+  await page.getByText(/이전 빌드를 보관하지 않고/).waitFor();
+  assert.equal(await btn("업데이트 전 v10 빌드 보관").count(),0);
+  assert.equal(await btn("빌드 복구").count(),0);
+  assert.equal(await btn("백업 삭제").count(),0);
+  await reinstall.click();
+  await page.getByText("Test install stopped").waitFor();
+  assert.equal(await page.evaluate(()=>window.installCalls.at(-1).at(-1)),"s1");
+  // Drop all three acknowledgements after dispatch. A late success must not
+  // send a second mutation or override the current folder's readback.
+  const beforeFiles=await page.evaluate(()=>{
+    window.loseFileReply=true;
+    window.testToasts=[];
+    window.transfer={previous_owned:true};
+    window.showManual("10.0.1-pre1_20261227_6543abcd");
+    return [window.manualRefresh,window.installCalls.length];
+  });
+  const dropReply=async (label,state) => {
+    await page.evaluate(()=>window.lateFileReply=null);
+    await btn(label).click();
+    await dialog.getByRole("button",{name:label,exact:true}).click();
+    await page.waitForFunction(()=>!!window.lateFileReply);
+    const checks=await page.evaluate(state=>{
+      if (state) window.transfer=state;
+      return window.checkCalls.length;
+    },state);
+    await page.clock.fastForward(15100);
+    await page.getByText(/작업 응답을 받지 못했습니다/).waitFor();
+    await page.waitForFunction(n=>window.checkCalls.length>n,checks);
+    assert.equal(await page.evaluate(()=>window.checkCalls.at(-1)[2]),false);
+    await page.evaluate(()=>window.lateFileReply({ok:true}));
+  };
+  await dropReply("빌드 복구",{installed:"10.0.1-pre1_20261221_2345abcd",has_install:true,revision:"r2",previous_owned:true});
+  await page.waitForFunction(n=>window.manualRefresh===n+1,beforeFiles[0]);
+  await page.evaluate(()=>{
+    window.transfer={previous_owned:true};
+    window.showManual("10.0.1-pre1_20261221_2345abcd");
+  });
+  await dropReply("백업 삭제",{busy:true});
+  await page.getByText(/이 게임에서 다른 작업이 진행 중/).waitFor();
+  await page.evaluate(()=>window.transfer={partial:{version:window.latest,received:1024,total:2048,revision:"file-3"}});
+  await btn("상태 다시 확인").click();
+  await dropReply("다운로드 초기화");
+  await btn("다운로드 초기화").waitFor({state:"hidden"});
+  await btn("상태 다시 확인").click();
+  await page.waitForFunction(()=>[...document.querySelectorAll("button:enabled")].some(n=>n.innerText.startsWith("재설치:")));
+  assert.deepEqual(await page.evaluate(()=>[window.restored.length,window.deleted.length,window.discards.length,
+    window.installCalls.length,window.writes.length,window.testToasts]),[2,2,2,beforeFiles[1],initial[1],[]]);
+  await page.evaluate(()=>{window.loseFileReply=false;delete window.testToasts;});
+  console.log("Protected previous slot and read-only recovery after lost restore, backup delete and partial reset replies passed.");
   await page.evaluate(()=>{window.loseList=true;return window.showPending();});
   await page.waitForFunction(()=>!!window.releaseList);
   await page.clock.fastForward(30100);

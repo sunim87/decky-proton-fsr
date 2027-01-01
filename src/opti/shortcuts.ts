@@ -18,7 +18,7 @@
  * session is not in it yet.
  */
 import { findRunningGame } from "./api";
-import type { GameDetail } from "./types";
+import { optionGame } from "../steam";
 
 export interface ShortcutTarget {
   /** The executable the shortcut runs, as Steam stores it (usually quoted). */
@@ -77,14 +77,13 @@ export function readShortcut(appid: number): ShortcutTarget | null {
  * a game that can be running, sitting in the Quick Access panel and listed
  * under Now Playing, and all three used to fail on it identically.
  */
-export function resolveGame(appid: number | string): Promise<{
-  found: boolean;
-  appid?: string;
-  name?: string;
-  path?: string;
-  detail?: GameDetail;
-}> {
+export async function resolveGame(appid: number | string) {
   const id = Number(appid);
   const shortcut = Number.isFinite(id) ? readShortcut(id) : null;
-  return findRunningGame(String(appid), shortcut ?? undefined);
+  const game = await findRunningGame(String(appid), shortcut ?? undefined);
+  if (game.found) {
+    if (game.appid && String(game.appid) !== String(appid)) throw Error("Steam 게임 ID를 확인하세요.");
+    optionGame(String(appid), game.source);
+  }
+  return game;
 }

@@ -26,11 +26,14 @@ export interface Snapshot {
   value: string;
   launcher?: boolean;
   disk?: boolean;
+  tool?: { name: string; display: string };
 }
 export const diskWarning =
   "Steam 설정 파일이나 캐시만 읽을 수 있어 적용과 복원을 잠시 막았습니다. 다시 읽거나 조합을 복사해 Steam의 현재 옵션과 직접 합치세요.";
 interface Details {
   unAppID?: number;
+  strCompatToolName?: string;
+  strCompatToolDisplayName?: string;
   strLaunchOptions?: string;
   strShortcutLaunchOptions?: string;
   strShortcutExe?: string;
@@ -132,6 +135,25 @@ function isShortcut(row: Overview) {
 // A low-ID shortcut may appear only in the asynchronous Steam shortcut list.
 let shortcutRequest = 0;
 let listedShortcuts = { owner: 0, ids: new Set<number>() };
+// Unscoped launch records need positive evidence. optionGame() alone falls
+// back to a Steam app when the library is still reconnecting.
+export function knownGameKind(g: Game) {
+  if (g.id >= 0x80000000) return g.shortcut;
+  try {
+    const kinds = new Set<boolean>();
+    if (listedShortcuts.owner === account() && listedShortcuts.ids.has(g.id)) kinds.add(true);
+    const inspect = (row?: Overview) => {
+      if (!row || appId(row.appid) !== g.id) return;
+      if (isShortcut(row)) kinds.add(true);
+      else if (row.app_type && [1,8,65536].includes(row.app_type)) kinds.add(false);
+    };
+    inspect(steam.appStore?.GetAppOverviewByAppID?.(g.id));
+    for (const rows of [steam.collectionStore?.localGamesCollection?.allApps,
+      steam.collectionStore?.deckDesktopApps?.allApps, steam.appStore?.allApps])
+      rows?.forEach(inspect);
+    return kinds.size === 1 && kinds.has(g.shortcut) && optionGame(String(g.id)).shortcut === g.shortcut;
+  } catch { return false; }
+}
 export async function library(retry = true): Promise<Game[]> {
   const owner = account();
   const request = ++shortcutRequest;
@@ -143,11 +165,14 @@ export async function library(retry = true): Promise<Game[]> {
     if (!id) return;
     const shortcut = id >= 0x80000000 || isShortcut(row);
     if (!force && !shortcut && row.app_type && ![1, 8, 65536].includes(row.app_type)) return;
-    const previous = list.get(id);
+    // Match optionGame's shortcut precedence without mixing names or play times.
+    const prior = list.get(id);
+    if (prior?.shortcut && !shortcut) return;
+    const previous = prior?.shortcut === shortcut ? prior : undefined;
     const name = row.display_name?.trim();
     list.set(id, {
       id,
-      shortcut: shortcut || !!previous?.shortcut,
+      shortcut,
       name: previous && previous.name !== "App " + id ? previous.name : name || "App " + id,
       last: Math.max(previous?.last || 0, row.rt_last_time_played || row.rt_last_played || 0),
     });
@@ -194,6 +219,13 @@ export async function library(retry = true): Promise<Game[]> {
     try { collect(steam.appStore?.GetAppOverviewByAppID?.(page)); } catch {}
   }
   for (const app of list.values()) app.running = app.id === run;
+  const active = list.get(run);
+  if (active?.shortcut && run < 0x80000000) {
+    try {
+      const row = Router.MainRunningApp as Overview | undefined;
+      if (row?.app_type && !isShortcut(row)) active.running = false;
+    } catch { active.running = false; }
+  }
   return [...list.values()].sort(
     (a, b) =>
       Number(b.running) - Number(a.running) ||
@@ -212,7 +244,14 @@ function decode(g: Game, d?: Details): Snapshot | null {
     /(?:flatpak|heroic|lutris|mako-(?:launch|run)|\.lsfg\b)/i.test(
       (d?.strShortcutExe || "") + " " + value.replace(/.*%command%/, ""),
     );
-  return { value, launcher };
+  const result: Snapshot = { value, launcher };
+  // Optional metadata must never invalidate the launch options read.
+  try {
+    const name = d?.strCompatToolName?.trim() || "";
+    const display = d?.strCompatToolDisplayName?.trim() || name;
+    if (display) result.tool = { name, display };
+  } catch {}
+  return result;
 }
 async function subscribe(g: Game, firstEventMs: number): Promise<Snapshot | null> {
   let closed = false;
@@ -298,7 +337,7 @@ async function readOptions(g: Game, owner: number, verifying?: { conflict: boole
     } catch {}
   return null;
 }
-export function optionGame(appid: string): Game {
+export function optionGame(appid: string, source?: string | null): Game {
   const id = appId(appid);
   if (!id || !/^-?[1-9]\d*$/.test(appid)) throw Error("Steam 게임 ID를 확인하세요.");
   let shortcut = id >= 0x80000000 || (listedShortcuts.ids.has(id) && listedShortcuts.owner === account());
@@ -327,6 +366,8 @@ export function optionGame(appid: string): Game {
       } catch { /* No overview available. */ }
     }
   }
+  if (source != null && source !== (shortcut ? "shortcut" : "steam"))
+    throw Error("선택한 게임이나 설치 상태가 바뀌었습니다. 다시 확인하세요.");
   return {id, shortcut, name:appid, last:0};
 }
 export async function liveOptions(appid:string){
@@ -416,7 +457,8 @@ export async function verifySource(
   const now = await read(g);
   if (account() !== owner) throw Error(changed);
   if (now?.disk) throw Error(diskWarning);
-  if (!now || now.value !== expected || (shortcut && !g.shortcut) || shortcut !== optionGame(id).shortcut)
+  if (!now || now.value !== expected || shortcut !== optionGame(id).shortcut ||
+      (shortcut !== g.shortcut && (shortcut || knownGameKind({...g,shortcut}))))
     throw Error("시작 옵션이 바뀌었습니다. 다시 읽은 후 확인해 주세요.");
   if (now.launcher && !restore) throw Error("별도 런처를 사용 중입니다. 복사 후 직접 적용하세요.");
   if (shownBackup !== undefined && JSON.stringify(backup(g)) !== JSON.stringify(shownBackup))
@@ -448,12 +490,30 @@ function load<T>(k: string): T | null {
     return null;
   }
 }
-export function lastGame() {
-  return appId(load<number>(ns() + "selected"));
+export function lastGame(games: Game[], current?: Game | null) {
+  const saved = current ?? load<Pick<Game,"id"|"shortcut"> | number>(ns() + "selected");
+  const typed = saved && typeof saved === "object" ? saved : undefined;
+  const id = appId(typed ? typed.id : saved);
+  const run = current === undefined ? running() : 0;
+  const page = current === undefined && !run ? appPage() : 0;
+  const game = games.find(g => g.id === (run || page || id));
+  if (!game || (run && !game.running)) return;
+  if (page && game.shortcut && page < 0x80000000) {
+    try {
+      const row = steam.appStore?.GetAppOverviewByAppID?.(page);
+      if (row?.app_type && !isShortcut(row)) return;
+    } catch { return; }
+  }
+  if (game.id === id) {
+    if (typed && typed.shortcut !== game.shortcut) return;
+    // Old low numeric IDs cannot identify a shortcut safely.
+    if (!typed && id < 0x80000000 && (game.shortcut || !knownGameKind(game))) return;
+  }
+  if (optionGame(String(game.id)).shortcut === game.shortcut) return game;
 }
-export function selectGame(id: number) {
+export function selectGame(game?: Game) {
   try {
-    localStorage.setItem(ns() + "selected", JSON.stringify(id));
+    localStorage.setItem(ns() + "selected", JSON.stringify(game ? {id: game.id, shortcut: game.shortcut} : 0));
   } catch {}
 }
 export function prefs(g?: Game) {
@@ -471,18 +531,40 @@ export function savePrefs(s: Settings, g?: Game) {
     return false;
   }
 }
-export function backup(g: Game): Backup | null {
-  const b = load<Backup>(key(g) + ":undo");
+export const damagedHistory = "시작 옵션 백업 또는 복구 기록이 손상됐습니다. 백업을 보존하고 Steam 속성에서 현재 옵션을 확인하세요.";
+export const historyFull = "시작 옵션 기록을 저장할 공간이 부족합니다. 공간을 확보한 뒤 시작 옵션을 다시 읽어 주세요.";
+export const historyUnavailable = "시작 옵션 기록 저장소에 접근할 수 없습니다. Steam을 다시 시작한 뒤 시작 옵션을 다시 읽어 주세요.";
+export function readHistory(key: string) {
+  try { return localStorage.getItem(key); }
+  catch { throw Error(historyUnavailable); }
+}
+export function writeHistory(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (err) {
+    const full = err instanceof Error &&
+      (err.name === "QuotaExceededError" || err.name === "NS_ERROR_DOM_QUOTA_REACHED" || err.message === "quota");
+    throw Error(full ? historyFull : historyUnavailable);
+  }
+}
+export function validBackup(b: Backup) {
   return b && typeof b.before === "string" && typeof b.after === "string" &&
+    (b.name === undefined || typeof b.name === "string") &&
     (b.pending === undefined || typeof b.pending === "boolean") &&
-    (b.previousAfter === undefined || typeof b.previousAfter === "string") ? b : null;
+    (b.previousAfter === undefined || typeof b.previousAfter === "string");
+}
+export function backup(g: Game): Backup | null {
+  try { return checkedBackup(g); } catch { return null; }
 }
 // Display reads tolerate malformed storage. A write must never treat an
 // unreadable recovery record as a blank slot.
-export function checkedBackup(g: Game) {
-  const record = backup(g);
-  if (!record && localStorage.getItem(key(g) + ":undo") !== null)
-    throw Error("기존 시작 옵션 백업을 읽을 수 없어 변경을 중단했습니다.");
+export function checkedBackup(g: Game): Backup | null {
+  const raw = readHistory(key(g) + ":undo");
+  if (raw === null) return null;
+  let record: Backup;
+  try { record = JSON.parse(raw); } catch { throw Error(damagedHistory); }
+  if (!validBackup(record)) throw Error(damagedHistory);
   return record;
 }
 export function replaceComboBackup(g:Game, prior:Backup|null,before:string,after:string,retain=false){
@@ -490,9 +572,8 @@ export function replaceComboBackup(g:Game, prior:Backup|null,before:string,after
   if(!prior)return;
   const k = key(g) + ":undo";
   const value = before === after && !retain ? null : JSON.stringify({name:prior.name,before,after,pending:false});
-  if (value === null) localStorage.removeItem(k);
-  else localStorage.setItem(k, value);
-  if (localStorage.getItem(k) !== value) throw Error("조합 백업을 저장하지 못했습니다. 새로고침하세요.");
+  writeHistory(k, value);
+  if (readHistory(k) !== value) throw Error("조합 백업을 저장하지 못했습니다. 새로고침하세요.");
 }
 export function backedGames():Game[] {
   const result:Game[] = [], prefix=ns();
@@ -574,6 +655,8 @@ export async function commit(
     } else await verifySource(g, expected, expectedAccount, restore);
     if (key(g) + ":undo" !== k) throw Error("Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.");
     const shortcut = optionGame(String(g.id)).shortcut;
+    if (dispatch?.checkStatus && shortcut !== g.shortcut)
+      throw Error("시작 옵션이 바뀌었습니다. 다시 읽은 후 확인해 주세요.");
     const setter = writer(g);
     if (!setter) throw Error("Steam에서 쓰기를 지원하지 않습니다. 복사를 사용하세요.");
     const prior = checkedBackup(g);
@@ -584,7 +667,7 @@ export async function commit(
     if (!restore && prior && !matchesApplied(prior, expected) && prior.before !== expected)
       throw Error("Steam에서 옵션이 따로 변경됐습니다. 기존 백업을 확인해 주세요.");
     const record: Backup = { name: g.name, before: prior?.before ?? expected, after: next, pending: false };
-    const submitted = restore ? localStorage.getItem(k) : JSON.stringify({
+    const submitted = restore ? readHistory(k) : JSON.stringify({
       ...record,
       pending: true,
       previousAfter: prior && expected !== prior.before ? expected : undefined,
@@ -593,8 +676,8 @@ export async function commit(
     const history = beforeWrite?.();
     if (!restore) {
       try {
-        localStorage.setItem(k, submitted);
-        if (localStorage.getItem(k) !== submitted)
+        writeHistory(k, submitted);
+        if (readHistory(k) !== submitted)
           throw Error("원래 시작 옵션의 백업을 확인하지 못해 적용을 중단했습니다.");
       } catch (err) {
         // No Steam setter has run. A pending layer would claim an unrelated later edit.
@@ -607,10 +690,7 @@ export async function commit(
     if (result === false) {
       if (dispatch) dispatch.submitted = false;
       history?.rollback();
-      if (!restore && localStorage.getItem(k) === submitted) {
-        if (prior) localStorage.setItem(k, JSON.stringify(prior));
-        else localStorage.removeItem(k);
-      }
+      if (!restore && readHistory(k) === submitted) writeHistory(k,prior ? JSON.stringify(prior) : null);
       throw Error("Steam에서 변경을 거절했습니다.");
     }
     const sameOwner = () => key(g) + ":undo" === k;
@@ -620,17 +700,17 @@ export async function commit(
       if (verified.reverted) throw Error("Steam 시작 옵션이 저장 직후 원래 값으로 돌아갔습니다.");
       throw Error("Steam에서 저장 결과를 확인하지 못했습니다. 게임 속성을 다시 열어 확인하세요.");
     }
-    if (localStorage.getItem(k) !== submitted)
+    if (readHistory(k) !== submitted)
       throw Error("Steam 저장 확인 중 백업이 바뀌었습니다. 시작 옵션과 백업을 다시 확인하세요.");
     history?.check();
     if (restore || record.before === next) {
-      localStorage.removeItem(k);
-      if (localStorage.getItem(k) !== null)
+      writeHistory(k, null);
+      if (readHistory(k) !== null)
         throw Error("원래 시작 옵션은 복원했지만 백업을 삭제하지 못했습니다.");
     } else {
       const confirmed = JSON.stringify(record);
-      localStorage.setItem(k, confirmed);
-      if (localStorage.getItem(k) !== confirmed)
+      writeHistory(k, confirmed);
+      if (readHistory(k) !== confirmed)
         throw Error("시작 옵션은 적용했지만 백업 상태를 갱신하지 못했습니다.");
     }
   } finally {

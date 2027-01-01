@@ -642,7 +642,7 @@ class OptiScalerService:
             info = dict(ok=True, installed=version, has_install=detected["installed"],
                         revision=snapshot.install, setup_revision=snapshot.setup_revision,
                         free_bytes=shutil.disk_usage(target).free,
-                        backups=backups.list_backups(target))
+                        **backups.backup_status(target))
             # Games on a microSD card still use Decky's drive for downloads and extraction.
             runtime = self.runtime_dir if self.runtime_dir.is_dir() else self.runtime_dir.parent
             try:
@@ -678,7 +678,15 @@ class OptiScalerService:
             return {"ok": False, "error": str(exc)}
 
     async def delete_backup(self, target_dir, game_path, name, revision):
-        def delete():
+        return await self._backup_action(target_dir, game_path, name, revision)
+
+    async def restore_previous(self, target_dir, game_path, revision, expected_revision):
+        if not expected_revision:
+            return {"ok": False, "error": backups.CHANGED}
+        return await self._backup_action(target_dir, game_path, backups.PREVIOUS, revision, expected_revision)
+
+    async def _backup_action(self, target_dir, game_path, name, revision, restore=None):
+        def change():
             if not game_path or not self._target_in_game(game_path, target_dir):
                 raise ValueError("현재 게임 안에 있는 설치 폴더를 선택하세요.")
             game = Path(game_path).resolve(strict=True)
@@ -689,11 +697,21 @@ class OptiScalerService:
             target = Path(target_dir).resolve(strict=True)
             if not target.is_relative_to(game):
                 raise ValueError("현재 게임 안에 있는 설치 폴더를 선택하세요.")
+            if restore:
+                version = backups.restore_previous(target, revision, restore, self._check_eclipse_paths)
+                return {"ok": True, "version": version}
             backups.delete_backup(target, name, revision)
             return {"ok": True}
         try:
             async with self._mutation_lock:
-                return await self._commit_io(delete)
+                cache = await self._run(self._partial, target_dir, game_path, "")
+                if self._busy(cache):
+                    return {"ok": False, "error": nightly.BUSY}
+                self._installing[cache.game] = (cache.target, None)
+                try:
+                    return await self._commit_io(change)
+                finally:
+                    del self._installing[cache.game]
         except (OSError, ValueError, RuntimeError) as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -1096,12 +1114,14 @@ class OptiScalerService:
 
     async def auto_install(self, target_dir, game_path=None, name=None, extra_names=None,
                            apply_settings=True, release="stable", job_id="", expected_version="", owner="",
-                           expected_revision=None):
+                           expected_revision=None, keep_previous=None):
         return await self._run_install(self._auto_install, target_dir, game_path, release, job_id,
                                        expected_version, owner, name=name, extra_names=extra_names,
-                                       apply_settings=apply_settings, expected_revision=expected_revision)
+                                       apply_settings=apply_settings, expected_revision=expected_revision,
+                                       keep_previous=keep_previous)
 
-    async def _auto_install(self, target_dir, game_path, transfer, name, extra_names, apply_settings, expected_revision):
+    async def _auto_install(self, target_dir, game_path, transfer, name, extra_names, apply_settings, expected_revision,
+                            keep_previous=None):
         """Install and configure a game the way its wiki entry describes.
 
         One call rather than a filename, an OptiPatcher toggle and a run of
@@ -1131,7 +1151,7 @@ class OptiScalerService:
         result = await self._install_files(target_dir, game_path, transfer, plan["filename"], True,
                                            plan["optipatcher"], plan.get("reframework"), wiki_title=plan["game"],
                                            selected_entry=planned.get("recommendation", {}).get("selected_entry"),
-                                           expected_setup=initial)
+                                           expected_setup=initial, keep_previous=keep_previous)
         if not result.get("ok"):
             return {"ok": False, "error": result.get("error"), **planned}
 
@@ -1318,12 +1338,12 @@ class OptiScalerService:
     async def install(self, target_dir, filename=DEFAULT_PROXY, preserve_ini=True,
                       optipatcher=False, reframework_plan=None, game_path=None, wiki_title=None,
                       selected_entry=None, expected_setup=None, release="stable", job_id="", expected_version="",
-                      owner="", expected_revision=None):
+                      owner="", expected_revision=None, keep_previous=None):
         return await self._run_install(self._install_files, target_dir, game_path, release, job_id,
                                        expected_version, owner, filename=filename, preserve_ini=preserve_ini,
                                        optipatcher=optipatcher, reframework_plan=reframework_plan,
                                        wiki_title=wiki_title, selected_entry=selected_entry, expected_setup=expected_setup,
-                                       expected_revision=expected_revision)
+                                       expected_revision=expected_revision, keep_previous=keep_previous)
 
     async def _run_install(self, action, target_dir, game_path, release, job_id, expected_version, owner, **options):
         """Keep one operation visible from preflight through the last wiki write."""
@@ -1370,7 +1390,7 @@ class OptiScalerService:
 
     async def _install_files(self, target_dir, game_path, transfer, filename, preserve_ini, optipatcher,
                              reframework_plan, wiki_title=None, selected_entry=None, expected_setup=None,
-                             expected_revision=None):
+                             expected_revision=None, keep_previous=None):
         """Install OptiScaler, and REFramework first when the plan calls for it.
 
         A failed REFramework download does not fail the install. The two are
@@ -1390,6 +1410,10 @@ class OptiScalerService:
                       if game_path and not wiki_title else None)
             if expected_revision is not None:
                 _WikiSnapshot(before[0], before[2], str(game_path) if game_path else None, manual).check_request(expected_revision)
+            if (transfer and keep_previous is not None and installer.is_v10(before[1])
+                    and transfer.expected != before[1]["optiscaler_version"]):
+                await self._run(backups.check_slot, Path(target_dir), before[1], keep_previous)
+                await self._run(self._check_eclipse_paths, target_dir, [backups.PREVIOUS])
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
         patcher_source = await self._run(self.optipatcher_path) if optipatcher else None
@@ -1439,6 +1463,7 @@ class OptiScalerService:
                     installed = installer.install(
                         target_dir, payload_root, filename, preserve_ini, self.log, self.live_asi_path(),
                         patcher_source, ref_files, ref_revision, check_paths=self._check_eclipse_paths, version=version,
+                        keep_previous=keep_previous,
                     )
                     installed["revision"] = installer.install_revision(target_dir)
                     if manual is not None:

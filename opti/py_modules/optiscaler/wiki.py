@@ -404,6 +404,7 @@ SEARCH_ALIASES = {
     'The Stanley Parable: Ultra Deluxe': ('스탠리 패러블 울트라 디럭스',),
     'Timberborn': ('팀버본',),
     'Tormented Souls': ('토멘티드 소울즈',),
+    'Tormented Souls 2': ('토멘티드 소울즈 2', '토먼티드 소울 2'),
     'Touhou Dystopian': ('동방 디스토피안',),
     'TUNIC': ('튜닉',),
     'Turbo Overkill': ('터보 오버킬',),
@@ -937,6 +938,12 @@ class WikiClient:
             entry.pop("tokens", None)
         return {"entries": entries, "fetched_at": fetched_at, "parser_version": parser}
 
+    @staticmethod
+    def _incomplete(entries, previous):
+        # A cache restored from disk must meet the same floor as a fresh download.
+        return len(previous) >= 100 and (len(entries) < len(previous) * 0.8
+                or sum(e["compatibility"] in ("✅", "❌", "➖") for e in entries) < len(previous) * 0.8)
+
     def cached(self):
         """The best list already on disk, without touching the network."""
         runtime = self._read_list_file(self.list_cache)
@@ -948,7 +955,8 @@ class WikiClient:
             else:
                 runtime["fetched_at"] = 0
         if seed and (not runtime or seed['parser_version'] > runtime['parser_version']
-                     or seed["fetched_at"] > runtime["fetched_at"]):
+                     or seed["fetched_at"] > runtime["fetched_at"]
+                     or self._incomplete(runtime["entries"], seed["entries"])):
             # Bundled with the plugin: what a Deck that has never reached the
             # wiki gets to work from, rather than nothing at all.
             return {**seed, "source": "bundled"}
@@ -1020,9 +1028,7 @@ class WikiClient:
             return {"ok": False, "changed": False, "count": 0, "error": self.last_error}
 
         previous = (self.cached() or {}).get("entries") or []
-        if len(previous) >= 100 and (len(entries) < len(previous) * 0.8
-                                    or sum(e["compatibility"] in ("✅", "❌", "➖") for e in entries)
-                                    < len(previous) * 0.8):
+        if self._incomplete(entries, previous):
             self.last_error = "incomplete compatibility list; retained previous snapshot"
             return {"ok": False, "changed": False, "count": len(entries), "error": self.last_error}
         after = fingerprint(entries)
@@ -1100,9 +1106,8 @@ class WikiClient:
     def _usable_detail(text):
         # A captive portal or a partial first table is not a game page.
         # Older cached pages may be table fragments without an opening marker.
-        opening = re.search(r"(?m)^\s*\|===\s*$", text)
-        if (opening and not re.search(r"\|\s*\*\*", text[:opening.start()])
-                and "|===" not in text[opening.end():]):
+        boundaries = list(re.finditer(r"(?m)^[ \t]*\|===[ \t`\r]*$", text))
+        if (len(boundaries) % 2 and not re.search(r"\|\s*\*\*", text[:boundaries[0].start()])):
             return False
         return any(parse_detail_page(text).values())
 

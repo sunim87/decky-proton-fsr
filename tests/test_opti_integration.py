@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1] / "opti"
 sys.path.insert(0, str(ROOT / "py_modules"))
-from optiscaler import installer, nightly, service, wiki
+from optiscaler import backups, installer, nightly, service, wiki
 sys.path.pop(0)
 
 
@@ -191,6 +191,186 @@ class OptiIntegration(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await remove(backup["revision"]))["ok"])
         self.assertFalse((await info())["backups"])
         self.assertTrue((await self.api.verify_install(target))["complete"])
+
+    async def upgrade_v10(self, day, slot=None):
+        target = str(self.game)
+        (self.payload / "OptiScaler.dll").write_bytes(b"MZ OptiScaler " + str(day).encode())
+        (self.payload / nightly.LIBRARIES[0]).write_bytes(b"MZ SDK " + str(day).encode())
+        version = f"10.0.1-pre1_202612{day}_43c528c9"
+        revision = (await self.api.release_status(target, target))["setup_revision"]
+        with patch.object(nightly, "prepare", return_value=(self.payload, version)):
+            return await self.api.install(target, release="nightly", game_path=target,
+                                          expected_revision=revision, keep_previous=slot)
+
+    async def test_v10_rollback_preserves_configuration_stash_and_launch_options(self):
+        await self.install_nightly()
+        target = str(self.game)
+        await self.api.add_custom_library(str(self.game.parent), "Test library")
+        first = installer.read_manifest(self.game)
+        previous = {name: (self.game / name).read_bytes() for name in [first["filename"], *nightly.LIBRARIES]}
+        self.assertTrue((await self.upgrade_v10(29, ""))["ok"])
+        status = await self.api.release_status(target, target)
+        slot, = [item for item in status["backups"] if item.get("previous")]
+        self.assertTrue(status["previous_owned"])
+        self.assertEqual(slot["version"], first["optiscaler_version"])
+        self.assertEqual(slot["size"], (self.game / backups.PREVIOUS).stat().st_size)
+        launch = self.game / installer.LAUNCH_RECORD_NAME
+        launch.write_text("original launch options")
+        ini = self.game / installer.INI_NAME
+        ini.write_text("[Menu]\nOverlayMenu=true\n")
+        before = self.snapshot()
+        with patch.object(nightly, "prepare") as fetch:
+            result = await self.api.restore_previous(target, target, slot["revision"], status["revision"])
+            self.assertTrue(result["ok"], result)
+            fetch.assert_not_called()
+        for name, data in previous.items():
+            before[self.game / name] = data
+        manifest = self.game / installer.MANIFEST_NAME
+        before[manifest] = manifest.read_bytes()
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual(first["optiscaler_version"], installer.read_manifest(self.game)["optiscaler_version"])
+        self.assertTrue((await self.api.delete_backup(target, target, slot["name"], slot["revision"]))["ok"])
+        self.assertFalse((self.game / slot["name"]).exists())
+
+    async def test_v10_rollback_rejects_stale_and_changed_files_and_unwinds_failed_restore(self):
+        await self.install_nightly()
+        target = str(self.game)
+        await self.api.add_custom_library(str(self.game.parent), "Test library")
+        self.assertTrue((await self.upgrade_v10(29, ""))["ok"])
+        status = await self.api.release_status(target, target)
+        slot, = [item for item in status["backups"] if item.get("previous")]
+        async def restore(revision=status["revision"]):
+            return await self.api.restore_previous(target, target, slot["revision"], revision)
+        before = self.snapshot()
+        self.assertFalse((await restore("stale"))["ok"])
+        with patch.object(installer.live, "status", return_value={"attached": True}):
+            self.assertFalse((await restore())["ok"])
+        with patch.object(installer, "_write_manifest", side_effect=OSError("disk")):
+            self.assertFalse((await restore())["ok"])
+        self.assertEqual(before, self.snapshot())
+        self.overlap(nightly.LIBRARIES[0])
+        self.assertFalse((await restore())["ok"])
+        self.journal.unlink()
+        for name in [nightly.LIBRARIES[0], backups.PREVIOUS]:
+            path = self.game / name
+            path.write_bytes(b"changed")
+            changed = self.snapshot()
+            self.assertFalse((await restore())["ok"])
+            self.assertEqual(changed, self.snapshot())
+            path.write_bytes(before[path])
+
+    async def test_v10_slot_is_optional_and_rotates_only_on_success(self):
+        await self.install_nightly()
+        target = str(self.game)
+        self.assertTrue((await self.upgrade_v10(29))["ok"])
+        self.assertFalse((self.game / backups.PREVIOUS).exists())
+        self.assertTrue((await self.upgrade_v10(30, ""))["ok"])
+        slot, = [i for i in backups.list_backups(target) if i.get("previous")]
+        self.assertIn("20261229", slot["version"])
+        original = self.snapshot()
+        self.assertFalse((await self.upgrade_v10(31, ""))["ok"])
+        with patch.object(installer, "_write_manifest", side_effect=OSError("disk")):
+            self.assertFalse((await self.upgrade_v10(31, slot["revision"]))["ok"])
+        self.assertEqual(original, self.snapshot())
+        self.assertTrue((await self.upgrade_v10(31, slot["revision"]))["ok"])
+        slot, = [i for i in backups.list_backups(target) if i.get("previous")]
+        self.assertIn("20261230", slot["version"])
+
+    async def test_v10_update_keeps_unrelated_file_and_declines_modified_payload(self):
+        await self.install_nightly()
+        path = self.game / backups.PREVIOUS
+        path.write_bytes(b"unrelated")
+        before = self.snapshot()
+        self.assertFalse((await self.upgrade_v10(30, ""))["ok"])
+        self.assertEqual(before, self.snapshot())
+        path.unlink()
+        (self.game / nightly.LIBRARIES[1]).write_bytes(b"MZ modified")
+        before = self.snapshot()
+        self.assertFalse((await self.upgrade_v10(30, ""))["ok"])
+        self.assertEqual(before, self.snapshot())
+
+    async def test_v10_backup_collision_stops_manual_and_auto_before_any_payload_download(self):
+        await self.install_nightly()
+        target = str(self.game)
+        path = self.game / backups.PREVIOUS
+        path.write_bytes(b"unrelated")
+        original = self.snapshot()
+        plan = {"available": True, "game": "Test", "filename": "dxgi.dll", "optipatcher": False,
+                "reframework": {"automatic": True, "required": True}}
+        status = await self.api.release_status(target, target)
+        self.assertTrue(status["previous_blocked"])
+        self.assertFalse(status.get("previous_owned"))
+        self.assertFalse(any(b.get("previous") for b in status["backups"]))
+        with patch.object(self.api, "get_auto_plan", return_value={"plan": plan}), \
+                patch.object(self.api, "_prepare_reframework") as ref, patch.object(nightly, "prepare") as fetch:
+            for install in (self.api.install, self.api.auto_install):
+                result = await install(target, game_path=target, release="nightly", keep_previous="",
+                                       expected_revision=status["setup_revision"])
+                self.assertEqual(result.get("error"), backups.BLOCKED, result)
+            fetch.assert_not_called()
+            ref.assert_not_awaited()
+        self.assertEqual(self.snapshot(), original)
+        self.assertTrue((await self.upgrade_v10(29))["ok"])
+        self.assertEqual(path.read_bytes(), b"unrelated")
+        path.unlink()
+        self.assertFalse((await self.api.release_status(target, target)).get("previous_blocked"))
+
+    async def test_v10_damaged_zip_payload_is_not_a_backup_even_with_an_intact_directory(self):
+        await self.install_nightly()
+        target = str(self.game)
+        await self.api.add_custom_library(str(self.game.parent), "Test library")
+        self.assertTrue((await self.upgrade_v10(29, ""))["ok"])
+        with patch.object(backups, "_digest", wraps=backups._digest) as digest:
+            info = await self.api.release_status(target, target)
+            slot, = [item for item in info["backups"] if item.get("previous")]
+            self.assertTrue((await self.api.release_status(target, target))["previous_owned"])
+            self.assertEqual(digest.call_count, 1)
+        path = self.game / backups.PREVIOUS
+        data = bytearray(path.read_bytes())
+        data[30 + len(b"dxgi.dll")] ^= 1
+        path.write_bytes(data)
+        status = await self.api.release_status(target, target)
+        self.assertTrue(status["previous_blocked"])
+        self.assertFalse(status.get("previous_owned"))
+        self.assertFalse(any(b.get("previous") for b in status["backups"]))
+        # A caller cannot delete a modified file even with a fresh directory token.
+        with backups._folder(self.game) as (root, fd):
+            revision = backups._inspect(root, fd, backups.PREVIOUS)["revision"]
+        self.assertFalse((await self.api.delete_backup(target, target, backups.PREVIOUS, revision))["ok"])
+        with patch.object(nightly, "prepare") as fetch:
+            for token in (revision, slot["revision"]):
+                result = await self.api.install(target, game_path=target, release="nightly", keep_previous=token)
+                self.assertFalse(result["ok"])
+            fetch.assert_not_called()
+        self.assertEqual(path.read_bytes(), data)
+
+    async def test_v10_backup_collision_during_download_still_blocks_replacement(self):
+        await self.install_nightly()
+        target = str(self.game)
+        path = self.game / backups.PREVIOUS
+        original = self.snapshot()
+        def collide(*_):
+            path.write_bytes(b"created while downloading")
+            return self.payload, "10.0.1-pre1_20261229_43c528c9"
+        with patch.object(nightly, "prepare", side_effect=collide):
+            result = await self.api.install(target, game_path=target, release="nightly", keep_previous="")
+        self.assertEqual(result.get("error"), backups.BLOCKED)
+        self.assertEqual(self.snapshot(), {**original, path: b"created while downloading"})
+
+    async def test_v10_reinstall_cannot_claim_or_delete_an_earlier_install_backup(self):
+        await self.install_nightly()
+        target = str(self.game)
+        await self.api.add_custom_library(str(self.game.parent), "Test library")
+        self.assertTrue((await self.upgrade_v10(29, ""))["ok"])
+        status = await self.api.release_status(target, target)
+        slot, = [item for item in status["backups"] if item.get("previous")]
+        archive = (self.game / backups.PREVIOUS).read_bytes()
+        installer.uninstall(target)
+        await self.install_nightly()
+        status = await self.api.release_status(target, target)
+        self.assertTrue(status["previous_blocked"])
+        self.assertFalse((await self.api.delete_backup(target, target, backups.PREVIOUS, slot["revision"]))["ok"])
+        self.assertEqual((self.game / backups.PREVIOUS).read_bytes(), archive)
 
     async def test_update_check_reads_install_after_slow_release_request(self):
         target = str(self.game)

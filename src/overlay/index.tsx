@@ -1,6 +1,7 @@
 import { Focusable, GamepadButton, PanelSection } from "@decky/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Btn, Row, Icon, ask } from "../components";
+import type { Game } from "../steam";
 import { MangoIndex, ParamItem } from "./components";
 import { ParamGroup, ParamName, RunningApps, Settings } from "./util";
 import { Config } from "./util/config";
@@ -22,10 +23,11 @@ export function canRestoreOverlayFocus(root:Element) {
       .some(dialog=>!dialog.contains(root) && dialog.getClientRects().length);
 }
 
-export function Content({children,view}:{children:ReactNode;view?:OverlayView}) {
+export function Content({children,view,games=[]}:{children:ReactNode;view?:OverlayView;games?:Game[]}) {
   const [, refresh] = useState(0);
   const [route, select] = useState(Settings.getCurrentTabRoute());
   const [open, expand] = useState(false);
+  const [resetBlocked, blockReset] = useState(false);
   const pager = useRef<HTMLDivElement>(null);
   const previousField = useRef<Element|null>(null);
   useEffect(()=>{
@@ -37,7 +39,7 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
     };
     const bus = Settings.settingChangeEventBus;
     const unsubscribe = RunningApps.listenActiveChange(update);
-    const groups = Object.values(ParamGroup);
+    const groups = [...Object.values(ParamGroup),"overlay-profiles"];
     groups.forEach(g=>bus.addEventListener(g,update));
     return ()=>{
       unsubscribe();
@@ -46,6 +48,8 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
   },[]);
   const level = Settings.getSettingsIndex();
   const target = Settings.getSettings(level);
+  const scope = Settings.levelScope(level);
+  const assigned = `개별 지정 게임 ${scope.apps.length}개`;
   const counts = new Map<ParamGroup,number>();
   for (const {group,name} of Object.values(Config.paramList)) {
     if (Settings.getParamVisible(level,name))
@@ -77,6 +81,9 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
   });
   useEffect(()=>expand(false),[level,group,groups.length]);
   const hidden = Settings.getParamWork(level,ParamName.no_display);
+  const fpsOnly = Settings.getParamWork(level,ParamName.fps_only);
+  const restricted = fpsOnly || (Settings.getParamWork(level,ParamName.legacy_layout) && !counts.has(ParamGroup.GRAPHS));
+  const destination = fpsOnly ? ParamGroup.PRESET : ParamGroup.LAYOUT;
   function focusTitle() {
     const bar = pager.current;
     if (!bar) return;
@@ -111,6 +118,32 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
     const last = groups.findIndex(g=>g===Settings.getCurrentTabRoute());
     if(groups.length>1) choose(groups[((last<0?pos:last)+delta+groups.length)%groups.length]);
   }
+  function revealRestriction() {
+    choose(destination);
+    const pagerNode=pager.current;
+    pagerNode?.ownerDocument.defaultView?.requestAnimationFrame(()=>{
+      if (pager.current!==pagerNode || !Settings.canEdit(level,target) ||
+          !pagerNode.querySelector(".hudTitle")?.matches(":focus")) return;
+      const setting=fpsOnly ? ParamName.fps_only : ParamName.legacy_layout;
+      pagerNode.parentElement?.querySelector<HTMLElement>(`[data-hud-param="${level}:${setting}"] .hudOption`)?.focus();
+    });
+  }
+  function confirmReset() {
+    blockReset(false);
+    const names=new Map(games.map(g=>[String(g.id),g.name]));
+    ask("현재 단계를 초기화할까요?", <>
+      <p>{`${level}단계를 사용하는 모든 게임의 표시 설정을 기본값으로 되돌립니다.`}</p>
+      <p>{scope.global===undefined ? "전역 단계 확인 불가" : scope.global ?
+        "전역 설정을 따르는 게임에도 적용됩니다." : "전역 설정을 따르는 게임은 그대로 유지됩니다."}</p>
+      <strong>{assigned}</strong>
+      {scope.apps.length>0 && <ul>{scope.apps.map(id=>
+        <li key={id} translate="no">{names.get(id) || RunningApps.activeName(id) || "Steam"} · {id}</li>)}</ul>}
+    </>, "초기화", ()=>{
+      if (pager.current?.isConnected && Settings.canResetLevel(level,target,app,scope))
+        Settings.resetAllParamDefault();
+      else blockReset(true);
+    },true);
+  }
   return <Focusable className="stack hudEditor" flow-children="vertical" onCancel={open && groups.length>1 ? event=>{
     if (event.defaultPrevented) return;
     event.preventDefault();
@@ -129,6 +162,10 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
     {children}
     <MangoIndex/>
     {group && <div className="card stack hudCard" onFocusCapture={event=>revealField(event.target)}>
+      <div className="hudScope" role="status">
+        <span>{scope.global===undefined ? "전역 단계 확인 불가" : scope.global ? "전역 적용" : "전역 미적용"}</span>
+        <span>{assigned}</span>
+      </div>
       <div ref={pager} className="hudPager">
         <div className="h hudLabel"><span className="grow">{`공통 편집 · ${level}단계`}</span>
           <span className="hudCount" aria-live="polite">{`사용 중 ${counts.get(group)}개`}</span>
@@ -157,15 +194,20 @@ export function Content({children,view}:{children:ReactNode;view?:OverlayView}) 
             <span className="hudCount" aria-label={`사용 중 ${counts.get(entry)}개`}>{counts.get(entry)}</span>
           </Btn>)}</Row>)}
       </div>}
+      {restricted && <div className="hint hudRestriction">
+        {fpsOnly ? "‘FPS만 표시’를 끄면 CPU·GPU 등 숨겨진 항목이 나타납니다." :
+          "‘기존 레이아웃’을 끄면 그래프를 편집할 수 있습니다."}
+        {(group!==destination || open) && <Btn cls="mini" onClick={revealRestriction}>
+          {fpsOnly ? "프리셋으로 이동" : "배치로 이동"} <Icon name="right" size={12}/>
+        </Btn>}
+      </div>}
       <div className="hudFields" key={app+":"+level+":"+group}><PanelSection>
         {Object.values(Config.paramList).filter(p=>p.group===group).map(p=>
           <ParamItem key={p.name} paramData={p} expanded={expanded}/>)}
       </PanelSection></div>
     </div>}
-    <Btn cls="flat" onClick={()=>ask("현재 단계를 초기화할까요?", `${level}단계를 사용하는 모든 게임의 표시 설정을 기본값으로 되돌립니다.`, "초기화", ()=>{
-      if(Settings.canEdit(level,target))
-        Settings.resetAllParamDefault();
-    },true)}><Icon name="restore" size={14}/>현재 단계 초기화</Btn>
+    {resetBlocked && <div className="hint warntext" role="alert">적용 범위를 확인하지 못해 초기화를 중단했습니다. 다시 확인하세요.</div>}
+    <Btn cls="flat" onClick={confirmReset}><Icon name="restore" size={14}/>현재 단계 초기화</Btn>
   </Focusable>;
 }
 const labels: Record<string,string> = {

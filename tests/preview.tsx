@@ -175,8 +175,11 @@ const api = {
   },
   _version: 2,
   toaster: { toast: (msg:any) => w.testToasts?.push(msg.body) },
-  callable: (method: string) => async (appid = 0, action?:string) => {
+  callable: (method: string) => async (appid = 0, action?:string, revision?:string, ...extra:unknown[]) => {
+    if (method.startsWith("eclipse_") && w.eclipseCalls)
+      w.eclipseCalls.push([method,appid,action,revision,...extra]);
     if (method === "game_builds" && w.failBuilds) throw Error("offline");
+    if (method === "game_builds" && w.holdBuilds) return new Promise(resolve=>{w.resumeBuilds=()=>resolve({builds:w.testBuilds,names:{}});});
     if (method === "game_builds") return {builds:w.testBuilds || {},names:{3489700:"Stellar Blade™",2638890:"Onimusha: Way of the Sword"}};
     if (method === "game_snapshot") return w.testSnapshot || null;
     if (method === "eclipse_available") return !w.standaloneEclipse;
@@ -192,6 +195,30 @@ const api = {
         resolve({ok:true});
       }});
     }
+    if (method === "eclipse_old_downloads") {
+      w.oldReads=(w.oldReads || 0)+1;
+      if (w.loseOldRead) throw Error("offline");
+      return {items:structuredClone(w.oldDownloads || []), busy:!!w.oldBusy};
+    }
+    if (method === "eclipse_delete_old_download") {
+      (w.oldDeletes??=[]).push(appid);
+      const left=w.oldDownloads.filter((item:any)=>item.revision!==appid);
+      if (w.oldBusy || left.length===w.oldDownloads.length)
+        return {ok:false,error:"다운로드 파일이 변경되었습니다. 다시 확인하세요."};
+      w.oldDownloads=left;
+      if(w.loseOldReply) throw Error("offline");
+      return {ok:true};
+    }
+    if (method === "eclipse_download_files") return structuredClone(w.mockEclipseFiles?.[appid] ?? null);
+    if (method === "eclipse_delete_download") {
+      (w.cleanupRequests??=[]).push([appid,action,revision]);
+      if (!revision || revision!==w.mockEclipseFiles?.[appid]?.revision)
+        return {ok:false,error:"다운로드 파일이 변경되었습니다. 다시 확인하세요."};
+      delete w.mockEclipseFiles[appid];
+      w.testTransfer.cached=w.testTransfer.cached.filter((slug:string)=>slug!==String(appid));
+      if(w.loseCleanup) throw Error("offline");
+      return {ok:true};
+    }
     if (method === "eclipse_download") {
       w.mockJobNumber=(w.mockJobNumber||0)+1;
       w.testTransfer={...w.testTransfer,jobs:[{appid:action,slug:appid,token:"other"+w.mockJobNumber,phase:"download",message:w.testJobCaption || "다른 게임 다운로드",percent:17,workers:6}]};
@@ -204,12 +231,51 @@ const api = {
       if(w.losePause && action==="pause") return new Promise(resolve=>{w.latePause=resolve});
       return true;
     }
+    if (method === "eclipse_space") return w.testEclipseSpace ?? {prepare:1677721600,backup:8388608,reserved:0,volumes:[{scope:"runtime",required:2013265920,free:8589934592}]};
+    if (method === "eclipse_transfer_count") {
+      w.countReads=(w.countReads || 0)+1;
+      const p=w.testTransfer ?? {phase:"idle"};
+      const active=(j:any)=>!["idle","done","cancelled","error","launch"].includes(j.phase);
+      const jobs=p.jobs?.filter(active).length || 0;
+      return {count:jobs+Number(p.phase==="download"),active:active(p)||jobs>0};
+    }
+    if (method === "eclipse_prioritize") {
+      (w.priorities??=[]).push(appid);
+      return true;
+    }
+    if (method === "eclipse_status") w.fullReads=(w.fullReads || 0)+1;
     if (method === "eclipse_status" && w.stallEclipse) {
       w.stallEclipse=false;
       return new Promise(resolve=>{w.releaseEclipse=resolve});
     }
     if (method === "eclipse_status") return structuredClone(w.testTransfer) ?? {phase:"idle",message:"",percent:0,appid:null};
-    if (method === "eclipse_launch_task") return null;
+    if (method === "eclipse_pending_launch_games") {
+      (w.pendingOwners??=[]).push(appid);
+      if (w.holdTaskRead) {
+        w.holdTaskRead=false;
+        return new Promise(resolve=>{w.lateTask=resolve;});
+      }
+      return structuredClone(w.pendingGames ?? (w.pendingTask?[{appid:w.pendingTask.appid,restore:false}]:[]));
+    }
+    if (method === "eclipse_launch_task") {
+      (w.taskReads??=[]).push(appid);
+      if (appid && w.loseGameTask) {
+        w.loseGameTask=false;
+        throw Error("interrupted per-game read");
+      }
+      return structuredClone(w.pendingTask ?? null);
+    }
+    if (method === "eclipse_finish_launch") {
+      (w.finishedTasks??=[]).push([appid, action, revision]);
+      if (w.loseTaskReply) return new Promise(()=>{});
+      w.pendingTask=null;
+      w.mockEclipseGames[0].launch_pending=false;
+      return {ok:true};
+    }
+    if (method === "eclipse_games" && w.holdGameRead) {
+      w.holdGameRead=false;
+      return new Promise(resolve=>{w.lateGames=resolve;});
+    }
     if (method === "eclipse_restore") {
       w.restoreCalls++;
       if(w.holdRecovery==="eclipse")return new Promise(resolve=>{w.lateRecovery=resolve;});
@@ -219,11 +285,13 @@ const api = {
       w.startDuringCheck=false;
       w.overlayRouter.MainRunningApp={appid:1091500};
     }
+    if (method === "eclipse_games" && w.gamesByOwner) return structuredClone(w.gamesByOwner[appid] ?? []);
     if (method === "eclipse_games" && w.mockEclipseGames) return structuredClone(w.mockEclipseGames);
     if (method === "eclipse_games") return [
       {appid:"3489700",name:"Stellar Blade™",build:"123",installed:!!w.stellarInstalled,mod_available:true,mod_slug:"stellar",mod_version:"1.0",can_install:true},
       {appid:"1091500",name:w.testEclipseTitle || "Cyberpunk 2077",build:"27201887",installed:true,mod_available:true,mod_slug:"cyberpunk-2077-2",can_install:true},
     ];
+    if (method === "list_all_games" && w.holdOptiHistory) return new Promise(resolve=>{ w.finishOptiHistory=resolve; });
     if (method === "list_all_games") return [
       ...(w.mockPending?[{name:"Backup Game",appid:"4567",path:"/games/Backup",pending_launch_dir:"/games/Backup/bin",installed:false}]:[]),
       {managed:!!w.mockManaged,installed:!!w.mockManaged,installed_version:"0.9.0",filename:"dxgi.dll",name:"Stellar Blade™", appid:"3489700", path:"/games/Stellar Blade", source:"steam", library:"Internal Storage", size_on_disk:0},
@@ -248,7 +316,7 @@ const api = {
   },
 };
 const catalog = [
-  { appid: 3489700, display_name: "Stellar Blade™", rt_last_played: 33 },
+  { appid: 3489700, display_name: "Stellar Blade™", rt_last_played: 33, app_type: 1 },
   { appid: 2358720, display_name: "검은 신화: 오공", rt_last_played: 26 },
   { appid: 2638890, display_name: "귀무자", rt_last_played: 12 },
   { appid: 2147483751, display_name: "비 Steam 게임 · 긴 이름 줄임표 확인용 게임", app_type: 1073741824 },
@@ -262,7 +330,7 @@ w.SteamClient = {
   Settings: { GetCurrentLanguage: async () => w.mockLanguage },
   Apps: {
     RegisterForAppDetails(id: number, cb: any) {
-      cb({ strLaunchOptions: w.options[id] || "", strShortcutLaunchOptions: w.options[id] || "" });
+      cb({ strLaunchOptions: w.options[id] || "", strShortcutLaunchOptions: w.options[id] || "", ...w.testTools?.[id] });
       return { unregister() {} };
     },
     SetAppLaunchOptions(id: number, v: string) {

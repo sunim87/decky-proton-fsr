@@ -60,10 +60,13 @@ async def exercise(folder, home, *, live=False):
         await plugin._main()
         check((await plugin.get_status())["state"] == "missing", "Unexpected initial DLL")
         check(await plugin.eclipse_available(), "Unexpected standalone Eclipse")
-        check((await plugin.eclipse_status())["phase"] == "idle", "Eclipse did not initialize")
-        check(isinstance(await plugin.eclipse_games(), list), "Eclipse game scan failed")
+        check((await plugin.eclipse_status(42))["phase"] == "idle", "Eclipse did not initialize")
+        check(await plugin.eclipse_transfer_count(42) == {"count": 0, "active": False}, "Unexpected transfer count")
+        check(await plugin.eclipse_pending_launch_games(42) == [], "Unexpected pending games")
+        check(await plugin.eclipse_prioritize(None), "Eclipse priority reset failed")
+        check(isinstance(await plugin.eclipse_games(42), list), "Eclipse game scan failed")
         check(any(item["supported"] for item in (await plugin.eclipse_catalog())["items"]), "Missing Eclipse catalog")
-        check(await plugin.eclipse_launch_task() is None, "Unexpected Eclipse launch task")
+        check(await plugin.eclipse_launch_task(None, 42) is None, "Unexpected Eclipse launch task")
         check((folder / "eclipse_mod/bin/7zzs").is_file(), "Missing Eclipse extractor")
         with patch("opti.OptiScalerService.prime_wiki"):
             info = await plugin.opti_get_status()
@@ -167,6 +170,7 @@ def build(*, live=False):
         "dist/index.js": js,
         "main.py": (PROJECT / "main.py").read_bytes(),
         "fetch_driver.py": (PROJECT / "fetch_driver.py").read_bytes(),
+        "LICENSE": (PROJECT / "LICENSE").read_bytes(),
         "licenses/MangoPeel-BSD-3-Clause.txt": (PROJECT / "src/overlay/LICENSE").read_bytes(),
         "licenses/RemixIcon-Apache-2.0.txt": (PROJECT / "src/overlay/RemixIcon-Apache-2.0.txt").read_bytes(),
         "licenses/decky-LGPL-2.1.txt": (PROJECT / "node_modules/@decky/api/LICENSE").read_bytes(),
@@ -196,7 +200,12 @@ def build(*, live=False):
         with ZipFile(out) as z:
             check(z.testzip() is None, "ZIP CRC failed")
             check(z.namelist() == [FOLDER+"/"+n for n in files], "Bad layout")
+            manifest = json.loads(z.read(f"{FOLDER}/plugin.json"))
             package = json.loads(z.read(f"{FOLDER}/package.json"))
+            check(manifest.get("name") == "Decky Proton FSR", "Plugin name differs from the DeckyHub listing")
+            check(isinstance(manifest.get("flags"), list), "Packaged plugin.json needs a flags list")
+            version = manifest.get("version") or package.get("version")
+            check(version and version == VERSION, "Packaged DeckyHub version differs from the build version")
             check(package.get("repository") == "https://github.com/sunim87/decky-proton-fsr",
                   "Missing or incorrect DeckyHub repository in packaged package.json")
             check(not any(n.lower().endswith((".dll", ".exe", ".bin")) for n in z.namelist()), "Bundled binary")

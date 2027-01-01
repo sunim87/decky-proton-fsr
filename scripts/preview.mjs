@@ -65,6 +65,12 @@ try {
   } else if (process.argv.includes("--guards")) {
     const { verifyGuards } = await import("./guards.mjs");
     await verifyGuards(page, errors);
+  } else if (process.argv.includes("--old-downloads")) {
+    const { verifyOldDownloads } = await import("./old-downloads.mjs");
+    await verifyOldDownloads(page, errors);
+  } else if (process.argv.includes("--eclipse-recovery")) {
+    const { verifyEclipseRecovery } = await import("./eclipse-recovery.mjs");
+    await verifyEclipseRecovery(page,errors);
   } else if (process.argv.includes("--eclipse-audit")) {
     const { verifyEclipse } = await import("./eclipse-audit.mjs");
     await verifyEclipse(page, errors);
