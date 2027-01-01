@@ -67,7 +67,12 @@ function upscalerPreset(
   };
 }
 
-export function requestsLite(values: ConfigValues): boolean {
+/** The faster Lite DLLs carry one INT8 model, which OptiScaler 0.9.5 selects with 1. */
+export function isFastLite(build: string | null | undefined): boolean {
+  return Boolean(build?.startsWith("cyboman-4.1.2l-"));
+}
+
+export function requestsLite(values: ConfigValues, model = "3"): boolean {
   if (get(values, "Upscalers", "Dx12Upscaler") === "ffx") {
     return providerIndex(get(values, "FSR", "UpscalerIndex")) === "0" &&
       get(values, "FSR", "Fsr4GpuSupport") === "4" && get(values, "FSR", "Fsr4Model") === "3" &&
@@ -76,7 +81,7 @@ export function requestsLite(values: ConfigValues): boolean {
   return get(values, "Upscalers", "Dx12Upscaler") === "fsr31" &&
     providerIndex(get(values, "FSR", "UpscalerIndex")) === "0" &&
     ["false", "0"].includes(get(values, "FSR", "Fsr4Update")) &&
-    get(values, "FSR", "Fsr4ForceEnableInt8") === "3";
+    get(values, "FSR", "Fsr4ForceEnableInt8") === model;
 }
 
 /** Match both DX12 paths and the companion API choices written by the installer. */
@@ -117,8 +122,14 @@ export const UPSCALER_PRESETS: Preset[] = [
 ];
 
 /** v10 renamed its FidelityFX backends and split the former INT8 override. */
-export function upscalerPresets(values: ConfigValues, nightly = isNightlyConfig(values)): Preset[] {
-  if (!nightly) return UPSCALER_PRESETS;
+export function upscalerPresets(values: ConfigValues, nightly = isNightlyConfig(values), fastLite = false): Preset[] {
+  if (!nightly) return !fastLite ? UPSCALER_PRESETS : UPSCALER_PRESETS.map(preset => preset.id !== "fsr4-int8" ? preset : {
+    ...preset,
+    description: "설치한 고속 빌드의 INT8 Lite 모델을 선택합니다. 변경 후 게임을 재실행하세요.",
+    changes: preset.changes.map(item => item.key === "Fsr4ForceEnableInt8" ? { ...item, value: "1" } : item),
+    matches: (ini) => requestsLite(ini, "1") && get(ini, "Upscalers", "Dx12Upscaler") === "fsr31" &&
+      ["standard", "onimusha"].includes(liteLayout(ini) ?? ""),
+  });
   const vulkan = get(values, "Upscalers", "VulkanUpscaler") === "ffx" ? "ffx" : "ffx_12";
   return UPSCALER_PRESETS.map(preset => {
     if (preset.id === "fsr4-int8") return {
@@ -201,6 +212,20 @@ export const FG_PRESETS: Preset[] = [
   ),
 ];
 
+/**
+ * v10 dropped the Nukem's input and output. Its nvngx input runs the same DLL,
+ * and needs no output of its own.
+ */
+const NIGHTLY_FG_PRESETS = FG_PRESETS.map((preset) => preset.id === "nukems" ? fgPreset(
+  "nukems", preset.label,
+  "‘DLSSG via Nvngx’ 입력. 게임 자체의 DLSS-FG 경로를 사용하므로 해당 기능이 있는 게임에서만 작동합니다.",
+  "nvngxfg", AUTO
+) : preset);
+
+export function fgPresets(values: ConfigValues, nightly = isNightlyConfig(values)): Preset[] {
+  return nightly ? NIGHTLY_FG_PRESETS : FG_PRESETS;
+}
+
 // -- The FFX frame generator ------------------------------------------------
 
 /**
@@ -226,6 +251,8 @@ export const FFX_FG_ID = `${FFX_FG_SECTION}.${FFX_FG_KEY}`;
  */
 export function usesFfxFrameGen(values: ConfigValues): boolean {
   const output = get(values, "FrameGen", "FGOutput");
+  // v10's nvngx input runs its own generator and normally leaves the output on auto.
+  if (isAuto(output) && get(values, "FrameGen", "FGInput") === "nvngxfg") return false;
   return output === "fsrfg" || isAuto(output);
 }
 
@@ -375,7 +402,7 @@ export function frameGenEnabled(values: ConfigValues): boolean {
 }
 
 export function activeFgPreset(values: ConfigValues): Preset | undefined {
-  return FG_PRESETS.find((preset) => preset.matches(values));
+  return fgPresets(values).find((preset) => preset.matches(values));
 }
 
 export function activeUpscalerPreset(values: ConfigValues, presets = upscalerPresets(values)): Preset | undefined {
@@ -396,8 +423,11 @@ export function enableFrameGenChanges(values: ConfigValues): OptionChange[] {
   // In particular, replacing XeFG would also reset its FTInput setting.
   const input = get(values, "FrameGen", "FGInput");
   const output = get(values, "FrameGen", "FGOutput");
-  const custom = ["dlssg", "fsrfg", "fsrfg30", "upscaler"].includes(input)
-    && ["fsrfg", "xefg"].includes(output);
+  const nightly = isNightlyConfig(values);
+  const custom = ["dlssg", "fsrfg", "fsrfg30", "upscaler", ...(nightly ? ["xefg"] : [])].includes(input)
+      && ["fsrfg", "xefg", ...(nightly ? ["dlssg", "flipmeter"] : [])].includes(output)
+    // The nvngx input generates on its own and ignores a missing output.
+    || (nightly && input === "nvngxfg");
   if (!custom && !activeFgPreset(values)) changes.push(...FG_PRESETS[0].changes);
   return changes;
 }
@@ -413,7 +443,9 @@ export function disableFrameGenChanges(): OptionChange[] {
  * the game can actually feed, which is a stronger statement than any default
  * this plugin could pick, and it can be a combination no preset covers.
  */
-export function enableFrameGenWith(input: string, output: string): OptionChange[] {
+export function enableFrameGenWith(input: string, output: string, nightly = false): OptionChange[] {
+  if (nightly && input === "nukems") input = "nvngxfg";
+  if (nightly && output === "nukems") output = AUTO;
   return [
     change("FrameGen", "Enabled", "true"),
     change("FrameGen", "FGInput", input),

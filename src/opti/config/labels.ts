@@ -9,6 +9,8 @@
  * the in-game overlay.
  */
 
+import { V10_VALUE_LABELS } from "./v10Labels";
+
 /** `GetBackendName` in menu_common.cpp. */
 export const UPSCALER_LABELS: Record<string, string> = {
   xess: "XeSS",
@@ -39,6 +41,7 @@ export const FG_INPUT_LABELS: Record<string, string> = {
   xefg: "XeFG",
   upscaler: "OptiFG (업스케일러)",
   fsrfg30: "FSR 3.0 FG",
+  nvngxfg: "DLSSG via Nvngx",
 };
 
 /** The FG Output combo. */
@@ -48,6 +51,7 @@ export const FG_OUTPUT_LABELS: Record<string, string> = {
   fsrfg: "FSR FG",
   dlssg: "DLSSG",
   xefg: "XeFG",
+  flipmeter: "AMD Flip Meter",
 };
 
 // OptiScaler builds these at runtime from the FidelityFX SDK it loaded
@@ -79,9 +83,11 @@ export const FSR4_PRESET_LABELS: Record<string, string> = {
 
 /** Curated labels keyed by "Section.Key". Applied on top of generated ones. */
 export const VALUE_LABELS: Record<string, Record<string, string>> = {
+  ...V10_VALUE_LABELS,
   "Upscalers.Dx11Upscaler": UPSCALER_LABELS,
   "Upscalers.Dx12Upscaler": UPSCALER_LABELS,
   "Upscalers.VulkanUpscaler": UPSCALER_LABELS,
+  "Upscalers.RRUpscaler": UPSCALER_LABELS,
   "FrameGen.FGInput": FG_INPUT_LABELS,
   "FrameGen.FGOutput": FG_OUTPUT_LABELS,
   "FrameGen.FTInput": {

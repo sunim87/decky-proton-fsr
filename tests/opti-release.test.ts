@@ -4,7 +4,8 @@ import { selectLanguage, selectedLanguage } from "../src/locale/language";
 import { t } from "../src/locale";
 import { configOptions, fp8Conflict, isNightlyConfig } from "../src/opti/config/tabs";
 import { labelFor } from "../src/opti/config/values";
-import { activeUpscalerPreset, isFfxBackend, liteLayout, requestsLite, upscalerPresets } from "../src/opti/config/basic";
+import { activeFgPreset, activeUpscalerPreset, enableFrameGenChanges, fgPresets, isFastLite, isFfxBackend, liteLayout, requestsLite, upscalerPresets } from "../src/opti/config/basic";
+import { optionFor } from "../src/opti/config/tabs";
 import type { ConfigValues } from "../src/opti/types";
 
 function lite(nightly: boolean, vulkan?: string) {
@@ -100,4 +101,38 @@ test("Release selector, progress, game warnings and model controls follow all fi
   } finally {
     selectLanguage(before);
   }
+});
+
+test("The faster Lite DLL uses its only INT8 model instead of the stock preset's", () => {
+  assert.equal(isFastLite("cyboman-4.1.2l-exact-igpu-rdna2-20261122"), true);
+  for (const id of ["bundled", "", null, undefined]) assert.equal(isFastLite(id), false);
+  const stock = lite(false);
+  const presets = upscalerPresets({}, false, true);
+  const values: ConfigValues = {};
+  for (const { section, key, value } of presets.find(p => p.id === "fsr4-int8")!.changes) (values[section] ??= {})[key] = value;
+  assert.equal(values.FSR.Fsr4ForceEnableInt8, "1");
+  assert.equal(values.FSR.Fsr4Update, "false");
+  assert.equal(activeUpscalerPreset(values, presets)?.id, "fsr4-int8");
+  assert.equal(activeUpscalerPreset(stock, presets), undefined);
+  assert.equal(activeUpscalerPreset(values), undefined);
+  assert.equal(lite(false).FSR.Fsr4ForceEnableInt8, "3");
+});
+
+test("v10 shows its own options and keeps Nukem's preset working", () => {
+  const stable = lite(false), nightly = lite(true);
+  const apply = (values: ConfigValues) => {
+    const preset = fgPresets(values).find(p => p.id === "nukems")!;
+    const next = structuredClone(values);
+    for (const { section, key, value } of preset.changes) (next[section] ??= {})[key] = value;
+    assert.equal(activeFgPreset(next)?.id, "nukems");
+    return next.FrameGen;
+  };
+  assert.deepEqual([apply(stable).FGInput, apply(stable).FGOutput], ["nukems", "nukems"]);
+  assert.deepEqual([apply(nightly).FGInput, apply(nightly).FGOutput], ["nvngxfg", "auto"]);
+  assert.ok(!optionFor("FrameGen.FGInput", nightly)!.options!.includes("nukems"));
+  assert.equal(configOptions("Upscalers", nightly).find(o => o.key === "Dx12Upscaler")!.default, "auto");
+  assert.ok(optionFor("FrameGen.FGInput", stable)!.options!.includes("nukems"));
+  // Turning frame generation back on must not replace a working nvngx input.
+  nightly.FrameGen = { FGInput: "nvngxfg", FGOutput: "auto" };
+  assert.deepEqual(enableFrameGenChanges(nightly).map(c => c.key), ["Enabled"]);
 });

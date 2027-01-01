@@ -168,6 +168,8 @@ export interface IniInfo {
 }
 
 export interface GameDetail {
+  /** Anti-cheat software whose files are in the game folder. */
+  anticheat?: { name: string; path: string }[];
   pending_launch?: { target: string; value: string } | null;
   path: string;
   name: string;
@@ -187,6 +189,8 @@ export interface GameDetail {
 export interface VerifyResult {
   fsr4_build?: Fsr4Build | null;
   can_restore_sdk?: boolean;
+  /** Faster FSR 4.1.2 Lite DLLs made for this GPU; empty when none can be used. */
+  fsr4_choices?: { id: string; variant: "exact" | "lossy" }[];
   sdk_revision?: string;
   ok: boolean;
   error?: string;

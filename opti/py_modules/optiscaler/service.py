@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-from . import autoplan, backups, fsr4build, installer, live, monitor, nightly, profiles, recovery, reframework, sdk_runtime, steam
+from . import anticheat, autoplan, backups, fsr4build, installer, live, monitor, nightly, profiles, recovery, reframework, sdk_runtime, steam
 from .constants import (
     DEFAULT_PROXY,
     INI_NAME,
@@ -559,6 +559,7 @@ class OptiScalerService:
                 "wiki_entry": self.settings.get_wiki_entry(str(path)),
                 "fsr4_sources": installer.find_fsr4_sources(self.home, target),
                 "gpu": gpu_info(),
+                "anticheat": anticheat.scan(path),
                 "path": str(path),
                 "name": name or path.name,
                 "target": target,
@@ -770,7 +771,8 @@ class OptiScalerService:
                 revision = installer.sdk_revision(target_dir)
                 report = installer.verify_install(target_dir, payload_root)
                 installer.check_sdk_revision(target_dir, revision)
-                return {"ok": True, "sdk_revision": revision, **report}
+                return {"ok": True, "sdk_revision": revision, **report,
+                        "fsr4_choices": fsr4build.choices(gpu_info()) if report["can_restore_sdk"] else []}
 
             return await self._run(inspect)
         except Exception as exc:
@@ -851,14 +853,16 @@ class OptiScalerService:
 
         return await self._run(work)
 
-    async def set_fsr4_build(self, target_dir, build_id):
-        """Enable the pinned community upscaler and INT8 settings together."""
+    async def set_fsr4_build(self, target_dir, build_id, revision=None):
+        """Enable a pinned community upscaler and its INT8 settings together."""
         try:
             build = fsr4build.find(build_id)
             if build is None:
                 raise ValueError("Unsupported Steam Deck FSR 4 build")
+            if build.get("family") and build_id not in [c["id"] for c in fsr4build.choices(await self._run(gpu_info))]:
+                raise ValueError("이 GPU에서는 선택한 FSR 4 빌드를 사용할 수 없습니다.")
             await self._run(installer.require_stopped_install, target_dir)
-            revision = await self._run(installer.sdk_revision, target_dir)
+            revision = await self._run(installer.check_sdk_revision, target_dir, revision)
             # Share the download cache without blocking unrelated game writes.
             async with self._fsr4_fetch_lock:
                 dll = await self._commit_io(fsr4build.fetch, build, self.fsr4_build_cache(), self.log)
@@ -1681,7 +1685,7 @@ class OptiScalerService:
                             or path.stat().st_size != manifest["payload_sizes"].get(name)
                             or sdk_runtime.digest(path) != manifest["payload_sha256"].get(name)):
                         return build_id, None
-            if build_id != fsr4build.FSR4_BUNDLED_BUILD_ID:
+            if build_id != fsr4build.FSR4_BUNDLED_BUILD_ID and (v10 or not fsr4build.is_fast_lite({"id": build_id})):
                 return build_id, "nightly_other" if v10 else None
             checksum, size = sdk_runtime.FILES["amd_fidelityfx_dx12.dll"]
             if (not loader.is_symlink() and loader.is_file() and loader.stat().st_size == size
@@ -1710,6 +1714,7 @@ class OptiScalerService:
                 values = ini.to_dict()
                 if not ini.has_settings(values):
                     return {"ok": False, "error": ini.read_error or "OptiScaler.ini가 비어 있거나 읽을 수 있는 설정이 없습니다. 설정을 초기화하거나 다시 설치하세요.", "values": {}}
+                values = self._visible_values(path.parent, values)
                 modified = path.stat().st_mtime
                 self._check_install_revision(path.parent, revision)
                 self._check_config_revision(path.parent, before)
@@ -1728,7 +1733,13 @@ class OptiScalerService:
         return await self._run(work)
 
     @staticmethod
-    def _check_option_values(ini, changes, expected):
+    def _visible_values(target, values):
+        """Settings as the panels list them, including options new to this v10 build."""
+        manifest = installer.read_manifest(target)
+        return nightly.with_template(values, manifest) if installer.is_v10(manifest) else values
+
+    @classmethod
+    def _check_option_values(cls, ini, changes, expected):
         # A slider can wait in the panel while another tool writes the INI.
         # Compare just the controls being changed and their dependent keys.
         if not isinstance(expected, dict) or not isinstance(expected.get("values"), dict):
@@ -1738,7 +1749,7 @@ class OptiScalerService:
             keys.add(("FrameGen", "FTInput"))
         if ("FrameGen", "FTInput") in keys:
             keys.add(("FrameGen", "FGOutput"))
-        current = ini.to_dict()
+        current = cls._visible_values(ini.path.parent, ini.to_dict())
         # Another queued edit may have changed the destination or verbosity
         # after the monitor prepared its toggle but before the lock was free.
         if "logging_revision" in expected and expected["logging_revision"] != monitor.logging_revision(
@@ -1781,17 +1792,21 @@ class OptiScalerService:
             compatibility = (sdk_runtime.v10_compatibility(target_dir) if v10
                              else sdk_runtime.compatibility_defaults(target_dir))
             model_key = "Fsr4Model" if v10 else "Fsr4ForceEnableInt8"
+            # The faster Lite DLLs hold a single INT8 model, selected with 1.
+            fast_lite = not v10 and fsr4build.is_fast_lite((manifest or {}).get("fsr4_build"))
             lite_preset = any(
                 change.get("section") == "FSR" and change.get("key") == model_key
-                and str(change.get("value")) == "3" for change in changes or []
+                and str(change.get("value")) in (("1", "3") if fast_lite else ("3",)) for change in changes or []
             )
             applied = []
             rejected = []
             final_output = ini.get("FrameGen", "FGOutput", "auto").lower()
-            output_meta = SCHEMA[("FrameGen", "FGOutput")]
             for change in changes or []:
                 if (change.get("section"), change.get("key")) == ("FrameGen", "FGOutput"):
                     proposed = str(change.get("value") or "auto")
+                    output_meta = SCHEMA[("FrameGen", "FGOutput")]
+                    if v10:
+                        output_meta, proposed = nightly.setting("FrameGen", "FGOutput", proposed, output_meta)
                     if _valid(output_meta, proposed):
                         final_output = proposed
             for change in changes or []:
@@ -1806,6 +1821,8 @@ class OptiScalerService:
                     value = compatibility.get(section, {}).get(key, value)
                 if (section, key) == ("Spoofing", "SpoofedVendorId"):
                     value = value.lower()
+                if fast_lite and (section, key, value) == ("FSR", "Fsr4ForceEnableInt8", "3"):
+                    value = "1"
                 meta = SCHEMA.get((section, key))
                 if v10:
                     meta, value = nightly.setting(section, key, value, meta)
@@ -1911,7 +1928,7 @@ class OptiScalerService:
                         dll = installer.installed_upscaler(target)
                         if not build or not dll.is_file() or sha256(dll) != build["file_sha256"]:
                             raise ValueError("선택한 FSR 4 파일을 확인할 수 없습니다. FSR 4 설정에서 빌드를 복원한 뒤 다시 시도하세요.")
-                        ini.update({"FSR": {"Fsr4Update": "auto", "Fsr4ForceEnableInt8": "1"}})
+                        ini.update({"FSR": fsr4build.ini_settings(build)})
                     patcher = installer.patcher_rel(manifest)
                     if patcher in (manifest.get("files") or []) and (target / patcher).is_file():
                         ini.set("Plugins", "LoadAsiPlugins", "true")

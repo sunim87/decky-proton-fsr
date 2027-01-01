@@ -5,11 +5,12 @@ import hudScope from "./hudScope";
 import optiRollback from "./optiRollback";
 import opti from "./opti";
 import options from "./options";
+import v10 from "./v10";
 import backend, { backendMessage, literalArguments } from "./backend";
 
 type Phrases = [string, string, string, string];
 const column: Record<Exclude<Language,"ko">, number> = { en: 0, ja: 1, "zh-cn": 2, "zh-tw": 3 };
-const source: Record<string,Phrases> = { ...backend, ...options, ...opti, ...ui, ...eclipseSpace, ...hudScope, ...optiRollback };
+const source: Record<string,Phrases> = { ...backend, ...v10, ...options, ...opti, ...ui, ...eclipseSpace, ...hudScope, ...optiRollback };
 const hangul = /[가-힣]/;
 const spaces = /\s+/g;
 const marker = /\{(\d+)\}/g;

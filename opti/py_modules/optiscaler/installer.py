@@ -739,7 +739,7 @@ def _replace_fsr4(target, source, recorded, enable_int8=False, companions=None, 
             defaults = sdk_runtime.defaults_for(target) if upscaler != FFX_UPSCALER_DLL else sdk_runtime.DEFAULTS
             changes = {section: dict(defaults[section]) for section in sdk_runtime.DEFAULTS}
             if recorded:
-                changes['FSR'].update(Fsr4Update='auto', Fsr4ForceEnableInt8='1')
+                changes['FSR'].update(fsr4build.ini_settings(fsr4build.find(recorded["id"]) or {}))
             for section, values in changes.items():
                 for key, value in values.items():
                     meta = schema.option(section, key)
@@ -1066,6 +1066,11 @@ def _channel_repairs(ini, v10, values):
                 repairs["FSR", key] = "auto"
         if nightly.model_conflict(ini):
             repairs["FSR", "Fsr4Model"] = "auto"
+        for key in ("FGInput", "FGOutput"):
+            value = values.get("FrameGen", {}).get(key)
+            _, mapped = nightly.setting("FrameGen", key, value, None)
+            if mapped != value:
+                repairs["FrameGen", key] = mapped
     elif "Fsr4ForceEnableInt8" in fsr:
         meta = schema.option("FSR", "Fsr4ForceEnableInt8")
         if meta and not schema.valid(meta, fsr["Fsr4ForceEnableInt8"]):
@@ -1115,7 +1120,7 @@ def _matching_ini(ini, v10):
 
 def _copy_external_sections(source, destination, previous_template):
     """Keep third-party sections without bringing back retired OptiScaler keys."""
-    known = {section.casefold() for section, _ in schema.SCHEMA}
+    known = {section.casefold() for section, _ in (*schema.SCHEMA, *schema.V10_OVERRIDES)}
     previous = previous_template.splitlines() if isinstance(previous_template, str) else ()
     for lines in (previous, destination.lines):
         for line in lines:
@@ -1134,6 +1139,19 @@ def _copy_external_sections(source, destination, previous_template):
         destination._insert(len(destination.lines), ["", *extra])
 
 
+def _stock_lite_model(ini, manifest):
+    """Select the bundled Lite model again when a faster Lite DLL goes away.
+
+    Those DLLs run Lite as model 1. The bundled one runs the heavier full INT8
+    model under that number, so a kept INI would silently become slower.
+    """
+    if (fsr4build.is_fast_lite((manifest or {}).get("fsr4_build"))
+            and ini.get("FSR", "Fsr4ForceEnableInt8") == "1"):
+        ini.set("FSR", "Fsr4ForceEnableInt8", "3")
+        return True
+    return False
+
+
 def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_template=None):
     """Switch layouts using the destination template, never stale SDK paths."""
     from . import nightly
@@ -1147,7 +1165,7 @@ def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_t
     ini.update(sdk_runtime.v10_defaults(target) if v10 else sdk_runtime.defaults_for(target))
     if preserve:
         available = ini.to_dict()
-        previous = initial_ini.to_dict()
+        previous = nightly.switch_names(initial_ini.to_dict(), v10)
         for section, fields in previous.items():
             if section == "Libraries":
                 continue
@@ -1862,6 +1880,8 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
 
     initial_ini.require_unchanged()
     ini_preserved = preserve_ini and _nonempty_file(ini_path)
+    if ini_preserved and not selected_build and _stock_lite_model(initial_ini, old_manifest):
+        initial_ini.save()
     upgrading = bool(old_manifest) and not switching and not v10 and old_manifest.get("optiscaler_version") != version
     # A retained INI can outlive its manifest, or be replaced independently.
     if ((switching and old_manifest) or (ini_preserved and not _matching_ini(initial_ini, v10))
@@ -1882,7 +1902,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     created.append(INI_NAME)
     if selected_build and not ini_preserved:
         selected_ini = IniFile(ini_path)
-        selected_ini.update({'FSR': {'Fsr4Update':'auto', 'Fsr4ForceEnableInt8':'1'}})
+        selected_ini.update({'FSR': fsr4build.ini_settings(fsr4build.find(selected_build["id"]))})
         selected_ini.save()
     if upgrading:
         ini = IniFile(ini_path)
@@ -2124,6 +2144,17 @@ def uninstall(target_dir, remove_ini=True, logger=None, *, keep_launch=False, ch
         with _protect_replacements(target, manifest, paths, logger, retiring=True) as (_, preserved):
             if initial_ini:
                 initial_ini.require_unchanged()
+            elif (target / INI_NAME).is_file():
+                kept = IniFile(target / INI_NAME)
+                if not kept.read_error and _stock_lite_model(kept, manifest):
+                    try:
+                        if check_paths:
+                            check_paths(target, {INI_NAME})
+                        kept.save()
+                    except (OSError, ValueError):
+                        # Read-only, or owned by another module. Keeping the file
+                        # as it is must not stop the removal.
+                        pass
             removed, restored = _remove_managed(target, manifest, remove_ini, keep_original, logger, keep_launch=keep_launch)
     else:
         # A support DLL, Licenses directory or INI for another mod may have

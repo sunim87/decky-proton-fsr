@@ -29,3 +29,7 @@ The unmodified release archive from https://github.com/optiscaler/OptiScaler/rel
 ## Optional OptiScaler v10 Nightly
 
 The plugin downloads the selected v10 build directly from https://github.com/optiscaler/OptiScaler-nightly/releases at installation time. The upstream archive contains its license notices. No v10 binaries are bundled with this plugin.
+
+## Optional faster FSR 4.1.2 Lite builds
+
+The plugin can download modified AMD FidelityFX upscaler DLLs by cyboman from https://github.com/zgauthier2000/fsr4-shader-performance-overrides/releases/tag/dll-2026-11-22 when the user selects one. They are based on AMD's DLL under AMD's MIT-style license, and the shader changes are licensed GPL-2.0-or-later; see the source repository for both. The archive and DLL are verified against pinned SHA-256 values. None of these DLLs are bundled with this plugin.

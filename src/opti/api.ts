@@ -91,7 +91,7 @@ export const importFsr4Files = callable<
   ActionResult & { imported?: string[] }
 >("import_fsr4_files");
 /** Download a pinned FSR 4 upscaler build and put it in the game folder. */
-export const setFsr4Build = callable<[targetDir: string, buildId: string], ActionResult>(
+export const setFsr4Build = callable<[targetDir: string, buildId: string, revision?: string], ActionResult>(
   "set_fsr4_build"
 );
 /** Put the build that ships inside the OptiScaler release back. */

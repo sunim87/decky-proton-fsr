@@ -13,10 +13,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import closing
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 
-from . import payload, wiki
+from . import payload, schema, wiki
 from .inifile import IniFile
 
 REPO = "optiscaler/OptiScaler-nightly"
@@ -379,8 +380,19 @@ def valid_template(ini):
             {"Dx11Upscaler", "Dx12Upscaler", "VulkanUpscaler"} <= sections.get("Upscalers", {}).keys())
 
 
+_RENAMED = {
+    # v10 replaced Nukem's separate input and output with the nvngx input, which
+    # runs Nukem's DLL by default. It reads the old names as no frame generation.
+    ("FrameGen", "FGInput"): {"nukems": "nvngxfg"},
+    ("FrameGen", "FGOutput"): {"nukems": "auto"},
+    # Removed scalers, mapped to the ones v10 itself substitutes when loading.
+    ("OutputScaling", "Downscaler"): {"2": "1", "3": "1", "5": "1", "6": "4"},
+}
+_MOVED = {("Nukems", "MakeDepthCopy"): ("NvngxFG", "MakeDepthCopy")}
+
+
 def setting(section, key, value, meta):
-    """Use the v10 model range and translate 0.9.5 wiki upscaler names."""
+    """Use the v10 definition and translate names that 0.9.5 and its wiki used."""
     if section == "FSR":
         if key in ("Fsr4GpuSupport", "Fsr4Model"):
             return {"type": "enum", "options": tuple("01234" if key == "Fsr4GpuSupport" else "0123")}, value
@@ -391,7 +403,47 @@ def setting(section, key, value, meta):
         if key != "Dx11Upscaler":
             names["fsr31"] = "ffx"
         return {**meta, "options": [names.get(x, x) for x in meta["options"]]}, names.get(value, value)
-    return meta, value
+    if isinstance(value, str):
+        value = _RENAMED.get((section, key), {}).get(value.lower(), value)
+    return schema.V10_OVERRIDES.get((section, key), meta), value
+
+
+def switch_names(values, v10):
+    """Carry settings that only changed their name across a 0.9.5/v10 switch."""
+    values = {section: dict(fields) for section, fields in values.items()}
+    for stable, nightly in _MOVED.items():
+        old, new = (stable, nightly) if v10 else (nightly, stable)
+        value = values.get(old[0], {}).get(old[1])
+        if value is not None and values.get(new[0], {}).get(new[1], "auto") == "auto":
+            values.setdefault(new[0], {})[new[1]] = value
+    framegen = values.get("FrameGen", {})
+    if not v10 and framegen.get("FGInput", "").lower() == "nvngxfg":
+        framegen.update(FGInput="nukems", FGOutput="nukems")
+    return values
+
+
+@lru_cache(maxsize=8)
+def _template_fields(text):
+    return tuple((section, tuple(fields)) for section, fields in IniFile.parse(text.splitlines()).items())
+
+
+def with_template(values, manifest):
+    """Add keys the installed v10 build knows but a preserved INI does not list.
+
+    An update keeps the user's INI, so options introduced by the newer build are
+    missing from that file. OptiScaler treats an absent key exactly like auto.
+    """
+    template = (manifest or {}).get("v10_ini")
+    if not isinstance(template, str) or len(template) > 1024**2:
+        return values
+    merged = {section: dict(fields) for section, fields in values.items()}
+    # OptiScaler ignores case. A hand-edited key must not gain an "auto" twin.
+    present = {(section.casefold(), key.casefold()) for section, fields in values.items() for key in fields}
+    for section, keys in _template_fields(template):
+        for key in keys:
+            if (section.casefold(), key.casefold()) not in present:
+                merged.setdefault(section, {})[key] = "auto"
+    return merged
 
 
 def _validate(root):
