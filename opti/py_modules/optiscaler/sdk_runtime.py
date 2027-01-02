@@ -86,6 +86,26 @@ def v10_defaults(target):
     return defaults
 
 
+# The only v10 default that 0.9.5 also reads and has no default of its own for.
+V10_ONLY = ("FSR", "Fsr4DoNotLoadAmdxc64")
+
+
+def apply_v10_defaults(ini, target):
+    defaults = v10_defaults(target)
+    section, key = V10_ONLY
+    del defaults[section][key]
+    ini.update(defaults)
+    ini.set_automatic(section, key)
+
+
+def undo_v10_defaults(ini):
+    """Give 0.9.5 its own value back, unless the user has chosen one since."""
+    before = ini.automatic(*V10_ONLY)
+    if before is not None:
+        ini.set(*V10_ONLY, before)
+    ini.keep(*V10_ONLY)
+
+
 def file_identity(path):
     """Detect replacements and in-place edits even when mtime is preserved."""
     info = path.stat()

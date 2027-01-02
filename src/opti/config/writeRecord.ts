@@ -110,7 +110,9 @@ export function queueWrites(dir: string, owner: object, items: OptionChange[], i
   let draft = drafts.get(dir);
   // A reload can change the expected values without changing the install.
   // Never attach a new edit to a draft based on a different read.
-  if (draft && (draft.owner !== owner || draft.base !== base)) {
+  // A preset must not hide that the user has just picked the same option.
+  if (draft && (draft.owner !== owner || draft.base !== base ||
+      items.some(item => item.automatic && draft!.changes.has(item.section + "." + item.key)))) {
     flushWrites(dir, draft.owner);
     draft = undefined;
   }

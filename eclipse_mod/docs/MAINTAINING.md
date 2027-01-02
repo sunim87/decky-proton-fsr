@@ -4,7 +4,7 @@
 
 ## Build and test the integrated plugin
 
-Run these commands from the [repository root](../../README.md) with Node.js 22 or later, npm, and Python 3.11 or later. `npm run verify` also uses a local Chromium-based browser. The preview script (`scripts/preview.mjs`) checks common paths for Chrome, Chromium, and Microsoft Edge. Set `CHROME_PATH` to specify the browser executable.
+Run these commands from the [repository root](../../README.md) with Node.js 22.8 or later, npm, and Python 3.11 or later. `npm run verify` also uses a local Chromium-based browser. The preview script (`scripts/preview.mjs`) checks common paths for Chrome, Chromium, and Microsoft Edge. Set `CHROME_PATH` to specify the browser executable.
 
 ```sh
 npm ci
@@ -32,5 +32,9 @@ The installation ZIP includes 7-Zip for Linux x86-64 and its license. Keep the o
 ## Publish changes
 
 - After merging rules into `main`, users can refresh to get compatible changes. Eclipse checks the catalog’s release type, download URL, and file size (when provided) against the rule. It also enforces the plugin’s built-in safety checks. Refreshing leaves installed mod files unchanged.
+- What a refresh trusts: it downloads the rules from `main` over HTTPS, without a signature. Each rule pins the SHA-256 checksum of its archive, so a changed download server or release list can’t make Eclipse install another file. Anyone who can write to `main` can. Protect the repository account with two-factor authentication and review every change to `recipes.json` before merging. The plugin accepts only permitted variables and arguments for launch options, and refuses paths that leave the game folder.
+- Set `unpacked_size` to the exact total size of the files listed in `files`. Extraction stops at that size, so a smaller value makes the release impossible to install.
+- Rules and release list are replaced together, and only if both were received and are valid. Otherwise Eclipse keeps the data it has. The plugin ignores rules with fields it doesn’t know, so release a version that supports a new field before adding it.
+- **Clean up old downloads** covers the whole device. It lists only archives that no Steam account uses anymore, so it doesn’t separate them by account.
 - Rebuild Decky Proton FSR when code or bundled files change, such as when introducing a new installation method or replacing the extraction tool. Check that the ZIP and checksum on the [releases page](https://github.com/sunim87/decky-proton-fsr/releases) refer to the same version.
 - When replacing an external executable or CA certificate bundle, also update the [third-party notices](../THIRD_PARTY_NOTICES.md) with its source and license.

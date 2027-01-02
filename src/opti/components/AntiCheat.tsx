@@ -1,4 +1,5 @@
 import { ConfirmModal, PanelSectionRow, showModal } from "@decky/ui";
+import { focusCancel } from "../../eclipse/controls";
 import { t } from "../../locale";
 import type { GameDetail } from "../types";
 import { Mono, Notice } from "./Common";
@@ -6,6 +7,17 @@ import { Mono, Notice } from "./Common";
 const names = (detail: GameDetail) => (detail.anticheat ?? []).map(item => item.name).join(", ");
 
 const RISK = "OptiScaler는 게임에 DLL을 추가합니다. 온라인에서 사용하면 게임이 실행되지 않거나 계정이 제재될 수 있습니다.";
+
+/**
+ * A warning must not be confirmed by pressing A twice, so it opens on Cancel.
+ *
+ * Steam reads `focusButton`, which Decky does not declare. The ref does the same
+ * for a client without it.
+ */
+export const startOnCancel = () => ({
+  focusButton: "secondary",
+  strCancelButtonText: <span ref={focusCancel}>취소</span>,
+});
 
 /** The same warning inside a question about replacing a DLL. */
 export function AntiCheatWarning({ found }: Readonly<{ found?: GameDetail["anticheat"] }>) {
@@ -42,7 +54,7 @@ export function askAntiCheat(detail: GameDetail, current: () => boolean, install
     <ConfirmModal
       strTitle="안티치트가 있는 게임입니다"
       strOKButtonText="그래도 설치"
-      strCancelButtonText="취소"
+      {...startOnCancel()}
       onCancel={() => { handled = true; }}
       onOK={() => {
         if (handled) return;

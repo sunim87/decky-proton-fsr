@@ -31,6 +31,8 @@ export function useLiveStatus(targetDir: string | null, active: boolean) {
     }
   }, [session, targetDir]);
 
+  // Also read once while nothing runs: the same answer says whether the live
+  // control file is installed and current, which the setup page shows.
   useEffect(() => {
     session.mounted = true;
     void refresh();

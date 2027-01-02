@@ -27,6 +27,22 @@ def temporary(kind):
     return f".decky-{kind}-{token}-" if token else f".decky-{kind}-"
 
 
+def sync_directory(folder):
+    """A rename only survives a power loss once its folder is on disk."""
+    if os.name == "nt":
+        return
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass  # Some mounted filesystems do not support it.
+    finally:
+        os.close(fd)
+
+
 def record_write(data):
     """Note settings before they are published, so an edit made later is not taken for ours."""
     for path in records.get():
@@ -76,6 +92,8 @@ def _list_names():
 
 # OptiScaler reads only true, false and auto here. Anything else, including
 # "true ; my note", leaves the option at its default.
+# The only value the plugin ever sets on its own with a note.
+_AUTOMATIC_VALUE = "true"
 _STRICT_SWITCHES = {("Plugins", "LoadReshade"), ("Menu", "CustomTabEnabled")}
 
 
@@ -275,6 +293,66 @@ class IniFile:
         for index in reversed(found):
             del self.lines[index], self._endings[index]
 
+    @staticmethod
+    def _automatic_note(section, key):
+        return "; Decky set {}.{} automatically for v10".format(*option_name(section, key))
+
+    def _notes(self, section, key):
+        start = self._automatic_note(section, key)
+        return [i for i, line in enumerate(self.lines) if line.strip().startswith(start)]
+
+    def _assignment(self, section, key):
+        """Line of the assignment that counts, which is the last one."""
+        section, key = _section_name(section), _key_name(section, key)
+        inside, found = False, None
+        for index, line in enumerate(self.lines):
+            if m := SECTION_RE.match(line):
+                inside = _section_name(m.group(1)) == section
+            elif inside and self._assigns(line, section, key):
+                found = index
+        return found
+
+    def automatic(self, section, key):
+        """The value 0.9.5 had before ``set_automatic``, or None if it is the user's own.
+
+        Other programs edit this file and leave comments alone. The note only
+        speaks for the assignment right below it, while that still holds the
+        value that was written with it.
+        """
+        notes = self._notes(section, key)
+        index = self._assignment(section, key) if notes else None
+        if index is None or self.get(*option_name(section, key)) != _AUTOMATIC_VALUE:
+            return None
+        while index and (not self.lines[index - 1].strip() or self.lines[index - 1].lstrip().startswith((";", "#"))):
+            index -= 1
+            if index in notes:
+                match = re.search(r"\(0\.9\.5: (auto|true|false)\)", self.lines[index])
+                return match and match[1]
+        return None
+
+    def set_automatic(self, section, key, before="auto"):
+        """Switch an option on that nobody asked for, with a note so that it can be taken back.
+
+        The note is a comment in the same file. It stays with the value through
+        edits, updates and a removal, and ``set`` drops it with the next change.
+        """
+        self.set(section, key, _AUTOMATIC_VALUE)
+        self.keep(section, key)
+        self._insert(self._assignment(section, key), [
+            f"{self._automatic_note(section, key)} (0.9.5: {before}). Delete this line to keep the value."])
+
+    def keep(self, section, key):
+        """Treat the current value as the user's choice."""
+        for index in reversed(self._notes(section, key)):
+            del self.lines[index], self._endings[index]
+
+    def drop_stale_note(self, section, key):
+        """Forget a note that no longer fits. True if there was one."""
+        if not self._notes(section, key) or self.automatic(section, key) is not None:
+            return False
+        self.keep(section, key)
+        return True
+
     def _insert(self, index, lines):
         endings = [self.newline] * len(lines)
         if index == len(self.lines) and self._endings and not self._endings[-1]:
@@ -296,6 +374,8 @@ class IniFile:
                 or key.startswith((";", "#")) or "=" in key or SECTION_RE.match(key + "=")):
             raise ValueError("INI 섹션 이름 또는 항목 이름을 확인하세요.")
         known_section, known_key = _section_name(section), _key_name(section, key)
+        if self._notes(known_section, known_key) and self.get(known_section, known_key) != value:
+            self.keep(known_section, known_key)
         in_section = False
         section_end = None
         effective = None
@@ -459,6 +539,7 @@ class IniFile:
             record_write(data)
             _require_unchanged(target, expected, expected_id)
             os.replace(name, target)
+            sync_directory(target.parent)
             self._original = data
             self._original_id = staged_id
             self._loaded_path = self.path

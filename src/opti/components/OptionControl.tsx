@@ -210,6 +210,8 @@ function TextOption({ option, raw, label, description, disabled, finishDraft, on
         ? /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
         : /^(?:[+-]?\d+|0[xX][\da-fA-F]+)$/;
       if (value !== AUTO && (!syntax.test(value) || !Number.isFinite(numeric)
+          || (option.type === "keycode" && numeric !== -1 && (numeric < 1 || numeric > 0xfe))
+          || (option.type === "int" && (numeric < -(2 ** 31) || numeric > 2 ** 32 - 1))
           || (option.min !== undefined && numeric < option.min)
           || (option.max !== undefined && numeric > option.max))) {
         if (!leaving) setDraft(raw);

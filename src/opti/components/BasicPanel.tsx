@@ -1,5 +1,5 @@
 import { ButtonItem, DropdownItem, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { switchUpscaler } from "../api";
 import {
   FFX_FG_ID,
@@ -372,7 +372,8 @@ export function BasicPanel({
   // upscaler is registered yet, so this was an ini write only.
   const ffxUpsNotLive =
     ffxUpscalerChanged && Boolean(live?.attached) && !live?.can_change_ffx_upscaler;
-  const wanted = backendCode(presets.find((preset) => preset.id === picked));
+  // A failed write or an edit elsewhere takes the choice back out of the file.
+  const wanted = picked === matchedPreset?.id ? backendCode(matchedPreset) : null;
   // The backend switch is live; the INT8 override is not, and it is read where
   // the upscaler is created. Offering the switch under that preset would move
   // the backend now and leave the thing the user actually asked for waiting for
@@ -398,19 +399,33 @@ export function BasicPanel({
     !live?.can_switch_upscaler &&
     !int8RestartOnly;
 
+  // A reply may come after the panel was closed or moved on to another game.
+  const request = useRef<object | null>(null);
+  useEffect(() => () => {
+    request.current = null;
+    setPicked(null);
+    setSwitching(false);
+    setSwitchError(null);
+  }, [targetDir]);
+
   const applyUpscalerNow = async () => {
-    if (!targetDir || !wanted) return;
+    if (!targetDir || !wanted || request.current) return;
+    const current = request.current = {};
     setSwitching(true);
     setSwitchError(null);
     try {
       const result = await switchUpscaler(targetDir, wanted);
+      if (request.current !== current) return;
       if (result.ok) setPicked(null);
       else setSwitchError(result.error ?? "업스케일러를 전환하지 못했습니다");
       onLiveChanged?.();
     } catch (error_) {
-      setSwitchError(String(error_));
+      if (request.current === current) setSwitchError(String(error_));
     } finally {
-      setSwitching(false);
+      if (request.current === current) {
+        request.current = null;
+        setSwitching(false);
+      }
     }
   };
 

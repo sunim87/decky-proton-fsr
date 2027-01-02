@@ -64,13 +64,15 @@ const ui = {
   TextField: ({ value, placeholder, onChange }: any) => (
     <input value={value} onChange={onChange} placeholder={placeholder} />
   ),
-  ConfirmModal: ({ strTitle, bOKDisabled, bAlertDialog, children, strOKButtonText, strCancelButtonText, onOK, onCancel }: any) => (
-    <div className="modal" role="dialog">
+  ConfirmModal: ({ strTitle, bOKDisabled, bAlertDialog, children, strOKButtonText, strCancelButtonText, onOK, onCancel, focusButton }: any) => (
+    // In Steam a gamepad or keyboard starts on OK unless the dialog asks for its
+    // "secondary" button. Escape and B answer Cancel.
+    <div className="modal" role="dialog" onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();onCancel?.();}}}>
       <h3>{strTitle}</h3>
       {children}
       <div className="controls">
-        {!bAlertDialog && <button onClick={()=>{close();onCancel?.()}}>{strCancelButtonText}</button>}
-        <button disabled={bOKDisabled}
+        {!bAlertDialog && <button autoFocus={focusButton === "secondary"} onClick={()=>{close();onCancel?.()}}>{strCancelButtonText}</button>}
+        <button disabled={bOKDisabled} autoFocus={focusButton !== "secondary"}
           onClick={() => {
             close();
             onOK?.();
@@ -352,7 +354,7 @@ w.SP_JSX = JSXRuntime;
 w.DFL = ui;
 w.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = { connect: () => api };
 w.document.execCommand = () => {
-  w.copied = document.activeElement?.value || "";
+  w.copied = (document.activeElement as HTMLInputElement | null)?.value || "";
   return true;
 };
 w.start = (plugin: any) => {

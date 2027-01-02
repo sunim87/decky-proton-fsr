@@ -4,7 +4,7 @@
 
 SteamOS 게임 모드에서 **FSR 4.1.2와 프레임 생성, OptiScaler, 이클립스 모드, 성능 오버레이**를 게임별로 설정하는 다국어 Decky 플러그인입니다. 여러 기능을 함께 쓸 때는 Steam 시작 옵션을 병합하고, 관리 화면에서 적용 내역을 확인하거나 필요한 항목만 복구할 수 있습니다.
 
-**[v0.1.13 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.13/Decky-Proton-FSR-v0.1.13.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.13/Decky-Proton-FSR-v0.1.13.zip.sha256) · [릴리스 설명](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.13)
+**[v0.1.14 설치 ZIP 다운로드](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.14/Decky-Proton-FSR-v0.1.14.zip)** · [SHA-256 체크섬](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.14/Decky-Proton-FSR-v0.1.14.zip.sha256) · [릴리스 설명](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.14)
 
 <!-- screenshots:start -->
 | 조합 · FSR과 MAKO | 옵티 · OptiScaler | 이클립스 · 다운로드 | 오버레이 · CPU |
@@ -30,18 +30,18 @@ v0.1.10을 모의 Steam·Decky 환경에서 촬영했습니다. 게임 목록과
 
 **ZIP으로 직접 설치**
 
-1. [Decky Loader](https://decky.xyz/)가 설치된 기기에 위의 **Decky-Proton-FSR-v0.1.13.zip**을 저장하세요. ZIP은 압축을 풀지 않습니다. GitHub의 **Source code**는 개발용입니다.
+1. [Decky Loader](https://decky.xyz/)가 설치된 기기에 위의 **Decky-Proton-FSR-v0.1.14.zip**을 저장하세요. ZIP은 압축을 풀지 않습니다. GitHub의 **Source code**는 개발용입니다.
 2. Decky 설정에서 **일반 → 개발자 모드**를 켜고 **개발자 → Install Plugin from ZIP File**에서 ZIP을 선택하세요.
 3. 빠른 접근 메뉴에서 **Decky Proton FSR**을 엽니다. 상단에는 네 개의 탭이 있고, 제목 오른쪽 **톱니바퀴**를 누르면 관리 화면이 열립니다.
 
 기존 사용자는 진행 중인 모드 다운로드를 마치거나 일시정지하고 새 ZIP을 설치하세요. 게임별 설정과 복구 백업을 유지하려면 기존 플러그인의 설정 폴더를 삭제하지 마세요.
 
-## v0.1.13 주요 변경 사항
+## v0.1.14 주요 변경 사항
 
-- **옵티**에서 OptiScaler 0.9.5용 비공식 FSR 4.1.2 Lite 고속 빌드를 선택하고 기본 빌드로 복원할 수 있습니다. 두 모드는 다운로드를 공유합니다.
-- 고속 빌드를 받은 이력이 있을 때만 자동으로 업데이트를 확인합니다. 전체 설정에서 알림을 끄거나 직접 확인할 수 있습니다.
-- 지원하는 v10 빌드에서 ReShade 로드와 사용자 지정 탭의 카드 목록을 편집할 수 있습니다.
-- 중단된 설치의 복구와 원본 파일 보존을 개선했습니다. Eclipse에서는 실행 경로가 불분명한 비 Steam 바로가기의 설치를 차단합니다.
+- OptiScaler 설치가 중단되면 복구 전에 사본의 무결성을 확인하고, 확인할 수 없는 파일은 덮어쓰지 않습니다.
+- v10에서 0.9.5로 돌아갈 때 자동으로 바꾼 FSR 설정을 되돌리고 직접 선택한 값을 유지합니다.
+- Steam 시작 옵션이 이미 같으면 다시 묻지 않습니다. 안티치트 경고창은 취소 버튼에서 시작합니다.
+- Eclipse는 설치 규칙이 바뀌면 진행 중인 설치를 중단하고 변경 사항을 되돌립니다.
 
 [이전 버전부터의 전체 변경 내역 보기](https://github.com/sunim87/decky-proton-fsr/releases)
 
@@ -299,7 +299,7 @@ LSFG-VK가 설치돼 있지만 프로필을 읽을 수 없을 때는 다른 프�
 
 [이클립스 설치와 백업 안내](eclipse_mod/README.ko.md)
 
-v0.1.13의 [자동 설치 목록](eclipse_mod/docs/SUPPORTED_GAMES.ko.md)에는 보더랜드 4 v1.11을 포함해 게임 60개의 배포본 62개가 있습니다. 사이버펑크 2077과 던워커는 각각 두 가지 배포본이 있으므로 설치한 게임 버전에 맞게 선택하세요.
+v0.1.14의 [자동 설치 목록](eclipse_mod/docs/SUPPORTED_GAMES.ko.md)에는 보더랜드 4 v1.11을 포함해 게임 60개의 배포본 62개가 있습니다. 사이버펑크 2077과 던워커는 각각 두 가지 배포본이 있으므로 설치한 게임 버전에 맞게 선택하세요.
 
 이클립스에는 현재 Steam 계정의 비 Steam 바로가기만 표시됩니다. 두 계정이 같은 앱 ID를 사용해도 계정을 바꾸면 이전 게임의 상세 화면을 닫고 목록을 다시 읽습니다. 다운로드를 마친 파일은 같은 기기에서 함께 사용할 수 있습니다.
 
@@ -439,6 +439,7 @@ Steam 게임과 비 Steam 바로가기의 앱 ID가 같아도 시작 옵션 백�
 | v10 다운로드 준비 중에 멈춤 | **작업 상태 다시 확인**으로 설치 상태를 조회하세요. 설치 요청은 다시 보내지 않습니다. |
 | 옵티의 플레이 중 화면에서 게임 정보나 설정을 읽지 못함 | 게임 정보는 **다시 시도**, 설정 파일은 **설정 다시 읽기**를 누르세요. 값을 불러올 때까지 기다린 뒤 설정을 변경하세요. |
 | 옵티에 DLL 변경 감지 표시 | 설치 기록과 다른 DLL이 발견됐습니다. 파일을 보관하고 게임 업데이트나 다른 모드가 교체했는지 확인하세요. |
+| 옵티에 중단된 작업의 저장 파일이 변경됐거나 확인 정보가 없다는 안내 표시 | 어느 파일이 원본인지 확인할 수 없어 게임 파일, 백업, 복구 폴더를 그대로 둔 상태입니다. 원본 파일이 있으면 안내에 표시된 `.decky-…` 폴더의 `old` 안 같은 위치에 넣고 게임 정보를 다시 여세요. v0.1.13에서 중단된 작업은 파일 내용을 기록하지 않아, 저장 파일의 크기와 수정 시각이 기록과 같거나 그 파일의 원본이 게임 폴더나 백업 폴더에 바뀌지 않고 남아 있을 때만 자동 복구합니다. v0.1.12 이하에서 중단된 작업은 기록 자체가 없어 자동 복구하지 않고 안내도 표시하지 않습니다. 게임 폴더에 `.decky-…` 폴더가 남아 있으면 `old` 안의 파일을 직접 확인하세요. 직접 복구하려면 `.decky-…` 폴더와 `decky_optiscaler_backup_files`를 먼저 다른 곳에 복사하세요. |
 | 공용 DLL 설치·삭제가 오래 걸림 | 응답이 늦으면 플러그인이 파일 상태를 다시 확인합니다. 작업 중에는 같은 요청을 반복하지 말고, 완료 후 **관리 → 새로고침**에서 결과를 확인하세요. |
 | 오버레이 변경이 확인되지 않음 | Steam이 표시 단계 변경을 거절했다면 단계를 다시 선택하세요. 저장 응답이 지연되면 저장 상태를 확인한 뒤 **저장 다시 시도**를 사용하세요. |
 | 옵티와 이클립스가 같은 파일을 사용함 | 관리에서 기존 적용 내역을 확인하고 충돌하는 항목을 먼저 복구하세요. 파일을 직접 덮어쓰지 마세요. |
@@ -459,7 +460,7 @@ Steam 게임과 비 Steam 바로가기의 앱 ID가 같아도 시작 옵션 백�
 
 ## 빌드와 검증
 
-소스 폴더에서 Node.js 22 이상, npm, Python 3.11 이상으로 실행합니다.
+소스 폴더에서 Node.js 22.8 이상, npm, Python 3.11 이상으로 실행합니다.
 
 ```sh
 npm ci
@@ -470,6 +471,10 @@ npm run verify
 
 [DeckyHub 배포 기준](https://github.com/mazillka/deckyhub-registry/blob/main/PLUGIN_AUTHORS.md#check-a-release)에 맞춰 `package.json` 버전 앞에 `v`를 붙여 태그를 만들고, 설치 ZIP 한 개와 체크섬을 첨부한 뒤 릴리스를 공개하세요. 공개 후 GitHub Actions가 설치 ZIP의 버전과 저장소 주소를 릴리스 정보와 대조합니다.
 
-`npm run verify`는 패키지를 만든 뒤 로컬 Chrome, Chromium 또는 Microsoft Edge에서 모의 Steam 및 Decky 화면과 동작을 점검합니다. 화면에서 생성한 오버레이 설정을 설치 ZIP에 포함된 백엔드에 전달해 5단계 설정 저장과 복원도 확인합니다. 필요하면 브라우저 경로를 `CHROME_PATH`로 지정합니다. 모든 GPU에서의 모델 실행과 실제 기기에서의 플러그인 로딩은 이 테스트 범위에 포함되지 않습니다.
+`opti/`나 `eclipse_mod/`에 `scripts/package_plugin.py`의 목록에 없는 파일, 링크, 비밀 키로 보이는 내용이 있으면 패키징을 중단합니다. 새 모듈이나 문서를 배포하려면 목록에 직접 추가하세요. 위키 문서는 `opti/docs/wiki-audit.json`에 기록된 이름과 해시가 일치해야 합니다.
+
+`npm test`는 테스트 파일의 타입을 검사하고 TypeScript와 Python 테스트를 동시에 실행합니다. 건너뛴 테스트를 모두 표시하며, 해당 시스템에서 실행돼야 할 테스트가 빠지면 실패로 처리합니다. 설치 중단 테스트는 Linux에서 실제 프로세스를 종료하고 Windows에서는 종료를 모의합니다. Linux 파일 잠금이나 심볼릭 링크가 필요한 일부 테스트는 Windows에서 건너뜁니다. `npm run coverage`는 테스트가 실행하는 코드 비율을 표시하고, 측정 중 실패한 테스트가 있거나 `scripts/test.mjs`와 `scripts/coverage.py`에 정한 최소 기준보다 낮으면 실패합니다. TypeScript 비율은 단위 테스트가 불러온 파일만 포함하며, 나머지 화면은 브라우저 검사로 확인합니다.
+
+`npm run verify`는 패키지를 만든 뒤 로컬 Chrome, Chromium 또는 Microsoft Edge에서 모의 Steam 및 Decky 화면과 동작을 점검합니다. 모든 브라우저 검사를 여러 개씩 동시에 실행하며, 예를 들어 `npm run test:browser -- guards`로 하나만 다시 실행할 수 있습니다. 기록은 `.run/browser/`에 남습니다. 화면에서 생성한 오버레이 설정을 설치 ZIP에 포함된 백엔드에 전달해 5단계 설정 저장과 복원도 확인합니다. 필요하면 브라우저 경로를 `CHROME_PATH`로 지정합니다. 모든 GPU에서의 모델 실행과 실제 기기에서의 플러그인 로딩은 이 테스트 범위에 포함되지 않습니다.
 
 `npm run preview:languages`는 빌드한 플러그인에서 다섯 언어의 자동 감지, 직접 선택, 다시 열기, 시작 명령어 보존과 글자 잘림을 검사합니다. 기본 패널 너비는 320px이며 환경 변수 `DFSR_PREVIEW_WIDTH`로 바꿀 수 있습니다.

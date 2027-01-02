@@ -157,7 +157,7 @@ test("missing Steam APIs never mean empty options", async () => {
   glob.SteamClient = { Apps: {} };
   assert.equal(await read(game), null);
   await assert.rejects(commit(game, "", "new"));
-  glob.backend = (name, id, user) => {
+  glob.backend = (name: string, id: number, user: number) => {
     assert.equal(user, 15);
     assert.equal(id, game.id);
     return "-dx12";

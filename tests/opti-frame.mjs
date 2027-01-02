@@ -33,8 +33,9 @@ w.backups = [
   {name:"decky-before-v10-22.zip", revision:"rev-22", version:"10.0.1", size:32768}
 ];
 const mockCall = api.callable;
-api.callable = method => method === "record_launch_options"
-  ? async (_path, value, _appid, expected) => { w.backup = {value, expected}; return {ok:true, recorded:true, value}; }
+api.callable = method => method === "switch_upscaler" ? () => new Promise(resolve => { w.switches.push(resolve); })
+  : method === "record_launch_options"
+  ? async (_path, value, _appid, expected) => { w.records=(w.records||0)+1; w.backup = {value, expected}; return {ok:true, recorded:true, value}; }
   : method === "get_game" ? async () => w.loseGame ? new Promise(resolve=>{w.releaseGame=resolve;}) : w.recoverableGame
   : method === "find_running_game" || method === "read_config" || method === "write_config" ? async (...args) => {
       if (!w.playReads) return mockCall(method)(...args);
@@ -99,6 +100,7 @@ api.callable = method => method === "record_launch_options"
   : method === "auto_install" || method === "install" ? async (...args) => {
       w.installCalls.push([method, ...args]);
       if(w.holdDownload) return new Promise(resolve=>{ w.finishDownload=resolve; });
+      if(w.reinstalled) return w.reinstalled();
       if(args[7] && args[7]!==w.latest)
         return {ok:false, error:"최신 v10 빌드가 변경되었습니다. 업데이트를 다시 확인하세요."};
       return {ok:false, error:"Test install stopped"};
@@ -155,6 +157,21 @@ void import("../src/opti/components/SetupChecklist").then(async ({SetupChecklist
       onChanged={()=>{w.manualRefresh=(w.manualRefresh||0)+1;}}/>;
     render();
   };
+  // A reinstall or version change that succeeds, and the game page reading it again.
+  w.showReinstall = (record) => {
+    let revision=1;
+    const key = "reinstall"+(w.reinstalls=(w.reinstalls||0)+1);
+    const show = () => {
+      const install = {installed:true, version:"0.9.5", revision:"r"+revision, path:detail.target, filename:plan.filename,
+        backed_up:[], extra_proxies:[], managed:true, launch_record:record===null ? {recorded:false,value:""} : {recorded:true,value:record}};
+      const candidates = [{path:detail.target, relative:".", executables:[], writable:true}];
+      view = <InstallPanel key={key} detail={{...detail,install,candidates}} appid="3489700" wiki={{plan,loading:false}}
+        onChanged={async()=>{show();}}/>;
+      render();
+    };
+    w.reinstalled = () => ({ok:true, version:"0.9.5", revision:"r"+ ++revision, filename:plan.filename});
+    show();
+  };
   w.showFolders = () => {
     const candidates = [".","Bin","ReadOnly"].map(relative=>({
       relative, path:relative==="."?detail.path:detail.path+"/"+relative,
@@ -183,11 +200,32 @@ void import("../src/opti/components/SetupChecklist").then(async ({SetupChecklist
     view = manual ? <InstallPanel {...props} wiki={{plan,loading:false}}/> : <SetupChecklist {...props} plan={plan} onReloadPlan={()=>{}}/>;
     render();
   };
-  w.showFsr4 = async () => {
+  w.showFsr4 = async (anticheat) => {
     const {Fsr4Panel} = await import("../src/opti/components/Fsr4Panel");
     w.fsr4={build:"bundled",calls:[]};
-    w.renderFsr4=locked=>{view=<Fsr4Panel targetDir="/games/test" gameName="Game" sources={[]} gpu={undefined} locked={locked} onChanged={()=>{}}/>;render();};
+    const shown="fsr4-"+(w.fsr4Shown=(w.fsr4Shown||0)+1);
+    w.renderFsr4=locked=>{view=<Fsr4Panel key={shown} targetDir="/games/test" gameName="Game" sources={[]} gpu={undefined} locked={locked} anticheat={anticheat} onChanged={()=>{}}/>;render();};
     w.renderFsr4(false);
+  };
+  w.showUpscaler = async () => {
+    const {BasicPanel} = await import("../src/opti/components/BasicPanel");
+    const live = {attached:true,state:"ready",asi_installed:true,can_switch_upscaler:true,upscaler:"fsr22",backend_entries:1,live_keys:[]};
+    w.switches=[];
+    w.renderUpscaler=(upscaler,targetDir="/games/test")=>{
+      view=targetDir && <BasicPanel values={{Upscalers:{Dx12Upscaler:upscaler}}} live={live} targetDir={targetDir} onApply={()=>{}}/>;
+      render();
+    };
+    w.renderUpscaler("auto");
+  };
+  w.showQuestion = async () => {
+    const {useConfirmation} = await import("../src/eclipse/controls");
+    const {ConfirmModal} = DFL;
+    w.accepted=0;
+    const Question = ({subject}) => {
+      const confirm=useConfirmation(subject);
+      return <button onClick={()=>confirm((ok,cancel)=><ConfirmModal strTitle="질문" strOKButtonText="확인" strCancelButtonText="취소" onOK={ok} onCancel={cancel}/>,()=>{++w.accepted;})}>열기</button>;
+    };
+    w.renderQuestion=subject=>{view=<Question subject={subject}/>;render();};
   };
   w.showPending = async () => {
     const { QuickPanel } = await import("../src/opti/components/QuickPanel");
@@ -261,17 +299,53 @@ const confirmations = async (page) => {
     await page.evaluate(m => window.showAntiCheat(m, true), manual);
     await btn("그래도 설치").click();
     assert.equal(await calls(), before);
+    // It opens on Cancel, so pressing A or Enter again never installs.
+    const focused = () => page.evaluate(() => document.activeElement?.textContent);
+    for (const key of ["Enter", "Space", "Escape"]) {
+      await open();
+      assert.equal(await focused(), "취소");
+      await page.keyboard.press(key);
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await page.waitForTimeout(50);
+      assert.equal(await calls(), before);
+    }
     await open();
-    await btn("그래도 설치").click();
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(), "그래도 설치");
+    await page.keyboard.press("Enter");
     await page.getByText("Test install stopped").first().waitFor();
     assert.equal(await calls(), before + 1);
+  }
+  // The faster Lite builds show the same warning inside their own question.
+  const lite = () => page.evaluate(() => window.fsr4.calls.length);
+  for (const found of [[{ name: "HoYoKProtect", path: "HoYoKProtect.sys" }], undefined]) {
+    await page.evaluate((a) => window.showFsr4(a), found);
+    for (const name of ["화질 동일 빌드 적용", "속도 우선 빌드 적용"]) {
+      await btn(name).click();
+      assert.equal(await page.getByText("안티치트 파일 발견: HoYoKProtect").count(), found ? 1 : 0);
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), found ? "취소" : "다운로드 및 적용");
+      await page.keyboard.press(found ? "Enter" : "Escape");
+      await page.getByRole("dialog").waitFor({ state: "detached" });
+      await page.waitForTimeout(50);
+      assert.equal(await lite(), 0);
+    }
+    if (!found) continue;
+    await btn("화질 동일 빌드 적용").click();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await btn("기본 업스케일러 복원").waitFor();
+    assert.equal(await lite(), 1);
+    await btn("기본 업스케일러 복원").click(); // Nothing risky about going back.
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), "복원");
+    await page.keyboard.press("Escape");
   }
   await page.evaluate(() => window.showFsr4());
   await btn("화질 동일 빌드 적용").click();
   await btn("취소").click();
   await btn("속도 우선 빌드 적용").click();
+  // Starting the game withdraws the question instead of leaving a dead button.
   await page.evaluate(() => window.renderFsr4(true));
-  await btn("다운로드 및 적용").click();
+  await btn("다운로드 및 적용").waitFor({ state: "detached" });
   assert.equal(await page.evaluate(() => window.fsr4.calls.length), 0);
   await page.evaluate(() => window.renderFsr4(false));
   await btn("화질 동일 빌드 적용").click();
@@ -279,6 +353,127 @@ const confirmations = async (page) => {
   assert.equal(await btn("현재 사용 중").isDisabled(), true);
   await btn("기본 업스케일러 복원").waitFor();
   assert.deepEqual(await page.evaluate(() => window.fsr4.calls), [["/games/test", "cyboman-4.1.2l-exact-x", "sdk-bundled", false]]);
+  await page.close();
+};
+const launchQuestions = async (page) => {
+  const btn = (name) => page.getByRole("button", { name, exact: true });
+  const question = page.getByText("Steam 시작 옵션을 설정할까요?");
+  await page.waitForFunction(() => !!window.showReinstall);
+  await page.evaluate(() => {
+    window.writes = [];
+    window.options = {};
+    // Steam answers once and then reports every change, which is what confirms a save.
+    const listeners = new Set();
+    const now = () => ({ strLaunchOptions: window.options[window.g_AccountID] ?? "%command%" });
+    window.SteamClient.Apps.RegisterForAppDetails = (_id, reply) => {
+      listeners.add(reply);
+      queueMicrotask(() => listeners.has(reply) && reply(now()));
+      return { unregister: () => listeners.delete(reply) };
+    };
+    window.SteamClient.Apps.SetAppLaunchOptions = (_id, value) => {
+      window.writes.push([window.g_AccountID, value]);
+      window.options[window.g_AccountID] = value;
+      queueMicrotask(() => listeners.forEach((reply) => reply(now())));
+    };
+  });
+  const state = () => page.evaluate(() => [window.writes.length, window.records || 0, window.installCalls.length]);
+  const reinstall = async (account, options, record) => {
+    await page.evaluate(([account, options, record]) => {
+      window.g_AccountID = account;
+      if (options !== undefined) window.options[account] = options;
+      window.showReinstall(record);
+    }, [account, options, record]);
+    await page.waitForTimeout(400); // the version and launch options load first
+    const before = await state();
+    await page.getByRole("button", { name: "재설치: dxgi.dll", exact: true }).click();
+    await page.waitForFunction((n) => window.installCalls.length === n, before[2] + 1);
+    return before;
+  };
+  const silent = async () => {
+    await page.waitForTimeout(600);
+    assert.equal(await question.count(), 0);
+  };
+  // A real change still needs an answer, and keeps what the user had.
+  const own = "~/.lsfg %command% -keep";
+  let before = await reinstall(42, own, own);
+  await question.waitFor();
+  await btn("나중에").click();
+  await silent();
+  assert.deepEqual((await state()).slice(0, 2), before.slice(0, 2));
+  await reinstall(42, undefined, own);
+  await question.waitFor();
+  await btn("자동으로 설정").click();
+  await page.waitForFunction(() => window.writes.length === 1);
+  const applied = await page.evaluate(() => window.options[42]);
+  assert.match(applied, /dxgi=n,b/);
+  assert.ok(applied.endsWith(own), applied);
+  // Confirmed by Steam: no save is left open that would hide a later question.
+  await page.waitForFunction(() => !Object.keys(localStorage).some((key) => key.endsWith(":saving")));
+  await page.waitForTimeout(300);
+  // Every later version change finds it in place.
+  for (let i = 0; i < 2; i++) {
+    before = await reinstall(42, undefined, own);
+    await silent();
+    assert.deepEqual((await state()).slice(0, 2), before.slice(0, 2));
+  }
+  // The answer of one account says nothing about another one.
+  await reinstall(43, own, own);
+  await question.waitFor();
+  await btn("나중에").click();
+  assert.equal(await page.evaluate(() => window.options[43]), own);
+  // Set by hand before: no question and no Steam edit, but a backup, so that removing OptiScaler leaves it alone.
+  const manual = applied.replace("-keep", "-mine");
+  before = await reinstall(44, manual, null);
+  await page.waitForFunction((n) => window.records === n, before[1] + 1);
+  await silent();
+  assert.equal(await page.evaluate(() => window.backup.value), manual);
+  assert.equal((await state())[0], before[0]);
+  // Changed by the user since: that is a change again.
+  await reinstall(44, "%command% -mine", manual);
+  await question.waitFor();
+  await btn("나중에").click();
+  assert.equal((await state())[0], before[0]);
+  await page.close();
+};
+const staleChoices = async (page) => {
+  const btn = (name) => page.getByRole("button", { name, exact: true });
+  const count = (name) => page.evaluate((key) => window[key].length ?? window[key], name);
+  await page.waitForFunction(() => !!window.showUpscaler);
+  await page.evaluate(() => window.showUpscaler());
+  const now = btn("다시 시작하지 않고 지금 전환");
+  const pick = () => page.locator("select").first().selectOption("xess");
+  // The offer needs the choice to be in the file, and goes when the write is undone.
+  await pick();
+  assert.equal(await now.count(), 0);
+  await page.evaluate(() => window.renderUpscaler("xess"));
+  await now.waitFor();
+  await page.evaluate(() => window.renderUpscaler("auto"));
+  await now.waitFor({ state: "detached" });
+  // Two presses before a render are one request, and a late error stays with its game.
+  await page.evaluate(() => window.renderUpscaler("xess"));
+  await now.evaluate((button) => { button.click(); button.click(); });
+  await btn("전환 중…").waitFor();
+  assert.equal(await count("switches"), 1);
+  await page.evaluate(() => window.renderUpscaler("xess", "/games/other"));
+  await btn("전환 중…").waitFor({ state: "detached" });
+  await page.evaluate(() => window.switches[0]({ ok: false, error: "late switch error" }));
+  await page.waitForTimeout(50);
+  assert.equal(await page.getByText("late switch error").count(), 0);
+  assert.equal(await now.count(), 0);
+
+  // Reading the same game again keeps a question open. Another revision closes it.
+  await page.evaluate(() => window.showQuestion());
+  const show = (revision) => page.evaluate((r) => window.renderQuestion({ appid: "1", revision: r }), revision);
+  await show("a");
+  await btn("열기").click();
+  await show("a");
+  await page.getByRole("dialog").waitFor();
+  await show("b");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await btn("열기").click();
+  await show("b");
+  await btn("확인").click();
+  assert.equal(await count("accepted"), 1);
   await page.close();
 };
 const browser = await chromium.launch({
@@ -301,7 +496,7 @@ try {
     await page.addScriptTag({ content: app });
     return page;
   };
-  await confirmations(await openPage());
+  await Promise.all([confirmations(await openPage()), launchQuestions(await openPage()), staleChoices(await openPage())]);
   const page = await openPage();
   const btn = (name) => page.getByRole("button", { name, exact: true });
   const mako = btn("MAKO"),
@@ -978,6 +1173,16 @@ try {
   await page.getByText("DLL 변경 감지").waitFor();
   await page.evaluate(()=>window.releaseGame({install:{installed:true}}));
   await page.getByText("/games/test/dxgi.dll").waitFor();
+  // A rollback that was refused stays visible until the files are right again.
+  const refused="중단된 작업의 저장 파일이 변경되어 복구하지 않았습니다. dxgi.dll · 복구 폴더 /games/test/.decky-aaaaaaaa";
+  assert.equal(await page.getByText("중단된 작업 복구 필요").count(),0);
+  await page.evaluate((text)=>{window.recoverableGame={...window.recoverableGame,recovery_error:text};},refused);
+  await btn("게임 정보 다시 읽기").click();
+  await page.getByText("중단된 작업 복구 필요").waitFor();
+  await page.getByText(refused).waitFor();
+  await page.evaluate(()=>{window.recoverableGame={...window.recoverableGame,recovery_error:null};});
+  await btn("게임 정보 다시 읽기").first().click();
+  await page.getByText("중단된 작업 복구 필요").waitFor({state:"detached"});
   assert.equal(await page.locator(".optiSubmit").count(),0);
   // A lost lookup and a lost INI read must both allow a manual retry.
   const writesBefore = await page.evaluate(()=>window.writes.length);

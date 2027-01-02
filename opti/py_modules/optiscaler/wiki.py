@@ -8,6 +8,7 @@ AsciiDoc detail page that names the exact proxy filename to install as.
 import difflib
 import hashlib
 import json
+import os
 import re
 import socket
 import ssl
@@ -187,9 +188,17 @@ class _ipv4_only:
         return False
 
 
-def _open(request, timeout, context, binary=False):
+# The largest file fetched through here is a 13 MB archive.
+DOWNLOAD_LIMIT = 64 * 1024 * 1024
+TEXT_LIMIT = 16 * 1024 * 1024
+
+
+def _open(request, timeout, context, binary=False, limit=None):
+    limit = limit or (DOWNLOAD_LIMIT if binary else TEXT_LIMIT)
     with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-        body = response.read()
+        body = response.read(limit + 1)
+    if len(body) > limit:
+        raise ValueError(f"response larger than {limit} bytes")
     return body if binary else body.decode("utf-8", errors="replace")
 
 
@@ -204,7 +213,7 @@ def _is_retryable(exc):
     return isinstance(exc, (ConnectionError, OSError))
 
 
-def _http_get(url, timeout=12, binary=False, require_verified=False):
+def _http_get(url, timeout=12, binary=False, require_verified=False, limit=None):
     global _ssl_context, _ssl_context_kind
 
     # Wiki page names contain characters such as U+2010 HYPHEN, which urllib
@@ -221,12 +230,12 @@ def _http_get(url, timeout=12, binary=False, require_verified=False):
         and only one of them is worth a second try.
         """
         try:
-            return _open(request, timeout, context, binary)
+            return _open(request, timeout, context, binary, limit)
         except Exception as exc:
             if _is_tls_error(exc) or not _is_retryable(exc):
                 raise
             with _ipv4_only():
-                return _open(request, timeout, context, binary)
+                return _open(request, timeout, context, binary, limit)
 
     if _ssl_context is not None and (
         not require_verified or _ssl_context.verify_mode == ssl.CERT_REQUIRED
@@ -260,7 +269,7 @@ def _http_get(url, timeout=12, binary=False, require_verified=False):
     raise last_error if last_error else urllib.error.URLError("no usable TLS context")
 
 
-def download(url, dest, timeout=90, *, require_verified=False):
+def download(url, dest, timeout=90, *, require_verified=True, limit=DOWNLOAD_LIMIT):
     """Fetch a binary file to `dest`, via the same transport the wiki uses.
 
     It lives here, in the module about the compatibility list, because the
@@ -271,19 +280,30 @@ def download(url, dest, timeout=90, *, require_verified=False):
 
     Written to a temporary file and moved into place, so a download that dies
     half way through leaves no half a DLL behind for the next run to trust.
+
+    Only a caller that compares the file with a pinned hash afterwards may pass
+    ``require_verified=False``.
     """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    body = _http_get(url, timeout=timeout, binary=True, require_verified=require_verified)
+    body = _http_get(url, timeout=timeout, binary=True, require_verified=require_verified, limit=limit)
     if not body:
         raise ValueError(f"empty response from {url}")
-    partial = dest.with_name(dest.name + ".part")
-    partial.write_bytes(body)
-    partial.replace(dest)
+    # Two downloads of the same file must not write into each other.
+    handle = tempfile.NamedTemporaryFile(dir=dest.parent, prefix=dest.name + ".", suffix=".part", delete=False)
+    partial = Path(handle.name)
+    try:
+        with handle:
+            handle.write(body)
+            handle.flush()
+            os.fsync(handle.fileno())
+        partial.replace(dest)
+    finally:
+        partial.unlink(missing_ok=True)
     return dest
 
 
-def download_json(url, timeout=20, *, require_verified=False):
+def download_json(url, timeout=20, *, require_verified=True):
     """Fetch and parse JSON over the same transport."""
     return json.loads(_http_get(url, timeout=timeout, require_verified=require_verified))
 

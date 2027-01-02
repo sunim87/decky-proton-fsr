@@ -189,7 +189,7 @@ function SavedFiles({game, remove, owner}: {game:Game; remove:(game:Game, revisi
     return ()=>{ live=false; };
   },[game,attempt,owner]);
   const available=files && files!=="error" && !files.busy && files.count>0 && files.revision;
-  const confirm=useConfirmation(available ? game : null);
+  const confirm=useConfirmation(available ? {game,files} : null);
   if (!files) return null;
   if (files==="error") return <DialogButton className="b flat" onClick={()=>retry(n=>n+1)}>다운로드 파일 다시 확인</DialogButton>;
   const shared=files.shared>0 && <span>{t("공유 파일 유지")} · {sizeLabel(files.shared)}</span>;

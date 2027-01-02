@@ -119,14 +119,14 @@ test("LocalFix6 Steam and low-ID shortcuts have distinct mod histories, pending 
   const raw=localStorage.getItem(normal);
   assert.ok(raw);
   const p=comboPlan(g,t.read(),t.read(),choice,st);
-  const a=eclipseChange(id,t.read(),spec,false,[t.read()],"task");
+  const a=eclipseChange(id,t.read(),spec,false,[t.read()],"task")!;
   a.stage();
   const intent=localStorage.getItem(normal+":saving");
   register(true);
   assert.equal(withoutOpti(id,original),undefined);
   assert.equal(optiRemoval(id,original).preserveOnly,true);
   await assert.rejects(commitCombo(sc,t.read(),p.text,false,15,null,p),/적용 기록/);
-  const b=eclipseChange(id,original,spec,false,[original],"task");
+  const b=eclipseChange(id,original,spec,false,[original],"task")!;
   b.stage();
   assert.ok(localStorage.getItem(shortcut+":saving"));
   b.finish();
@@ -665,7 +665,7 @@ test("Eclipse install preflight cannot race a write from another tab",async()=>{
   await exclusive(g.id,async()=>{
     assert.throws(()=>eclipseChange(id,t.read(),spec,false,[t.read()]),/다른 탭/);
   });
-  assert.ok(eclipseChange(id,t.read(),spec,false,[t.read()]).value.includes("version=n,b"));
+  assert.ok(eclipseChange(id,t.read(),spec,false,[t.read()])!.value.includes("version=n,b"));
   assert.equal(localStorage.length,0);
 });
 

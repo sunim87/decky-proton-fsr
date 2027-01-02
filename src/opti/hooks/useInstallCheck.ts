@@ -97,5 +97,5 @@ export function useInstallCheck<T>(props: InstallCheckProps, read: (path: string
       job?.end();
     }
   };
-  return { value, error, busy: busy || props.filesChanging, change, recheck: recheck ?? refresh };
+  return { value, error, busy: busy || props.filesChanging, state: id, change, recheck: recheck ?? refresh };
 }

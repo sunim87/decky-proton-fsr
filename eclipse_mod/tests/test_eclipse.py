@@ -84,7 +84,8 @@ class ManagerTests(unittest.TestCase):
         self.root.mkdir(parents=True)
         (self.root / 'game.exe').write_bytes(b'ORIGINAL')
         self.recipe = {'appid': '123', 'builds': ['456'], 'url': 'https://file.steamdeckbase.org/test.rar',
-                       'payload': 'Test', 'files': ['game.exe', 'mods/new.pak'], 'anchors': ['game.exe'], 'sha256': 'test'}
+                       'payload': 'Test', 'files': ['game.exe', 'mods/new.pak'], 'anchors': ['game.exe'],
+                       'version': '1.0', 'sha256': 'e' * 64, 'size': 7, 'unpacked_size': 1000}
         (self.plugin / 'recipes.json').write_text(json.dumps({'test': self.recipe}))
         (self.plugin / 'catalog.json').write_text(json.dumps([{'slug':'test', 'title':'Test', 'modFileUrl': self.recipe['url']}]))
         (steam / 'appmanifest_123.acf').write_text('"appid" "123" "name" "Test" "installdir" "Test Game" "buildid" "456"')

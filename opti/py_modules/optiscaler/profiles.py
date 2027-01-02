@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import installer, sdk_runtime
 from .constants import INI_NAME, MANIFEST_NAME, PROXY_FILENAMES
-from .inifile import IniFile
+from .inifile import IniFile, sync_directory
 from .schema import SCHEMA, _as_int, valid
 
 
@@ -132,6 +132,7 @@ def _store(path, data, names, verify):
             os.fsync(stream.fileno())
         verify()
         os.replace(name, path)
+        sync_directory(path.parent)
     finally:
         Path(name).unlink(missing_ok=True)
 

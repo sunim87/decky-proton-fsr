@@ -233,6 +233,62 @@ class IniNames(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len((await self.save(change(CARDS, "")))["rejected"]), 1)
         self.assertEqual(self.ini.read_bytes(), before)
 
+    async def test_a_value_set_for_v10_alone_does_not_stay_in_0_9_5(self):
+        """The driver DLL stays blocked only if that is what the user asked for."""
+        name = ("FSR", "Fsr4DoNotLoadAmdxc64")
+        lite = [change(("Upscalers", "Dx12Upscaler"), "ffx"), change(("FSR", "Fsr4GpuSupport"), "4"),
+                change(("FSR", "Fsr4Model"), "3"), dict(change(name, "true"), automatic=True)]
+        # Before v10, edits in v10, what v10 must read, what 0.9.5 must read again.
+        for before, edits, during, after in (
+                ("auto", [], "true", "auto"),
+                ("true", [], "true", "true"),
+                ("false", [], "false", "false"),
+                ("auto", [[change(name, "false")]], "false", "false"),
+                ("auto", [[change(name, "true")]], "true", "true"),
+                ("auto", [[change(name, "false")], [change(name, "true")]], "true", "true"),
+                ("auto", [[change(name, "auto")]], "auto", "auto"),
+                ("auto", [lite], "true", "auto"),
+                ("true", [lite], "true", "true"),
+                ("auto", [[change(name, "auto")], lite], "true", "auto"),
+                ("false", [lite], "true", "false"),
+                ("auto", [[change(RESHADE, "true")]], "true", "auto")):
+            with self.subTest(before=before, edits=[len(e) for e in edits], after=after):
+                self.home = self.home / "next"
+                self.home.mkdir()
+                self.api = backend(self.home)
+                self.install(STABLE)
+                if before != "auto":
+                    await self.save(change(name, before))
+                stable = self.ini.read_bytes()
+                self.install(EARLIER)
+                for items in edits:
+                    self.assertEqual((await self.save(*items))["rejected"], [])
+                self.assertEqual((await self.values())["FSR"][name[1]], during)
+                self.install(LATEST)  # An update keeps the file, and with it where the value came from.
+                self.assertEqual((await self.values())["FSR"][name[1]], during)
+                self.install(STABLE)
+                self.assertEqual(self.lines(name[1]), [name[1] + "=" + after])
+                self.assertNotIn(b"Decky set", self.ini.read_bytes())
+                if not edits or edits == [lite]:
+                    self.assertEqual(self.ini.read_bytes(), stable)
+
+    async def test_the_origin_of_a_value_survives_a_reset_and_other_tools(self):
+        name = ("FSR", "Fsr4DoNotLoadAmdxc64")
+        self.install(LATEST)
+        await self.save(change(name, "false"))
+        self.assertTrue((await self.api.reset_config(str(self.game)))["ok"])
+        self.assertEqual(self.lines(name[1]), [name[1] + " = true"])
+        # Another program writes the file without the spaces, and leaves comments.
+        self.replace(name[1] + " = true", name[1] + "=true")
+        self.install(STABLE)
+        self.assertEqual(self.lines(name[1]), [name[1] + "=auto"])
+        # A note removed by hand, or a file written by an earlier plugin version: nobody knows, so it stays.
+        self.install(LATEST)
+        note, = [line for line in self.ini.read_bytes().decode().splitlines() if line.startswith("; Decky set")]
+        self.replace(note, ";")
+        self.install(STABLE)
+        self.assertEqual(self.lines(name[1]), [name[1] + "=true"])
+
     async def test_stable_update_leaves_a_v10_only_choice_alone(self):
         self.install(STABLE)
         self.replace("[Menu]", "[Menu]\nCustomTabCards=theme\nOldName=1")

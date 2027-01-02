@@ -10,6 +10,29 @@ import ResortableList from "./ResortableList";
 import { LocalizationManager, localizeStrEnum } from "../i18n";
 import { ColorPickSlider } from "./ColorPickSlider";
 
+const ParamOrderList: FC<{ paramName: ParamName; level: number; target: ReturnType<typeof Settings.getSettings> }> = ({ paramName, level, target }) => {
+  const [sortList,setsortList] = useState(Settings.getSortParamList(Settings.getSettingsIndex()));
+  useEffect(() => {
+    const updateEvent = () => {
+      setsortList(Settings.getSortParamList(Settings.getSettingsIndex()));
+    };
+    Settings.settingChangeEventBus.addEventListener(paramName, updateEvent);
+    return () => {
+      Settings.settingChangeEventBus.removeEventListener(paramName, updateEvent);
+    };
+  }, []);
+  return (
+    <ResortableList initialArray={sortList.map((data)=>{
+      return {label: LocalizationManager.getString(data.toggle.label as localizeStrEnum),value:data.name};
+    })}
+    onArrayChange={(newArray)=>{
+      if (!Settings.canEdit(level,target)) return;
+      setsortList(newArray.map(entry=>sortList.find(item=>item.name===entry.value)!));
+      Settings.setParamOrder(level,newArray.map(entry=>entry.value as ParamName));
+    }}/>
+  );
+};
+
 const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: number}> = ({ paramName, patch, patchIndex}) => {
 
   const level = Settings.getSettingsIndex();
@@ -145,28 +168,7 @@ const ParamPatchItem: FC<{ paramName: ParamName, patch: ParamPatch; patchIndex: 
     case ParamPatchType.resortableList:
       switch(patch.args[0]){
         case(ResortType.paramOrder):
-          const [sortList,setsortList] = useState(Settings.getSortParamList(Settings.getSettingsIndex()));
-          useEffect(() => {
-            const updateEvent = () => {
-              setsortList(Settings.getSortParamList(Settings.getSettingsIndex()));
-            };
-            Settings.settingChangeEventBus.addEventListener(paramName, updateEvent);
-            return () => {
-              Settings.settingChangeEventBus.removeEventListener(paramName, updateEvent);
-            };
-          }, []);
-          return (
-            <>
-                <ResortableList initialArray={sortList.map((data)=>{
-                  return {label: LocalizationManager.getString(data.toggle.label as localizeStrEnum),value:data.name};
-                })}
-                onArrayChange={(newArray)=>{
-                  if (!Settings.canEdit(level,target)) return;
-                  setsortList(newArray.map(entry=>sortList.find(item=>item.name===entry.value)!));
-                  Settings.setParamOrder(level,newArray.map(entry=>entry.value as ParamName));
-                }}/>
-            </>
-          );
+          return <ParamOrderList paramName={paramName} level={level} target={target}/>;
         default:
           return <></>
       }

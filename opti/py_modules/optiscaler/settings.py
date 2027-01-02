@@ -7,6 +7,8 @@ import tempfile
 import threading
 from pathlib import Path
 
+from .inifile import sync_directory
+
 
 def _unique_object(pairs):
     # A normal JSON load quietly drops earlier keys, including per-game pins.
@@ -102,8 +104,13 @@ class Settings:
         for key in ("game_targets", "wiki_entries"):
             merged[key] = {
                 k: v for k, v in merged[key].items()
-                if _valid_text(v)
+                if _valid_text(k) and _valid_text(v)
             }
+        expanded = merged["expanded_libraries"]
+        merged["expanded_libraries"] = ([path for path in expanded if _valid_text(path)]
+                                        if isinstance(expanded, list) else [])
+        if not _valid_text(merged["last_library"]):
+            merged["last_library"] = None
         libraries = merged["custom_libraries"]
         visible = {}
         if isinstance(libraries, list):
@@ -151,6 +158,7 @@ class Settings:
             if self._read() != self._source:
                 raise OSError("저장 중 설정 파일이 변경되었습니다. 다시 읽은 후 시도하세요.")
             tmp.replace(self.path)
+            sync_directory(self.path.parent)
             self._accept(data, encoded)
         finally:
             tmp.unlink(missing_ok=True)

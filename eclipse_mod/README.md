@@ -9,7 +9,7 @@ Open **Decky Proton FSR → Eclipse** to download, install, or remove optimizati
 ## Features
 
 - Find games in your Steam libraries, including games on microSD cards and non-Steam shortcuts. Eclipse hides tools such as Proton, Steam Linux Runtime, Steamworks Common Redistributables, and ProtonPlus.
-- Choose from 62 mod releases for 60 games in v0.1.13. You can restore the original files after installing a mod.
+- Choose from 62 mod releases for 60 games in v0.1.14. You can restore the original files after installing a mod.
 - Track overall progress and see which files Eclipse is downloading, backing up, or copying for each game.
 - Apply any required launch options and Proton DLL settings, then restore the previous settings when you remove a mod.
 - Select **Refresh games and releases** to get the latest catalog and verified installation rules. Once a mod is verified, you can install it without reinstalling the plugin.

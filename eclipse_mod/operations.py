@@ -161,8 +161,15 @@ def selected_game(manager, appid, slug, owner):
     return game
 
 
+def check_rule(manager, slug, recipe):
+    """Looking up a game can replace the rules, if the cached list became unreadable."""
+    if manager.recipes.get(slug) != recipe:
+        raise ValueError('배포 파일과 검증된 설치 규칙이 일치하지 않습니다. 배포 목록을 새로고침하세요.')
+
+
 def check_install(manager, game, slug, roots, recipe, owner):
     current = selected_game(manager, game['appid'], slug, owner)
+    check_rule(manager, slug, recipe)
     if not current or current.get('mod_slug') != slug or not current.get('can_install'):
         raise ValueError('설치 조건이 변경되었습니다. 목록을 새로고침하세요.')
     if any(game.get(key) != current.get(key) for key in ('build', 'source', 'path', 'shortcut_root')):
@@ -188,6 +195,7 @@ def prepare_plans(assets, roots):
     for entry in recipe.get('prefix_copies', []):
         add_plan(plans, roots, (0, entry['source']), 'prefix', entry['path'])
     root = roots['game']
+    removed = set()
     for removal in recipe.get('remove', []):
         if 'glob' in removal:
             folder = inside(root, removal['folder'])
@@ -195,7 +203,9 @@ def prepare_plans(assets, roots):
         else:
             targets = [inside(root, removal['path'])]
         for target in targets:
-            if target.is_file():
+            # Two patterns may match the same file. It is still removed only once.
+            if target.is_file() and target not in removed:
+                removed.add(target)
                 add_plan(plans, roots, None, 'game', target.relative_to(root).as_posix(), 'remove')
     for plan in plans.values():
         plan['identity'] = file_identity(plan['target'])
@@ -294,6 +304,13 @@ def reusable_backup(path, entry):
         return False
 
 
+def original_intact(roots, entry):
+    try:
+        return digest(target_path(roots[entry['scope']], entry['path'], entry['scope'])) == entry['original']
+    except (OSError, ValueError):
+        return False
+
+
 def drop_stale_temps(folder):
     """Remove half-written copies of an earlier backup that was cut short."""
     for path in folder.glob('.decky-eclipse-*.tmp'):
@@ -341,6 +358,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
     work = None
     wrote_journal = False
     backups_started = []
+    reused_backups = []
     archives = []
     assets = []
     try:
@@ -355,6 +373,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         if not game.get('can_install'):
             raise ValueError(game.get('blocked_reason') or game['support_reason'])
         current = next(i for i in manager.catalog()['items'] if i['slug']==slug)
+        check_rule(manager, slug, recipe)
         if not current['supported']:
             raise ValueError('배포 파일과 검증된 설치 규칙이 일치하지 않습니다. 배포 목록을 새로고침하세요.')
         mismatch=bool(recipe.get('builds') and game.get('source')!='shortcut' and game['build'] not in recipe['builds'])
@@ -397,6 +416,9 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         extracted = []
         for n,asset in enumerate(assets):
             dest=work/f'extracted-{n}';dest.mkdir()
+            # The rule states the exact size. All archives together then stay
+            # within the space reserved above, whose margin is not for them.
+            manager.extraction_limit=unpacked_bytes([asset])
             manager.extraction_files=[asset['payload']+'/'+p for p in asset['files']]
             manager.extract_percent=68+7*n/len(assets)
             manager.extract(archives[n], dest)
@@ -457,6 +479,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 if reusable_backup(b, entry):
                     entry['backup_identity'] = list(file_identity(b))
                     backups_started.append(entry)
+                    reused_backups.append(entry)
                     copied += b.stat().st_size
                     continue
                 try:
@@ -504,6 +527,7 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                     check_install(manager, game, slug, roots, recipe, owner)
                     checked = time.monotonic()
                 manager.update('apply','원본 파일 제외 중 · '+target.name)
+                check_rule(manager, slug, recipe)
                 verify_backup(entry)
                 verify_journal(journal, journal_identity)
                 verify_target(roots, entry, plan['identity']).unlink(missing_ok=True)
@@ -516,11 +540,13 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
                 if time.monotonic() - checked >= 1:
                     check_install(manager, game, slug, roots, recipe, owner)
                     checked = time.monotonic()
+                check_rule(manager, slug, recipe)
                 verify_backup(entry)
                 verify_journal(journal, journal_identity)
                 verify_target(roots, entry, plan['identity'])
                 os.chmod(tmp,entry['mode']);os.replace(tmp,target)
         verify_journal(journal, journal_identity)
+        check_rule(manager, slug, recipe)
         if state.get('launch_spec'):
             wait_for_launch(journal, state, 'install_launch_pending')
             manager.update('launch','Steam 시작 옵션 적용 중',99)
@@ -555,7 +581,9 @@ def apply(manager, slug, appid, launch_before=None, allow_build_mismatch=False, 
         return {'ok':False,'error':str(exc)+rollback}
     finally:
         if backups_started and not wrote_journal and not journal.exists():
-            cleanup_backups(journal, backups_started, state)
+            # A copy from an earlier attempt may be the only one left by now.
+            kept = [entry for entry in reused_backups if not original_intact(roots, entry)]
+            cleanup_backups(journal, [entry for entry in backups_started if entry not in kept], state)
         if work is not None and work.exists() and not work.is_symlink() and work.resolve().is_relative_to(manager.runtime.resolve()):
             try:
                 shutil.rmtree(work)

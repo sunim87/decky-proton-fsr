@@ -1,18 +1,23 @@
 {
   "name": "decky-proton-fsr",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "repository": "https://github.com/sunim87/decky-proton-fsr",
   "private": true,
   "description": "Configure FSR 4.1.2, MAKO or LSFG-VK frame generation, OptiScaler, Eclipse mods and a performance overlay for each game.",
   "type": "module",
+  "engines": {
+    "node": ">=22.8"
+  },
   "scripts": {
     "build": "tsc --noEmit && rollup -c",
-    "test": "node scripts/test.mjs && python -m unittest discover -s tests && python -m unittest discover -s eclipse_mod/tests",
+    "test": "tsc -p tsconfig.tests.json && node scripts/test.mjs && python scripts/test_python.py",
     "preview": "node scripts/preview.mjs",
     "preview:languages": "node scripts/preview.mjs --languages",
-    "verify": "npm run package && npm run preview && python scripts/verify_overlay.py",
+    "verify": "npm run package && npm run test:browser && python scripts/verify_overlay.py",
     "format": "prettier --write --print-width 110 src tests/*.ts tests/*.tsx scripts/*.mjs",
-    "package": "npm run build && npm test && python scripts/package_plugin.py"
+    "package": "npm run build && npm test && python scripts/package_plugin.py",
+    "test:browser": "node scripts/browser.mjs",
+    "coverage": "node scripts/test.mjs --coverage && python scripts/coverage.py"
   },
   "dependencies": {
     "@decky/api": "1.1.3",
@@ -25,6 +30,7 @@
   "devDependencies": {
     "@decky/rollup": "1.0.2",
     "@decky/ui": "^4.11.0",
+    "@types/node": "^24.19.5",
     "@types/react": "19.1.1",
     "@types/react-dom": "19.1.1",
     "esbuild": "^0.28.2",

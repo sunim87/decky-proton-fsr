@@ -9,11 +9,14 @@ class Plugin:
     @property
     def service(self):
         if not hasattr(self, "_opti"):
+            home = getattr(decky, "DECKY_USER_HOME", None) or decky.HOME
+            settings = (getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None)
+                        or os.path.join(home, "homebrew/settings/Decky Proton FSR"))
             self._opti = OptiScalerService(
                 plugin_dir=os.path.dirname(__file__),
-                settings_dir=os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "optiscaler"),
+                settings_dir=os.path.join(settings, "optiscaler"),
                 runtime_dir=os.path.join(decky.DECKY_PLUGIN_RUNTIME_DIR, "optiscaler"),
-                home=getattr(decky, "DECKY_USER_HOME", None) or decky.HOME,
+                home=home,
                 logger=decky.logger,
             )
             if hasattr(self,"_mods_lock"):

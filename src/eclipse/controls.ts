@@ -10,11 +10,13 @@ export function sizeLabel(bytes: number) {
 // the transfer token or game version it was opened for.
 export function useConfirmation(subject: object | string | null) {
   const pending=useRef<ReturnType<typeof showModal>|null>(null);
+  // Reading the same state again creates an equal object. Only different content counts.
+  const content=subject && typeof subject==='object' ? JSON.stringify(subject) : subject;
   useLayoutEffect(()=>()=>{
     const previous=pending.current;
     pending.current=null;
     previous?.Close();
-  },[subject]);
+  },[content]);
   return (render:(ok:()=>void,cancel:()=>void)=>ReactNode, accept:()=>void) => {
     if (!subject || pending.current) return;
     const decide=(accepted:boolean)=>{

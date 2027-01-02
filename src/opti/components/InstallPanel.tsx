@@ -137,8 +137,9 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   const job = useRef<GameJob | undefined>(undefined);
   const setBusy = (value: boolean) => {
     setParentBusy(value);
-    if (value) job.current = onWorking?.();
-    else job.current?.end();
+    // A job whose reference is lost could only end by its time limit.
+    job.current?.end();
+    job.current = value ? onWorking?.() : undefined;
   };
   const versionPanel = useReleasePanel(releaseChoice, detail, target, parentBusy || working || running || savingConfig,
     onChanged, JSON.stringify([filename, preserveIni, optipatcher, writable]), preserveIni);
@@ -362,6 +363,15 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
         shown = {current, value:previewOpti(appid,current,{wanted:launchOption},steamOwner)};
       } catch (err) {
         toaster.toast({title:"시작 옵션 확인 필요", body:err instanceof Error ? err.message : String(err)});
+        return;
+      }
+      if (shown.value === shown.current) {
+        // Steam already has it, so there is nothing to approve. Without a backup
+        // a removal would take the user's own option for one this plugin added.
+        if (!detail.install.launch_record?.recorded) {
+          try { await backupLaunchOptions(appid, target, shown.current, filename, detail.install.revision); }
+          catch (err) { if (operation.current === id) toaster.toast({title:"시작 옵션 확인 필요", body:String(err)}); }
+        }
         return;
       }
     }

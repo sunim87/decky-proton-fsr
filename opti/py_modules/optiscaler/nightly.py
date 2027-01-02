@@ -40,6 +40,7 @@ DISK = "OptiScaler v10 준비에 실패했습니다. 저장 공간과 권한을 
 CANCELLED = "OptiScaler v10 다운로드를 취소했습니다."
 CHANGED = "최신 v10 빌드가 변경되었습니다. 업데이트를 다시 확인하세요."
 OLDER = "GitHub 빌드가 설치하거나 저장한 v10보다 이전 버전입니다. 기존 파일을 유지합니다."
+UNKNOWN = "설치된 v10의 버전을 확인할 수 없어 업데이트를 중단했습니다. 기존 파일을 유지합니다."
 BUSY = "이 설치 요청은 이미 처리 중이거나 완료되었습니다."
 CONFLICT = "INT8로 제한된 GPU에서는 FP8을 선택할 수 없습니다. GPU 지원 설정 또는 모델을 변경하세요."
 STALE = "임시 다운로드가 변경되었습니다. 새로고침 후 다시 확인하세요."
@@ -153,8 +154,12 @@ def _latest(releases):
     if not isinstance(releases, list):
         raise ValueError(NO_RELEASE)
     # Nightlies are prereleases, so /releases/latest does not identify them.
+    # An older build that was published again must not pass for the newest.
+    def age(release):
+        dated = re.fullmatch(r"nightly-([0-9]{8})", str(release.get("tag_name", "")))
+        return dated[1] if dated else "", str(release.get("published_at", ""))
     for item in sorted((r for r in releases if isinstance(r, dict) and r.get("draft") is False),
-                       key=lambda r: str(r.get("published_at", "")), reverse=True):
+                       key=age, reverse=True):
         tag = item.get("tag_name")
         if not isinstance(tag, str) or not re.fullmatch(r"nightly-[0-9]{8}", tag):
             continue
@@ -223,11 +228,27 @@ def latest():
     return _latest(releases)
 
 
+def _build_order(version):
+    """Release number, build date and number of the prerelease. The last two are None if not stated."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)([-.][A-Za-z0-9.-]+)?(?:_(\d{8})_[a-fA-F0-9]+)?", version, re.ASCII)
+    if not match:
+        return None
+    pre = re.fullmatch(r"-pre(\d+)", match[4] or "", re.ASCII)
+    return tuple(map(int, match.groups()[:3])), match[5], int(pre[1]) if pre else None
+
+
 def check_build(installed, latest):
-    if isinstance(installed, str) and installed.startswith("10."):
-        current = re.search(r"_(\d{8})_[a-fA-F0-9]+$", installed)
-        if current and current[1] > latest.split("_")[-2]:
-            raise ValueError(OLDER)
+    if not isinstance(installed, str) or not installed.startswith("10."):
+        return
+    current, offered = _build_order(installed), _build_order(latest)
+    if not current or not offered:
+        raise ValueError(UNKNOWN)
+    # Without a date only the release number can tell which one is newer.
+    if current[0] > offered[0] or current[0] == offered[0] and (current[1] or "") > (offered[1] or ""):
+        raise ValueError(OLDER)
+    # Two builds of one day. Other suffixes have no order that could be relied on.
+    if current[:2] == offered[:2] and None not in (current[2], offered[2]) and current[2] > offered[2]:
+        raise ValueError(OLDER)
 
 
 def _stream(url, size, offset, job):

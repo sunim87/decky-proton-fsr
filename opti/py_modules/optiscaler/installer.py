@@ -20,7 +20,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 
 from . import fsr4build, live, recovery, schema, sdk_runtime, ref_menu
-from .inifile import SECTION_RE, IniConflict, IniFile, record_write
+from .inifile import SECTION_RE, IniConflict, IniFile, record_write, sync_directory
 from .payload import sha256
 from .constants import (
     OPTIPATCHER_NAME,
@@ -62,12 +62,7 @@ def patcher_rel(manifest):
     return f"OptiScaler/{PATCHER_REL}" if is_v10(manifest) else PATCHER_REL
 
 
-def _backup_name(name):
-    # Both layouts may displace a different DLL with the same basename.
-    path = Path(name)
-    if path.parts[0] == "OptiScaler" and path.suffix.lower() == ".dll":
-        return "--".join(path.parts)
-    return path.name
+_backup_name = recovery.backup_name
 
 
 def _nonempty_file(path):
@@ -722,6 +717,7 @@ def atomic_copy(source, destination, *, before_commit=None):
             # Signed release files may carry the Windows read-only attribute.
             os.chmod(destination, destination.stat().st_mode | stat.S_IWRITE)
         os.replace(name, destination)
+        sync_directory(destination.parent)
     finally:
         Path(name).unlink(missing_ok=True)
 
@@ -1274,6 +1270,8 @@ def _stock_lite_model(ini, manifest):
 def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_template=None):
     """Switch layouts using the destination template, never stale SDK paths."""
     from . import nightly
+    if preserve and not v10:
+        sdk_runtime.undo_v10_defaults(initial_ini)
     if preserve and (repairs := _channel_repairs(initial_ini, v10, initial_ini.to_dict())):
         initial_ini.update(repairs)
         if _matching_ini(initial_ini, v10):
@@ -1281,7 +1279,10 @@ def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_t
             initial_ini.save()
             return
     ini = _require_config(payload / INI_NAME)
-    ini.update(sdk_runtime.v10_defaults(target) if v10 else sdk_runtime.defaults_for(target))
+    if v10:
+        sdk_runtime.apply_v10_defaults(ini, target)
+    else:
+        ini.update(sdk_runtime.defaults_for(target))
     if preserve:
         available = ini.to_dict()
         previous = nightly.switch_names(initial_ini.to_dict(), v10)
@@ -1301,6 +1302,11 @@ def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_t
                         meta, value = nightly.setting(section, key, value, meta)
                 if meta and schema.valid(meta, value):
                     ini.set(section, key, value)
+                    if (section, key) == sdk_runtime.V10_ONLY:
+                        if (before := initial_ini.automatic(section, key)) is None:
+                            ini.keep(section, key)  # Chosen by the user, even if it is the same value.
+                        else:
+                            ini.set_automatic(section, key, before)
         fsr = previous.get("FSR", {})
         # Only explicit INT8 models have matching IDs. Zero means disabled
         # on 0.9.5 and FP8 on v10, so never copy it as a model number.
@@ -1450,24 +1456,41 @@ def _drop_stale(old_files, old_dirs, keep_files, keep_dirs, target, backups,
             del backups[name]
 
 
-def _snapshot_file(stage, source, destination):
-    # The installer writes through atomic replacement or rename, so a hard
-    # link retains the old inode without copying the SDK. Editors and games
-    # write into settings though, which would change a linked original too.
-    # The optional live module also writes in-place, and Windows can change
-    # read-only flags.
+_CAN_LINK = os.name != "nt"
+
+
+def _snapshot_file(stage, root, payload, source, destination):
+    """Copy a file into the snapshot, or link it if it is certainly replaceable.
+
+    A link shares its content with the file in the game. A write through a
+    snapshot left behind by a power loss would then also damage an original
+    that has since moved to the backup folder. So only unchanged files of our
+    own release are linked, which avoids copying the SDK, and our runtime logs.
+    The live module writes in-place, and Windows can change read-only flags.
+    """
     source = Path(source)
-    if os.name != "nt" and source.suffix.lower() in _LINKED and source.name != live.ASI_NAME:
-        try:
-            os.link(source, destination)
-            return
-        except OSError:
-            pass  # e.g. exFAT, or a game owned by another user
+    name = source.relative_to(root).as_posix()
+    if _CAN_LINK and source.name != live.ASI_NAME:
+        expected = payload.get(name)
+        if (sdk_runtime.digest(source) == expected if expected
+                else name in RUNTIME_ARTIFACTS and name.endswith(".log")):
+            try:
+                os.link(source, destination)
+                return
+            except OSError:
+                pass  # e.g. exFAT, or a game owned by another user
     recovery.copy_original(stage, source, Path(destination))
 
 
-# Large files nobody edits by hand. Logs only grow and need no older copy.
-_LINKED = {".dll", ".asi", ".exe", ".zip", ".log"}
+def _replaceable_files(root):
+    """Hashes of the release files an install recorded. Never of an original."""
+    manifest = read_manifest(root)
+    if not manifest or manifest.get("plugin") != "decky-optiscaler":
+        return {}
+    try:
+        return {name: value for name, value in _tracked_hashes(manifest).items() if isinstance(value, str)}
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return {}  # An unreadable record proves nothing. Copy everything.
 
 
 def _copy_bytes(path):
@@ -1522,6 +1545,11 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
     recovery.py can tell them from a game update if the process is cut off.
     """
     root = target.resolve()
+    # Inside another operation its own folder is there, and its rollback covers this one.
+    if not recovery.operation.get() and (stage := recovery.unfinished(root)):
+        # Half of that operation is still in place. Saving it as the game's own
+        # files would make the damage permanent.
+        raise ValueError(f"중단된 이전 작업을 먼저 복구하세요. 게임을 종료하고 게임 정보를 다시 여세요. 복구 폴더 {stage}")
     paths = []
     missing_parents = set()
     managed = {Path(n) for n in names}
@@ -1550,24 +1578,35 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
         with recovery.journal(stage, root) as ready:
             before = stage / recovery.SNAPSHOT
             previous = {}
+            save = partial(_snapshot_file, stage, root, _replaceable_files(root))
             for name in paths:
                 current, saved = root / name, before / name
                 if current.is_dir():
                     shutil.copytree(current, saved, symlinks=True,
-                                    copy_function=partial(_snapshot_file, stage))
+                                    copy_function=save)
                 elif current.is_file():
                     saved.parent.mkdir(parents=True, exist_ok=True)
                     previous[name] = current.stat()
-                    _snapshot_file(stage, current, saved)
+                    save(current, saved)
                 elif current.exists():
                     raise ValueError(f"설치 파일 형식을 확인하세요. {name}")
-            ready(paths, missing_parents, written)  # Nothing to roll back if this fails.
+            entry = ready(paths, missing_parents, written)  # Nothing to roll back if this fails.
             try:
                 yield stage
                 recovery.finished(stage)
             except Exception as exc:
                 failed = []
                 parked = {}
+                moves = []
+                returned = []
+                try:
+                    verified = recovery.check_snapshot(root, stage, entry)
+                except (OSError, ValueError) as damage:
+                    # The backup folder may hold the only good copy. Change and clean
+                    # up nothing, and leave the record for recovery.py.
+                    cleanup = False
+                    recovery.keep(stage, entry)
+                    raise RuntimeError(str(damage)) from exc
                 proven = recovery.proven(stage)
                 for index, name in enumerate(paths):
                     current, saved = root / name, before / name
@@ -1576,6 +1615,8 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
                     if isinstance(exc, IniConflict) and current == exc.path:
                         continue
                     try:
+                        if name.as_posix() in entry["files"] and not saved.exists():
+                            continue  # Checked above: the game still has this very content.
                         if current.exists():
                             old = previous.get(name)
                             if old:
@@ -1585,14 +1626,28 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
                                     continue
                             # Never recursively delete a game directory to make room.
                             _rollback_move(current, recovery.work(stage, str(index)))
+                            moves.append((current, recovery.work(stage, str(index))))
                             if name.as_posix() in (*PAYLOAD_DIRS, sdk_runtime.ONIMUSHA_SDK_DIR):
                                 parked[name] = recovery.work(stage, str(index))
                         if saved.exists():
                             current.parent.mkdir(parents=True, exist_ok=True)
                             _rollback_move(saved, current)
+                            moves.append((saved, current))
+                            returned.append(name)
                     except OSError as failure:
                         last_error = failure
                         failed.append(str(name))
+                # What counts is what the game has now, not what was read before the moves.
+                wrong = recovery.differing(root, stage, returned, verified)
+                if wrong:
+                    # As above: put everything back where it was, backups included.
+                    cleanup = False
+                    for source, destination in reversed(moves):
+                        with suppress(OSError):
+                            _rollback_move(destination, source)
+                    recovery.keep(stage, entry)
+                    raise RuntimeError(recovery.damaged(stage, wrong[0])) from exc
+                recovery.confirm(stage, entry)
                 # Check additions only after the active and original folders are both back.
                 for name, folder in parked.items():
                     try:
@@ -2026,6 +2081,8 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     ini_preserved = preserve_ini and _nonempty_file(ini_path)
     if ini_preserved and not selected_build and _stock_lite_model(initial_ini, old_manifest):
         initial_ini.save()
+    if ini_preserved and v10 and initial_ini.drop_stale_note(*sdk_runtime.V10_ONLY):
+        initial_ini.save()  # Edited by another program since. Later edits are the user's too.
     upgrading = bool(old_manifest) and not switching and not v10 and old_manifest.get("optiscaler_version") != version
     # A retained INI can outlive its manifest, or be replaced independently.
     if ((switching and old_manifest) or (ini_preserved and not _matching_ini(initial_ini, v10))

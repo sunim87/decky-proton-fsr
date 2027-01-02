@@ -68,6 +68,15 @@ def serve():
                         raise ValueError(f"{old!r} appears {text.count(old)} times")
                     (game / installer.INI_NAME).write_bytes(text.replace(old, new).encode())
                 reply = str(game)
+            elif method == "switch":
+                install(game.parent, args[0])
+                reply = str(game)
+            elif method == "edit":
+                text = (game / installer.INI_NAME).read_bytes().decode()
+                if text.count(args[0]) != 1:
+                    raise ValueError(f"{args[0]!r} appears {text.count(args[0])} times")
+                (game / installer.INI_NAME).write_bytes(text.replace(*args).encode())
+                reply = True
             elif method == "ini":
                 reply = (game / installer.INI_NAME).read_bytes().decode()
             elif method == "write_config":

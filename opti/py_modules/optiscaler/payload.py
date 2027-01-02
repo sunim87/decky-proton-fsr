@@ -97,7 +97,7 @@ def extract_archive(archive, dest, logger=None, member=None):
     Unpacking is not the same as trusting: callers here check the bytes that
     came out against a pinned hash before any of it goes near a game folder.
 
-    With ``member``, only that file is unpacked.
+    With ``member``, only that file is unpacked. ``dest`` must be new or empty.
     """
     def run(argv, log):
         return _run([*argv, member] if member else argv, log)
@@ -125,9 +125,10 @@ def _extract(archive, dest, run, logger, *, prepare=None, publish=None):
                 continue
             if publish:
                 publish(stage)
-            elif dest.exists():
-                shutil.copytree(stage, dest, dirs_exist_ok=True)
             else:
+                # Merging would let files of an earlier archive pass for this one.
+                if dest.exists():
+                    dest.rmdir()
                 stage.rename(dest)
             return dest
     if not errors:

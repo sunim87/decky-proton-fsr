@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {language, languages, systemLanguage, selectLanguage, selectedLanguage, storageKey, syncLanguage, recognizeLanguage} from "../src/locale/language";
 import { t } from "../src/locale";
 import {jsx} from "../src/locale/jsx-runtime";
@@ -10,6 +11,9 @@ import optiRollback from "../src/locale/optiRollback";
 import opti from "../src/locale/opti";
 import options from "../src/locale/options";
 import backend from "../src/locale/backend";
+import v10 from "../src/locale/v10";
+
+const catalogs = {backend,v10,options,opti,ui,eclipseSpace,hudScope,optiRollback};
 import { LocalizationManager, localizeStrEnum } from "../src/overlay/i18n";
 const w=globalThis as any;
 const db=new Map<string,string>();
@@ -103,7 +107,7 @@ test("localized display props preserve commands, literal game names, paths, call
 test("language packs provide four non-Korean variants and preserve dynamic placeholders",()=>{
   const fields=(s:string)=>[...new Set(s.match(/\{\d+\}/g) ?? [])].sort();
   for(const entries of [ui,opti,options,backend]) assert.ok(Object.keys(entries).length>300);
-  for(const entries of [ui,opti,options,backend,eclipseSpace,hudScope,optiRollback]){
+  for(const entries of Object.values(catalogs)){
     assert.ok(Object.keys(entries).length);
     for(const [source,values] of Object.entries(entries)){
       assert.equal(values.length,4,source);
@@ -115,8 +119,21 @@ test("language packs provide four non-Korean variants and preserve dynamic place
   }
 });
 
+test("every catalog is merged, and no two of them disagree about one message",()=>{
+  const index=readFileSync("src/locale/index.ts","utf8");
+  const merged=/const source[^=]*= \{([^}]*)\}/.exec(index)![1].match(/\w+/g);
+  assert.deepEqual([...merged!].sort(),Object.keys(catalogs).sort());
+  const owner=new Map<string,string>();
+  for (const [name,entries] of Object.entries(catalogs)) for (const key of Object.keys(entries)) {
+    // Rendering ignores surrounding and repeated spaces.
+    const normal=key.trim().replace(/\s+/g," ");
+    assert.equal(owner.get(normal),undefined,name+" repeats "+normal);
+    owner.set(normal,name);
+  }
+});
+
 test("all plugin-owned source messages localize while preserving dynamic values",()=>{
-  const catalog = {...backend,...options,...opti,...ui,...eclipseSpace,...hudScope,...optiRollback};
+  const catalog = Object.assign({},...Object.values(catalogs));
   for (const code of ["en","ja","zh-cn","zh-tw"] as const) {
     selectLanguage(code);
     for (const key of Object.keys(catalog)) {

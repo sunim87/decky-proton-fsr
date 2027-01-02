@@ -607,7 +607,7 @@ class Checks(Builds):
     async def test_the_request_is_verified_and_says_nothing_about_the_user(self):
         sent = []
 
-        def fake(request, timeout, context, binary=False):
+        def fake(request, timeout, context, binary=False, limit=None):
             sent.append((request, context))
             return json.dumps([release(NEWER)])
         patch.stopall()

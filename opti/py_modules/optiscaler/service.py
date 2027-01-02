@@ -581,11 +581,14 @@ class OptiScalerService:
         result = await self._run(work, not self._mutation_lock.locked())
         if isinstance(result, list):
             async with self._mutation_lock:
-                await self._commit_io(self._finish_interrupted, result)
+                problem = await self._commit_io(self._finish_interrupted, result)
             result = await self._run(work)
+            result["recovery_error"] = problem
         return result
 
     def _finish_interrupted(self, folders):
+        """Roll back what was cut off. Returns why something could not be, or None."""
+        problem = None
         for folder in folders:
             try:
                 installer.require_game_stopped(folder, "게임을 종료한 뒤 게임 정보를 다시 열어 주세요.")
@@ -594,6 +597,8 @@ class OptiScalerService:
             except Exception as exc:
                 # The journal stays, so the next visit can try again.
                 self.log.warning("Interrupted operation in %s was not rolled back: %s", folder, exc)
+                problem = problem or str(exc)
+        return problem
 
     async def find_running_game(self, appid, shortcut=None):
         """Resolve an app id to its game folder and install state.
@@ -1891,6 +1896,9 @@ class OptiScalerService:
     async def write_config(self, target_dir, changes, push_live=True, *, wiki_selection=None, wiki_snapshot=None, expected=None):
         """changes: [{section, key, value}] — value None/'' means 'auto'.
 
+        ``automatic: True`` marks a value that a preset brought along and the
+        user never saw. Without it every value counts as the user's choice.
+
         Only a list keeps '': OptiScaler reads it as nothing selected there.
 
         ``push_live`` is off for writes that only record what the running game
@@ -1930,6 +1938,8 @@ class OptiScalerService:
             )
             applied = []
             rejected = []
+            if v10:
+                ini.drop_stale_note(*sdk_runtime.V10_ONLY)
             final_output = ini.get("FrameGen", "FGOutput", "auto").lower()
             for change in edits:
                 if (change.get("section"), change.get("key")) == ("FrameGen", "FGOutput"):
@@ -1962,7 +1972,21 @@ class OptiScalerService:
                     rejected.append({"section": section, "key": key, "value": value})
                     continue
                 name = nightly.spelling(manifest, section, key) if v10 else (section, key)
-                ini.set(*name, value)
+                if v10 and (section, key) == sdk_runtime.V10_ONLY:
+                    before = ini.get(section, key, "auto").lower()
+                    # Saving the same values by hand is a choice. Only the Lite
+                    # preset says that nobody picked this one.
+                    if not (lite_preset and change.get("automatic") is True and value == "true" and any(
+                            (c["section"], c["key"], c["value"]) == ("Upscalers", "Dx12Upscaler", "ffx")
+                            for c in edits)):
+                        ini.set(*name, value)
+                        ini.keep(section, key)
+                    elif before in ("true", "1"):
+                        ini.set(*name, value)  # Already on, for whatever reason it was.
+                    else:
+                        ini.set_automatic(*name, "false" if before in ("false", "0") else "auto")
+                else:
+                    ini.set(*name, value)
                 applied.append({"section": section, "key": key, "value": value})
             if (v10 and any(c["section"] == "FSR" and c["key"] in ("Fsr4Model", "Fsr4GpuSupport")
                             for c in applied) and nightly.model_conflict(ini)):
@@ -2055,7 +2079,10 @@ class OptiScalerService:
                     ini = IniFile(staged)
                     if v10 and not nightly.valid_template(ini):
                         raise ValueError(nightly.LAYOUT)
-                    ini.update(sdk_runtime.v10_defaults(target) if v10 else sdk_runtime.defaults_for(target))
+                    if v10:
+                        sdk_runtime.apply_v10_defaults(ini, target)
+                    else:
+                        ini.update(sdk_runtime.defaults_for(target))
                     selected = manifest.get("fsr4_build")
                     if selected:
                         build = fsr4build.find(selected.get("id"))

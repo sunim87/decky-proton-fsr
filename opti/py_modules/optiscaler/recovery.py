@@ -16,6 +16,11 @@ Only content this plugin is known to have written is replaced. A file that
 changed afterwards, e.g. by a game update or an edit, stays, and the older copy
 is kept in a visible folder instead. Only the installation record has to match
 the files that are back, so an unknown one goes to that folder itself.
+
+The journal also states what every saved file contained. If one of them is no
+longer that, nothing in the game is touched and the journal stays. Files are
+checked again once they are back in the game. Only then does the journal list
+them as returned, and only then may one of them differ later on.
 """
 
 from contextlib import contextmanager, suppress
@@ -31,8 +36,8 @@ import stat
 import tempfile
 
 from . import sdk_runtime
-from .constants import INI_NAME, MANIFEST_NAME
-from .inifile import operation, records, temporary  # noqa: F401, installer uses the latter
+from .constants import BACKUP_DIR, INI_NAME, MANIFEST_NAME
+from .inifile import operation, records, sync_directory, temporary  # noqa: F401, installer uses the latter
 
 try:
     import fcntl
@@ -50,12 +55,23 @@ _STAGE = re.compile(r"\.decky-[a-z0-9_]{8}")
 _TOKEN = re.compile(r"[0-9a-f]{16}")
 _TEMP = re.compile(r"\.decky-(?:fsr4|ini|manifest)-(?:([0-9a-f]{16})-)?[a-z0-9_]{8}")
 _UNREADABLE = "중단된 작업 기록을 읽을 수 없습니다."
+_DAMAGED = "중단된 작업의 저장 파일이 변경되어 복구하지 않았습니다. {} · 복구 폴더 {}"
+_UNVERIFIED = "이전 버전의 중단 기록에 확인 정보가 없어 자동으로 복구하지 않았습니다. {} · 복구 폴더 {}"
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 # Rewritten by an operation with content that cannot be listed beforehand. Other
 # programs and the user write them too, so each content is recorded when it is
 # published. Without such a record a file is never taken for ours.
 CONFIGS = {MANIFEST_NAME, INI_NAME, "re2_fw_config.txt",
             "re2_fw_config.txt.before-decky-menu", INI_NAME + ".before-decky-menu"}
+
+
+def backup_name(name):
+    """What a displaced file is called in the backup folder."""
+    # Both layouts may displace a different DLL with the same basename.
+    path = Path(name)
+    if path.parts[0] == "OptiScaler" and path.suffix.lower() == ".dll":
+        return "--".join(path.parts)
+    return path.name
 
 
 def work(stage, name):
@@ -74,6 +90,9 @@ def _save(stage, journal):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(name, stage / JOURNAL)
+    # Nothing in the game may change before this record can be found again.
+    sync_directory(stage)
+    sync_directory(stage.parent)
 
 
 def _open(path, flags):
@@ -125,13 +144,21 @@ def _print(path):
     return [stat.S_IFMT(info.st_mode), info.st_size, info.st_mtime_ns]
 
 
+def _content(path):
+    """What a saved file holds: its hash, or where a link points."""
+    return f"-> {os.readlink(path)}" if path.is_symlink() else sdk_runtime.digest(path)
+
+
 def _files(root):
     return [p for p in root.rglob("*") if p.is_symlink() or not p.is_dir()] if root.is_dir() else []
 
 
 @contextmanager
 def journal(stage, root):
-    """Yield ``ready(paths, parents, written)``; call it once the snapshot is complete."""
+    """Yield ``ready(paths, parents, written)``; call it once the snapshot is complete.
+
+    It returns the record, for a rollback by the same process.
+    """
     lock = _lock(stage)
     token = secrets.token_hex(8)
     current = operation.set(token)
@@ -148,21 +175,24 @@ def journal(stage, root):
         def ready(paths, parents, written):
             nonlocal listing
             for saved in _files(stage / SNAPSHOT):
-                # Hard links need no flush. A copy must reach the disk first.
+                # Linked payload files need no flush. A copy must reach the disk first.
                 if not saved.is_symlink() and saved.stat().st_nlink == 1:
                     with saved.open("rb") as stream, suppress(OSError):
                         os.fsync(stream.fileno())
-            _save(stage, {
+            entry = {
                 "token": token,
                 "paths": [name.as_posix() for name in paths],
                 "missing": [name.as_posix() for name in paths if not os.path.lexists(stage / SNAPSHOT / name)],
                 # Tells an original that is already back from a file left over.
                 "files": [p.relative_to(stage / SNAPSHOT).as_posix() for p in _files(stage / SNAPSHOT)],
                 "saved": {p.relative_to(stage / SNAPSHOT).as_posix(): _print(p) for p in _files(stage / SNAPSHOT)},
+                "content": {p.relative_to(stage / SNAPSHOT).as_posix(): _content(p) for p in _files(stage / SNAPSHOT)},
                 "parents": [parent.relative_to(root).as_posix() for parent in parents],
                 "known": sorted(set(written)),
-            })
+            }
+            _save(stage, entry)
             listing = records.set((*around, work(stage, WRITTEN)))
+            return entry
 
         yield ready
     finally:
@@ -177,6 +207,7 @@ def finished(stage):
     """The single step that turns a completed operation into a permanent one."""
     with suppress(FileNotFoundError):
         os.replace(stage / JOURNAL, stage / DONE)
+        sync_directory(stage)
 
 
 def release(stage):
@@ -215,7 +246,7 @@ def copy_original(stage, source, destination):
 def proven(stage):
     """Settings the running operation wrote or saved. Ask before rolling back."""
     found = set()
-    with suppress(OSError, ValueError):  # The rollback matters more.
+    with suppress(OSError, ValueError, TypeError):  # The rollback matters more.
         found.update(_read(stage)["known"])
         found.update(sdk_runtime.digest(path) for path in _files(stage / SNAPSHOT)
                      if path.name in CONFIGS and _regular(path))
@@ -324,7 +355,7 @@ def _unchanged(source, path):
 
 
 def _parked(stage, entry, index):
-    """Where a rollback moved the current file. Version 0.1.12 used bare numbers."""
+    """Where a rollback moved the current file. Builds before 0.1.13 used bare numbers."""
     token = entry.get("token")
     return stage / (f"{token}-{index}" if token else str(index))
 
@@ -383,7 +414,7 @@ def _lock_text(stage):
 
 
 def _lock_state(stage):
-    """True for our text, False for the empty lock of 0.1.12, None for anything else."""
+    """True for our text, False for the empty lock of builds before 0.1.13, None for anything else."""
     if _lock_text(stage) is not None:
         return True
     return False if _marker(stage / LOCK) and not (stage / LOCK).stat().st_size else None
@@ -412,7 +443,7 @@ def _ours(stage):
                 return False
             return entry is not None and "stage" in entry
     # An empty lock proves nothing. Nothing in the game needs to be undone
-    # either, so a folder 0.1.12 left like that is for the user to judge.
+    # either, so a folder left like that is for the user to judge.
     return lock is True
 
 
@@ -427,9 +458,11 @@ def _read(stage, name=JOURNAL):
     if (not isinstance(value, dict) or value.get("format") != 1
             or value.get("stage", stage.name) != stage.name
             or not isinstance(value.get("saved", {}), dict)
+            or not isinstance(value.get("content", {}), dict)
             or "token" in value and not (isinstance(value["token"], str) and _TOKEN.fullmatch(value["token"]))
             or not all(isinstance(value.get(key), list) and all(isinstance(v, str) for v in value[key])
                        for key in ("paths", "missing", "files", "parents", "known"))
+            or not isinstance(value.get("returned", []), list)
             or not all(Path(v).parts and not Path(v).is_absolute() and ".." not in Path(v).parts
                        for key in ("paths", "missing", "files", "parents") for v in value[key])):
         raise ValueError(_UNREADABLE)
@@ -464,9 +497,14 @@ def recover(target, logger=None):
                 raise ValueError(_UNREADABLE)
             entry = _read(stage)
             if entry:
-                if "stage" not in entry:
-                    _save(stage, entry)  # The finished record has to name its folder.
-                _roll_back(root, stage, entry)
+                verified = check_snapshot(root, stage, entry)
+                if "content" not in entry or "stage" not in entry:
+                    # Checked as well as an old record allows. From here on it is a new
+                    # one, in case this recovery is cut short too.
+                    entry.setdefault("content", {name: verified.get(name) or _content(stage / SNAPSHOT / name)
+                                                 for name in entry["files"]})
+                    _save(stage, entry)
+                _roll_back(root, stage, entry, verified)
                 _return_parked(root, stage, entry)
                 _keep_unused(root, stage)
                 finished(stage)
@@ -478,6 +516,120 @@ def recover(target, logger=None):
             logger.warning("%s an interrupted OptiScaler operation in %s",
                            "Rolled back" if entry else "Cleaned up after", root)
     return done
+
+
+def check_snapshot(root, stage, entry):
+    """Refuse a rollback that would put something else back than what was saved.
+
+    Runs before the first change, so the current files, the backup folder and
+    the snapshot all stay as they are for the user to choose from. Returns what
+    the files must contain after the rollback, except for linked ones.
+
+    Records of 0.1.13 state size and time instead of the content. A file is then
+    only returned if that still matches, or if it equals the original itself, see
+    ``_vouched``. Records without either are never used. Releases before 0.1.13
+    left no record at all, so ``pending`` does not list their folders.
+    """
+    before, content, prints = stage / SNAPSHOT, entry.get("content"), entry.get("saved", {})
+    verified = {}
+    for name in entry["files"]:
+        saved, current = before / name, root / name
+        problem = _DAMAGED
+        if os.path.lexists(saved):
+            if os.path.lexists(current) and os.path.samestat(saved.lstat(), current.lstat()):
+                continue  # Linked, and the game still has this very file.
+            found = _content(saved) if saved.is_symlink() or _regular(saved) else None
+            if content is not None:
+                intact = found is not None and found == content.get(name)
+            elif name in prints:
+                intact = found is not None and (
+                    _print(saved) == prints[name] or _vouched(root, saved, name, entry, found))
+            else:
+                intact, problem = False, _UNVERIFIED
+            verified[name] = found
+        else:
+            # Returned earlier, and possibly updated since. If it was never seen in the
+            # game with the right content, something else happened to it. Our own file
+            # there means the same.
+            found = _content(current) if _plain(current) else None
+            if found is None:
+                intact = False
+            elif content is not None and found == content.get(name) or (
+                    content is None and name in prints and _print(current) == prints[name]):
+                intact = True
+            else:
+                intact = name in entry.get("returned", ()) and found not in entry["known"]
+            verified[name] = found
+        if not intact:
+            raise ValueError(problem.format(name, stage))
+    return verified
+
+
+def _vouched(root, saved, name, entry, content):
+    """Whether the original of this very file still shows that the saved copy is right.
+
+    That is the file in the game if nothing has replaced it, or what the operation
+    moved to the backup folder. Both keep the recorded size and time. A backup from
+    before the operation belongs to an earlier file, and other files prove nothing.
+    """
+    backup = f"{BACKUP_DIR}/{backup_name(name)}"
+    places = [name]
+    if not name.startswith(BACKUP_DIR + "/") and backup in entry["paths"] and backup not in entry["files"]:
+        places.append(backup)
+    # 0.1.13 also linked originals. Damage reaches both names then.
+    return any(_plain(path) and not os.path.samestat(path.lstat(), saved.lstat())
+               and _print(path) == entry["saved"][name] and _content(path) == content
+               for path in (root / place for place in places))
+
+
+def _holds(path, content):
+    try:
+        return _content(path) == content
+    except OSError:
+        return False
+
+
+def differing(root, stage, returned, verified):
+    """Files that are neither back in the game as checked nor still saved like that."""
+    wrong = []
+    for name, content in verified.items():
+        path = Path(name)
+        moved = any(top == path or top in path.parents for top in returned)
+        if not _holds(root / name, content) and (moved or not _holds(stage / SNAPSHOT / name, content)):
+            wrong.append(name)
+    return wrong
+
+
+def _plain(path):
+    return path.is_symlink() or _regular(path)
+
+
+def damaged(stage, name):
+    return _DAMAGED.format(name, stage)
+
+
+def confirm(stage, entry, wrong=(), kept=()):
+    """Note which files were seen in the game with the right content.
+
+    ``kept`` are those a newer file in the game keeps out, which are set aside next.
+    Without the note, a file that changes later only stops the next recovery.
+    """
+    entry["returned"] = sorted(name for name in entry["files"] if name not in wrong and (
+        name in kept or not os.path.lexists(stage / SNAPSHOT / name)))
+    with suppress(OSError):
+        _save(stage, entry)
+
+
+def keep(stage, entry):
+    """Leave a folder whose rollback was refused to the next look at the game."""
+    if not any(os.path.lexists(stage / name) for name in (JOURNAL, DONE)):
+        with suppress(OSError):
+            _save(stage, entry)
+
+
+def unfinished(target):
+    """Folder of an operation that still has to be undone, or None."""
+    return next((stage for stage in pending(target) if os.path.lexists(stage / JOURNAL)), None)
 
 
 def _return_parked(root, stage, entry):
@@ -536,13 +688,14 @@ def _set_aside(root, path, name):
     os.replace(path, folder / name)
 
 
-def _roll_back(root, stage, entry):
+def _roll_back(root, stage, entry, verified):
     before = stage / SNAPSHOT
     # Files somebody added to the snapshot do not belong in the game.
     listed = {Path(name) for name in entry["files"]}
     saved = {path.relative_to(before) for path in _files(before)} & listed
     known = set(entry["known"])
-    known.update(sdk_runtime.digest(before / name) for name in saved if not (before / name).is_symlink())
+    known.update(verified.get(name.as_posix()) or sdk_runtime.digest(before / name)
+                 for name in saved if not (before / name).is_symlink())
     if known != set(entry["known"]):
         # The snapshot empties as files move back. Remember its content first.
         entry["known"] = sorted(known)
@@ -570,23 +723,40 @@ def _roll_back(root, stage, entry):
         _set_aside(root, root / manifest, manifest)
         current.discard(manifest)
 
+    wrong, placed, kept = [], [], []
     for name in sorted(saved):
         source, path = before / name, root / name
+        if name in current and os.path.samestat(source.lstat(), path.lstat()):
+            source.unlink()
+            continue
+        if not _holds(source, verified.get(name.as_posix(), entry["content"].get(name.as_posix()))):
+            wrong.append(name.as_posix())  # Changed since the check.
+            break
         if name in current:
-            if os.path.samestat(source.lstat(), path.lstat()):
-                source.unlink()
-                continue
             if _unchanged(source, path):
                 source.unlink()
+                placed.append(name)
                 continue
             if not ours(name):
+                kept.append(name.as_posix())
                 continue  # Newer than the interrupted operation. Keep both.
         elif os.path.lexists(path):
+            kept.append(name.as_posix())
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.parent.resolve() != path.parent:
             raise ValueError(f"설치 파일 경로를 확인하세요. {name}")
         os.replace(source, path)
+        placed.append(name)
+    # What counts is what the game has now. Backups are only removed after this.
+    for name in placed:
+        if not _holds(root / name, verified.get(name.as_posix(), entry["content"].get(name.as_posix()))):
+            wrong.append(name.as_posix())
+            with suppress(OSError):
+                os.replace(root / name, before / name)
+    confirm(stage, entry, wrong, kept)
+    if wrong:
+        raise ValueError(damaged(stage, wrong[0]))
     for name in sorted(current - saved):
         if name in listed:
             continue  # Already back, from a recovery that was itself cut short.

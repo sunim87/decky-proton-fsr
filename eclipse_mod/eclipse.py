@@ -1,14 +1,18 @@
 """Catalog, constrained downloads and journaled, reversible file installation."""
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import ssl
+import stat
+from contextlib import suppress
 from functools import lru_cache
 import subprocess
 import threading
+import time
 import uuid
 import unicodedata
 import urllib.parse
@@ -16,6 +20,7 @@ import urllib.request
 
 from .steamdata import valid_owner
 
+log = logging.getLogger(__name__)
 SOURCE = 'https://steamdeckbase.org/optimization'
 RECIPES_URL = 'https://raw.githubusercontent.com/sunim87/decky-proton-fsr/main/eclipse_mod/recipes.json'
 FILE_HOST = 'file.steamdeckbase.org'
@@ -93,6 +98,22 @@ def match_mod(game, items):
     return next(iter(match_variants(game, items)), None)
 
 
+def sync_directory(folder):
+    """A rename only survives a power loss once its folder is on disk."""
+    if os.name == 'nt':
+        return
+    try:
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass  # Some mounted filesystems do not support it.
+    finally:
+        os.close(fd)
+
+
 def save(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -103,6 +124,7 @@ def save(path, value):
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(tmp, path)
+    sync_directory(path.parent)
 
 
 def digest(path):
@@ -147,23 +169,40 @@ def parse_catalog(page):
     for match in re.finditer(r'\{"id":', stream):
         obj, _ = decoder.raw_decode(stream, match.start())
         if obj.get('slug') and 'modFileUrl' in obj and obj.get('status') == 'published':
-            items[obj['slug']] = {k: obj.get(k) for k in (
-                'slug', 'title', 'type', 'gameVersionEn', 'modFileUrl',
+            item = {k: obj.get(k) for k in (
+                'slug', 'title', 'gameVersionEn', 'modFileUrl',
                 'modFileName', 'modFileSize', 'updatedAt')}
+            if 'type' in obj:  # Not stated differs from stated wrongly.
+                item['type'] = obj['type']
+            # The page may repeat an object. Two different ones leave no way to choose.
+            if not isinstance(item['slug'], str) or items.setdefault(item['slug'], item) != item:
+                raise ValueError('배포 목록 항목이 손상되었습니다.')
     return sorted(validate_catalog(list(items.values())), key=lambda x: x['title'].lower())
 
 
 def validate_catalog(items):
     if not isinstance(items, list) or not items:
         raise ValueError('사이트의 목록 형식이 바뀌었거나 목록이 비어 있습니다.')
+
+    def text(value, limit):
+        return isinstance(value, str) and len(value) <= limit and not re.search(r'[\x00-\x1f\x7f\ud800-\udfff]', value)
+
+    def usable(item):
+        if not isinstance(item, dict) or 'modFileUrl' not in item:
+            return False
+        url, name, size, version = (item.get(k) for k in ('modFileUrl', 'modFileName', 'modFileSize', 'gameVersionEn'))
+        # The slug becomes part of a page address and the type decides what is installable.
+        return (text(item.get('slug'), 200) and re.fullmatch(r'[a-z0-9-]+', item['slug'])
+                and text(item.get('title'), 300) and item['title'].strip()
+                and text(item.get('type', 'ready'), 40) and re.fullmatch(r'[a-z0-9_-]+', item.get('type', 'ready'))
+                and (version is None or isinstance(version, str) and len(version) <= 2000)
+                and (url is None or text(url, 2048) and (not url.strip() or re.match(r'https://[^/@\s]+/', url)))
+                and (name is None or text(name, 500) and not re.search(r'[\\/]', name) and name not in ('.', '..'))
+                and (size is None or type(size) is int and 0 <= size <= LIMIT))
+
     seen = set()
     for item in items:
-        if (not isinstance(item, dict) or not isinstance(item.get('slug'), str) or
-                not item['slug'] or item['slug'] in seen or not isinstance(item.get('title'), str)
-                or not item['title'] or 'modFileUrl' not in item
-                or item.get('gameVersionEn') is not None and not isinstance(item['gameVersionEn'], str)
-                or item['modFileUrl'] is not None and not isinstance(item['modFileUrl'], str)
-                or item.get('modFileSize') is not None and type(item['modFileSize']) is not int):
+        if not usable(item) or item['slug'] in seen:
             raise ValueError('배포 목록 항목이 손상되었습니다.')
         seen.add(item['slug'])
     return items
@@ -187,69 +226,160 @@ def open_url(url, host, headers=None):
         urllib.request.Request(url, headers={'User-Agent': 'Decky-Eclipse/0.2', **(headers or {})}), timeout=45)
 
 
+RULE_FIELDS = {'appid', 'version', 'builds', 'notes', 'supersedes', 'approved_type', 'extras',
+               'anchors', 'anchor_dirs', 'remove', 'prefix_copies', 'launch'}
+ASSET_FIELDS = {'url', 'sha256', 'size', 'unpacked_size', 'payload', 'files', 'scope'}
+MAX_FILES = 20000
+
+
 def validate_recipes(recipes):
-    """Check the repository feed before replacing the last usable recipe set."""
+    """Check the repository feed before replacing the last usable recipe set.
+
+    Every defect is reported as a ValueError, including a missing field or one
+    of the wrong type. Nothing that passes may fail later for a reason that
+    could have been seen here, e.g. two files with the same destination.
+    """
     def require(condition):
         if not condition:
             raise ValueError('설치 규칙 형식이 올바르지 않습니다.')
 
+    def text(value, limit, pattern=None, flags=0):
+        require(isinstance(value, str) and 0 < len(value) <= limit and
+                not re.search(r'[\x00-\x1f\x7f\ud800-\udfff]', value) and
+                (pattern is None or re.fullmatch(pattern, value, flags)))
+
     def path(value):
-        require(isinstance(value, str) and bool(value) and
-                not re.search(r'[\\:\x00-\x1f*?]', value) and
-                all(part not in ('', '.', '..') for part in value.split('/')))
+        # Names reach Windows programs and a line-based list for the extractor.
+        text(value, 1024)
+        require(not re.search(r'[\\:*?"<>|]', value) and
+                all(part not in ('', '.', '..') and part == part.strip() and not part.endswith('.')
+                    for part in value.split('/')))
+
+    def items(container, name, limit):
+        values = container.get(name, [])
+        require(isinstance(values, list) and len(values) <= limit)
+        return values
 
     def paths(values):
-        require(isinstance(values, list))
         for value in values:
             path(value)
         require(len({v.casefold() for v in values}) == len(values))
 
     require(isinstance(recipes, dict) and 0 < len(recipes) <= 1000)
     for slug, rule in recipes.items():
-        require(re.fullmatch(r'[a-z0-9-]+', slug) and isinstance(rule, dict))
+        text(slug, 200, r'[a-z0-9-]+')
+        require(isinstance(rule, dict))
+        require(rule.keys() >= {'appid', 'version', 'builds'})
+    for slug, rule in recipes.items():
         appid = rule['appid']
-        require(appid is None or (isinstance(appid, str) and
-                                  re.fullmatch(r'[1-9][0-9]{0,9}', appid) and int(appid) <= 0xffffffff))
+        if appid is not None:
+            text(appid, 10, r'[1-9][0-9]{0,9}', re.ASCII)
+            require(int(appid) <= 0xffffffff)
         require(rule.get('approved_type', 'ready') in ('ready', 'other'))
-        require(isinstance(rule['version'], str))
-        require(isinstance(rule['builds'], list) and
-                all(isinstance(b, str) and re.fullmatch(r'[1-9][0-9]{0,19}', b) for b in rule['builds']))
-        require(isinstance(rule.get('notes', []), list) and
-                all(isinstance(note, str) for note in rule.get('notes', [])))
+        text(rule['version'], 500)
+        require(bool(rule['version'].strip()))
+        builds = items(rule, 'builds', 100)
+        for build in builds:
+            text(build, 20, r'[1-9][0-9]{0,19}', re.ASCII)
+        require(len(set(builds)) == len(builds))
+        notes = items(rule, 'notes', 20)
+        require(all(isinstance(note, str) and len(note) <= 2000 for note in notes))
         if 'supersedes' in rule:
             replaced = rule['supersedes']
-            require(replaced != slug and replaced in recipes and recipes[replaced]['appid'] == appid)
+            require(isinstance(replaced, str) and replaced != slug and replaced in recipes
+                    and recipes[replaced]['appid'] == appid)
         # Each download is consumed by moving its hash-named ready file.
         hashes = set()
-        for asset in [rule] + rule.get('extras', []):
+        # Compare destinations the way Windows programs do.
+        targets = set()
+        for asset in [rule, *items(rule, 'extras', 20)]:
+            require(isinstance(asset, dict) and asset.keys() >= {'url', 'sha256', 'size', 'unpacked_size', 'payload', 'files'})
+            text(asset['url'], 2048)
             validate_url(asset['url'], FILE_HOST)
             require(asset.get('scope', 'game') == 'game')
-            require(re.fullmatch(r'[0-9a-f]{64}', asset['sha256']))
+            text(asset['sha256'], 64, r'[0-9a-f]{64}')
             require(asset['sha256'] not in hashes)
             hashes.add(asset['sha256'])
             require(type(asset['size']) is int and 0 < asset['size'] <= LIMIT)
             require(type(asset['unpacked_size']) is int and 0 < asset['unpacked_size'] <= 4 * LIMIT)
             path(asset['payload'])
-            paths(asset['files'])
-            require(bool(asset['files']))
+            files = items(asset, 'files', MAX_FILES)
+            require(bool(files))
+            paths(files)
+            names = {name.casefold() for name in files}
+            require(not targets & names)
+            targets |= names
+            require(len(targets) <= MAX_FILES)
+        # A file cannot also be the folder of another file.
+        require(not any(parent.as_posix() in targets for name in targets
+                        for parent in PurePosixPath(name).parents))
         for name in ('anchors', 'anchor_dirs'):
-            paths(rule.get(name, []))
-        for entry in rule.get('remove', []):
+            paths(items(rule, name, 100))
+        removed = set()
+        patterns = set()
+        for entry in items(rule, 'remove', 1000):
+            require(isinstance(entry, dict))
             if set(entry) == {'path'}:
                 path(entry['path'])
+                found = {entry['path'].casefold()}
+                require(not found & targets)
             else:
-                require(set(entry) == {'folder', 'glob'} and re.fullmatch(r'\*[A-Za-z0-9_.-]+\*', entry['glob']))
+                require(set(entry) == {'folder', 'glob'})
                 path(entry['folder'])
-        for entry in rule.get('prefix_copies', []):
-            require(entry['source'] in rule['files'] and re.fullmatch(r'[A-Za-z0-9_.-]+\.dll', entry['path'], re.I))
+                text(entry['glob'], 200, r'\*[A-Za-z0-9_.-]+\*')
+                folder, part = entry['folder'].casefold(), entry['glob'].strip('*').casefold()
+                found = {(folder, part)}
+                require(not found & patterns)
+                patterns |= found
+                continue
+            require(not found & removed)
+            removed |= found
+        # A pattern may match neither an installed file nor one that is already removed by name.
+        for name in map(PurePosixPath, targets | removed):
+            require(not any(name.parent.as_posix() == folder and part in name.name for folder, part in patterns))
+        copies = set()
+        for entry in items(rule, 'prefix_copies', 100):
+            require(isinstance(entry, dict) and set(entry) == {'source', 'path'}
+                    and isinstance(entry['source'], str) and entry['source'] in rule['files'])
+            text(entry['path'], 200, r'[A-Za-z0-9_.-]+\.dll', re.I)
+            require(entry['path'].casefold() not in copies)
+            copies.add(entry['path'].casefold())
         launch = rule.get('launch', {})
-        require(set(launch) <= {'env', 'args'} and re.fullmatch(r'[A-Za-z0-9 +_.=\-]*', launch.get('args', '')))
-        for name, value in launch.get('env', {}).items():
+        require(isinstance(launch, dict) and set(launch) <= {'env', 'args'})
+        args, env = launch.get('args', ''), launch.get('env', {})
+        require(isinstance(args, str) and len(args) <= 1000 and re.fullmatch(r'[A-Za-z0-9 +_.=\-]*', args))
+        require(isinstance(env, dict))
+        for name, value in env.items():
             # Match the launch options supported by renderLayers in the UI.
             require((name == 'SteamDeck' and value == '0') or
                     (name == 'WINEDLLOVERRIDES' and isinstance(value, str) and
                      re.fullmatch(r'[a-z0-9_.,-]+=[nb,]+(?:;[a-z0-9_.,-]+=[nb,]+)*', value, re.I | re.ASCII)))
     return recipes
+
+
+def usable_recipes(recipes):
+    """Keep what can be used from the bundled set instead of losing every game to one bad rule."""
+    try:
+        return validate_recipes(recipes)
+    except ValueError:
+        if not isinstance(recipes, dict):
+            raise
+    usable = {}
+    for slug, rule in recipes.items():
+        # A rule is checked together with the ones it refers to.
+        group, current = {slug: rule}, rule
+        while isinstance(current, dict) and isinstance(current.get('supersedes'), str):
+            slug_before = current['supersedes']
+            if slug_before in group or slug_before not in recipes:
+                break
+            current = group[slug_before] = recipes[slug_before]
+        try:
+            validate_recipes(group)
+        except ValueError:
+            log.warning('Ignored a broken bundled Eclipse rule: %r', slug)
+        else:
+            usable[slug] = rule
+    return usable
 
 
 def fetch_json(url, host, parse):
@@ -267,6 +397,9 @@ def allowed_recipes(recipes):
         if (slug in BLOCKED_SLUGS or rule.get('appid') == BLOCKED_APPID or
                 any(asset.get('sha256') == BLOCKED_HASH for asset in [rule] + rule.get('extras', []))):
             continue
+        if (rule.keys() - RULE_FIELDS - ASSET_FIELDS or
+                any(asset.keys() - ASSET_FIELDS for asset in rule.get('extras', []))):
+            continue  # Meant for a later version. Ignoring the field could install it incompletely.
         if slug == 'dying-light-the-beast' and not rule.get('anchors') and not rule.get('anchor_dirs'):
             rule = dict(rule, anchor_dirs=['ph_ft/source', 'ph_ft/work/bin/x64'])
         allowed[slug] = rule
@@ -282,10 +415,7 @@ class EclipseManager:
         from .downloads import Downloads
         self.downloads = Downloads(self)
         self.progress = {'phase': 'idle', 'message': '대기 중', 'percent': 0, 'appid': None}
-        try:
-            self.recipes = allowed_recipes(json.loads((self.plugin / 'recipes.json').read_text(encoding='utf8')))
-        except (OSError, ValueError, AttributeError, TypeError, RecursionError):
-            self.recipes = {}  # A missing bundle should not block journal-based recovery.
+        self.recipes = self._bundled_recipes()
         self.recipe_cache = self.settings / 'proton-fsr-recipes-v1.json'
         self.refresh_marker = self.settings / 'proton-fsr-refresh-version.json'
         try:
@@ -297,9 +427,23 @@ class EclipseManager:
         self.use_catalog_cache = self.refreshed
         if self.refreshed:
             try:
-                self.recipes = allowed_recipes(validate_recipes(json.loads(self.recipe_cache.read_text(encoding='utf8'))))
-            except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
-                self.refreshed = False
+                recipes = allowed_recipes(validate_recipes(json.loads(self.recipe_cache.read_text(encoding='utf8'))))
+                self._cached_catalog()
+                self.recipes = recipes
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
+                # Rules and list only fit together. Without one of them use the bundled pair.
+                log.warning('Cached Eclipse data could not be read: %s: %s', type(exc).__name__, exc)
+                self.refreshed = self.use_catalog_cache = False
+
+    def _cached_catalog(self):
+        return validate_catalog(json.loads((self.settings / 'proton-fsr-catalog-v2.json').read_text(encoding='utf8')))
+
+    def _bundled_recipes(self):
+        try:
+            return allowed_recipes(usable_recipes(json.loads((self.plugin / 'recipes.json').read_text(encoding='utf8'))))
+        except (OSError, ValueError, AttributeError, TypeError, RecursionError) as exc:
+            log.warning('Bundled Eclipse rules could not be read: %s: %s', type(exc).__name__, exc)
+            return {}  # A missing bundle should not block journal-based recovery.
 
     def status(self):
         transfer = getattr(self, "transfer", None)
@@ -337,33 +481,64 @@ class EclipseManager:
         shutil.copystat(source, target)
         return completed
 
+    def _refresh(self, cache):
+        """Replace rules and release list together, or keep both.
+
+        A rule only applies to the release it was written for. New rules with
+        the old list would withdraw releases that can be installed right now.
+        """
+        errors, recipes, items = [], None, None
+
+        def failed(stage, message, exc):
+            log.warning('Eclipse refresh failed while %s: %s: %s', stage, type(exc).__name__, exc)
+            errors.append(message)
+        try:
+            recipes = allowed_recipes(fetch_json(RECIPES_URL, 'raw.githubusercontent.com',
+                                                 lambda raw: validate_recipes(json.loads(raw))))
+        except Exception as exc:
+            failed('reading the install rules', '저장된 설치 규칙을 사용합니다.', exc)
+        try:
+            items = validate_catalog(fetch_json(SOURCE, 'steamdeckbase.org', parse_catalog))
+        except Exception as exc:
+            failed('reading the release list', '저장된 배포 목록을 사용합니다.', exc)
+        if errors:
+            return errors
+        rules, releases = self.recipe_cache.with_suffix('.new'), cache.with_suffix('.new')
+        replacing = False
+        try:
+            self.downloads.remember_before_refresh()
+            save(rules, recipes)
+            save(releases, items)
+            # Without the marker a restart uses the bundled pair, never half of this one.
+            self.refresh_marker.unlink(missing_ok=True)
+            replacing = True
+            os.replace(rules, self.recipe_cache)
+            os.replace(releases, cache)
+            self.recipes = recipes
+            self.use_catalog_cache = True
+            replacing = False
+            self.refreshed = False
+            save(self.refresh_marker, REFRESH_VERSION)
+            self.refreshed = True
+        except Exception as exc:
+            if replacing:
+                # Same as after a restart.
+                self.recipes = self._bundled_recipes()
+                self.refreshed = self.use_catalog_cache = False
+            failed('saving', '갱신 기록을 저장하지 못했습니다.', exc)
+        finally:
+            for path in (rules, releases):
+                with suppress(OSError):
+                    path.unlink(missing_ok=True)
+        return errors
+
     def catalog(self, refresh=False):
         cache = self.settings / 'proton-fsr-catalog-v2.json'
         errors = []
         if refresh:
             if self.lock.acquire(blocking=False):
                 try:
-                    try:
-                        recipes = fetch_json(RECIPES_URL, 'raw.githubusercontent.com',
-                                             lambda raw: validate_recipes(json.loads(raw)))
-                        recipes = allowed_recipes(recipes)
-                        self.downloads.remember_before_refresh()
-                        save(self.recipe_cache, recipes)
-                        self.recipes = recipes
-                    except Exception:
-                        errors.append('저장된 설치 규칙을 사용합니다.')
-                    try:
-                        items = validate_catalog(fetch_json(SOURCE, 'steamdeckbase.org', parse_catalog))
-                        save(cache, items)
-                        self.use_catalog_cache = True
-                    except Exception:
-                        errors.append('저장된 배포 목록을 사용합니다.')
-                    if not errors:
-                        try:
-                            save(self.refresh_marker, REFRESH_VERSION)
-                            self.refreshed = True
-                        except OSError:
-                            errors.append('갱신 기록을 저장하지 못했습니다.')
+                    errors = self._refresh(cache)
                 finally:
                     self.lock.release()
             else:
@@ -371,10 +546,12 @@ class EclipseManager:
         items = None
         if self.use_catalog_cache:
             try:
-                items = validate_catalog(json.loads(cache.read_text(encoding='utf8')))
+                items = self._cached_catalog()
             except (OSError, ValueError, RecursionError):
                 errors.append('배포 목록 캐시를 읽을 수 없어 동봉 목록을 사용합니다.')
-                self.refreshed = False
+                # The cached rules belong to the list that was lost.
+                self.recipes = self._bundled_recipes()
+                self.refreshed = self.use_catalog_cache = False
         if items is None:
             try:
                 items = validate_catalog(json.loads((self.plugin / 'catalog.json').read_text(encoding='utf8')))
@@ -549,7 +726,10 @@ class EclipseManager:
             recipe = None
             mismatch = False
         notes = list(recipe.get('notes', [])) if recipe else []
-        if recipe and recipe.get('builds'):
+        if recipe and not recipe.get('builds'):
+            # Without a build there is nothing to compare, so no mismatch can be shown.
+            notes.append('지원 빌드 정보가 없는 배포본입니다. 설치 전에 게임 버전을 직접 비교하세요.')
+        elif recipe:
             listed = re.findall(r'\bbuild\s*[-: ]+\s*(\d+)', mod.get('gameVersionEn') or '', re.I)
             if listed and not set(listed).intersection(recipe['builds']):
                 notes.append('사이트 설명의 빌드와 다릅니다. 검증한 압축 파일의 지원 빌드를 표시합니다.')
@@ -705,19 +885,68 @@ class EclipseManager:
         tool = self.extractor()
         if not tool:
             raise ValueError('RAR 압축 해제용 7zz 또는 7z가 필요합니다. README의 설치 안내를 확인하세요.')
+        limit = getattr(self, 'extraction_limit', None) or 4 * LIMIT
         # Exact archive hash is pinned in a local recipe before invoking the extractor.
         include = dest.parent / ('include-' + dest.name + '.txt')
         include.write_text('\n'.join(getattr(self, 'extraction_files', [])), encoding='utf8')
-        subprocess.run([tool, 'x', '-y', '-bd', '-spd', '-i@'+str(include), '-o' + str(dest), str(archive)],
-                       check=True, capture_output=True, timeout=3600)
+        selection = ['-spd', '-i@'+str(include), str(archive)]
+        try:
+            self._check_listing([tool, 'l', '-slt', '-sccUTF-8', *selection], limit)
+            self._run_extractor([tool, 'x', '-y', '-bd', '-o' + str(dest), *selection], dest, limit)
+            if extracted_bytes(dest) > limit:
+                raise ValueError('압축 해제 크기 제한을 초과했습니다.')
+        except BaseException:
+            # Free the space now. Nothing here has reached the game folder.
+            shutil.rmtree(dest, ignore_errors=True)
+            raise
+        finally:
+            include.unlink(missing_ok=True)
+
+    @staticmethod
+    def _check_listing(command, limit):
+        """Refuse links and oversized files before any of them is written.
+
+        Only what the archive states is checked here. _run_extractor also
+        watches what is really written.
+        """
+        listing = subprocess.run(command, check=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
         total = 0
-        for f in dest.rglob('*'):
-            if f.is_symlink():
+        for line in listing.stdout.decode('utf8', 'replace').partition('----------')[2].splitlines():
+            name, separator, value = line.partition(' = ')
+            if not separator or not value.strip():
+                continue
+            if name in ('Symbolic Link', 'Hard Link') or name in ('Attributes', 'Mode') and re.search(r'(?:^|\s)l[r-][w-]', value):
                 raise ValueError('압축 파일에 심볼릭 링크가 있습니다.')
-            if f.is_file():
-                total += f.stat().st_size
-        if total > 4 * LIMIT:
+            if name == 'Size' and value.isdecimal():
+                total += int(value)
+        if total > limit:
             raise ValueError('압축 해제 크기 제한을 초과했습니다.')
+
+    @staticmethod
+    def _run_extractor(command, dest, limit):
+        deadline = time.monotonic() + 3600
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            if sys_platform_linux():
+                import resource
+                # The system stops a single file at the limit, however fast it is written.
+                with suppress(OSError, ValueError):
+                    resource.prlimit(process.pid, resource.RLIMIT_FSIZE, (limit, limit))
+            while True:
+                try:
+                    code = process.wait(timeout=0.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    if extracted_bytes(dest) > limit:
+                        raise ValueError('압축 해제 크기 제한을 초과했습니다.') from None
+                    if time.monotonic() > deadline:
+                        raise
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        if code:
+            raise subprocess.CalledProcessError(code, command)
 
     def extractor(self):
         bundled = self.plugin / 'bin/7zzs'
@@ -784,6 +1013,26 @@ class EclipseManager:
     def read_launch_options(self, appid, account_id=None):
         from .steamdata import launch_options
         return launch_options(self.home, str(appid), account_id)
+
+
+def extracted_bytes(folder):
+    """Size of the plain files below a folder that is possibly still being written."""
+    total, pending = 0, [folder]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    # Windows reports neither links nor the current size in a directory entry.
+                    info = os.lstat(entry.path)
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append(entry.path)
+                    elif not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                        raise ValueError('압축 파일에 심볼릭 링크가 있습니다.')
+                    else:
+                        total += info.st_size
+        except FileNotFoundError:
+            continue  # The extractor may still rename its files.
+    return total
 
 
 def sys_platform_linux():

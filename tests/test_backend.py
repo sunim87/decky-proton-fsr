@@ -11,13 +11,23 @@ import struct
 import subprocess
 import sys
 import tempfile
-from types import ModuleType
+from types import FunctionType, ModuleType
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 with patch.dict(sys.modules, decky=ModuleType("decky")):
     import main
+sys.path.insert(0, str(Path(__file__).parent))
+from vanishing import vanish, vanishes
+sys.path.pop(0)
+
+
+class Posix:
+    name = "posix"
+
+    def __getattr__(self, name):
+        return getattr(os, name)
 
 
 def put(path, data):
@@ -119,37 +129,29 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
             await self.backend._main()
             main.decky.logger.warning.assert_called_once()
 
-    @unittest.skipUnless(hasattr(os, "fork"), "ends a real process")
     def test_power_loss_while_publishing_the_dll_does_not_lock_it(self):
-        for step in ("receipt linked", "receipt published", "dll linked", "dll published"):
+        steps = ("receipt linked", "receipt published", "dll linked", "dll published")
+        for index, step in enumerate(steps):
             with self.subTest(step):
                 self.addCleanup(main._drop_interrupted.cache_clear)
                 main._drop_interrupted.cache_clear()
-                index = ("receipt linked", "receipt published", "dll linked", "dll published").index(step)
-                pid = os.fork()
-                if not pid:
-                    try:
-                        links, real = [], os.link
 
-                        def link(*args):
-                            real(*args)
-                            links.append(1)
-                            if len(links) == index // 2 + 1 and not index % 2:
-                                os._exit(7)
+                def prepare():
+                    def dying(call, now):
+                        calls = []
 
-                        publish, done = main._publish, []
-
-                        def published(*args):
-                            publish(*args)
-                            done.append(1)
-                            if len(done) == index // 2 + 1:
-                                os._exit(7)
-
-                        os.link, main._publish = link, published
-                        main._manage(self.home, self.path, "install")
-                    finally:
-                        os._exit(1)
-                self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 7)
+                        def run(*args):
+                            call(*args)
+                            calls.append(1)
+                            if now and len(calls) == index // 2 + 1:
+                                vanish()
+                        return run
+                    os.link = dying(os.link, not index % 2)
+                    # SteamOS publishes through a link, which also works on this drive.
+                    publish = FunctionType(main._publish.__code__, {**vars(main), "os": Posix()})
+                    main._publish = dying(publish, index % 2)
+                self.assertTrue(vanishes(lambda: main._manage(self.home, self.path, "install"), prepare, main))
+                main._drop_interrupted.cache_clear()
                 self.assertTrue(list(self.path.parent.glob(".install-*")))
                 self.assertEqual(main._manage(self.home, self.path, "install")[0], "installed")
                 self.assertEqual(list(self.path.parent.glob(".install-*")), [])

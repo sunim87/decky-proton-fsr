@@ -42,6 +42,7 @@ const ui: Record<string,[string,string,string,string]> = {
   "작업 등록을 확인하지 못했습니다. 요청을 다시 보내지 않고 상태만 확인합니다.": ["Job not confirmed. Check its status without resending the request.", "処理の開始を確認できません。再送せずに状態だけを確認します。", "无法确认任务是否已启动。仅检查状态，不会重复发送请求。", "無法確認工作是否已啟動。僅檢查狀態，不會重複傳送要求。"],
   "파일 작업이 진행 중입니다. 완료될 때까지 기다려 주세요.": ["A file operation is in progress. Wait for it to finish.", "ファイル処理中です。完了までお待ちください。", "正在处理文件。请等待操作完成。", "正在處理檔案。請等待操作完成。"],
   "진행 중인 파일 작업이 없습니다. 설치 상태를 확인하세요.": ["No file operation is running. Check the installation status.", "実行中のファイル処理はありません。インストール状態を確認してください。", "当前没有文件操作。请检查安装状态。", "目前沒有檔案操作。請檢查安裝狀態。"],
+  "중단된 작업 복구 필요": ["Interrupted operation not undone", "中断した操作を元に戻せません", "中断的操作未撤销", "中斷的操作未還原"],
   "DLL 변경 감지": ["DLL changed", "DLL の変更を検出", "检测到 DLL 变更", "偵測到 DLL 變更"],
   "설치 기록과 DLL이 다릅니다. 파일을 덮어쓰지 않았습니다. 게임 폴더를 확인하세요.": ["The DLL differs from the installation record. No files were overwritten. Check the game folder.", "DLL がインストール記録と異なります。ファイルは上書きしていません。ゲームフォルダーを確認してください。", "DLL 与安装记录不符。未覆盖任何文件，请检查游戏文件夹。", "DLL 與安裝記錄不符。未覆寫任何檔案，請檢查遊戲資料夾。"],
   "게임 종료 후 복구 가능": ["Close the game to restore", "ゲーム終了後に復元できます", "退出游戏后可恢复", "結束遊戲後即可還原"],

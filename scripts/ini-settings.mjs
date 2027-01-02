@@ -17,7 +17,9 @@ const mock = () => {
   localStorage.setItem("decky-optiscaler:advanced", "1");
   w.saves = [];
   w.rpc = {
-    read_config: () => w.iniBackend("read_config"),
+    // The test release has no real SDK files to recognise, so the page is told.
+    read_config: async () => ({ ...await w.iniBackend("read_config"),
+      ...(sessionStorage.getItem("sdk") && { fsr4_build: "bundled", fsr4_sdk: sessionStorage.getItem("sdk") }) }),
     write_config: async (_dir, changes, expected) => {
       const reply = await w.iniBackend("write_config", changes, expected);
       w.saves.push(changes);
@@ -215,8 +217,59 @@ export async function verifyIniSettings(page, errors) {
     await section("게임 내 오버레이").click();
     assert.match(await picker().innerText(), /선택한 카드 없음/);
 
+    // Lite turns an option on that 0.9.5 reads as well. Going back undoes that,
+    // but not what was picked in the settings or changed by another program.
+    const option = "Fsr4DoNotLoadAmdxc64";
+    const upgraded = async (before) => {
+      await page.evaluate(() => sessionStorage.removeItem("sdk"));
+      await open(STABLE, [option + "=auto", option + "=" + before]);
+      await call("switch", LATEST);
+      await page.evaluate(() => sessionStorage.setItem("sdk", "nightly"));
+      await page.evaluate((v) => sessionStorage.setItem("version", v), LATEST);
+    };
+    const lite = async () => {
+      await open();
+      await btn(/^기본\s*고급$/).click();
+      await tab("basic");
+      const list = page.locator("select").filter({ has: page.locator("option", { hasText: "XeSS" }) }).first();
+      await save(() => list.selectOption({ label: "XeSS" }));
+      await page.waitForTimeout(300);
+      await save(() => list.selectOption("fsr4-int8"));
+      const sent = (await page.evaluate(() => window.saves.at(-1))).find((c) => c.key === option);
+      assert.deepEqual(sent, { section: "FSR", key: option, value: "true", automatic: true });
+      assert.deepEqual(await line(option), [option + " = true"]);
+    };
+    const pick = async () => {
+      await open();
+      await tab("upscaling");
+      await section("FSR").first().click();
+      await save(() => btn(/^amdxc64 로드 방지/).click());
+      assert.deepEqual(await line(option), [option + " = true"]);
+      assert.equal((await page.evaluate(() => window.saves.at(-1)))[0].automatic, undefined);
+    };
+    const back = async (value) => {
+      await call("switch", STABLE);
+      assert.deepEqual(await line(option), [option + "=" + value]);
+      assert.doesNotMatch(await call("ini"), /Decky set/);
+    };
+    await upgraded("false");
+    await lite();
+    assert.match(await call("ini"), /automatically for v10 \(0\.9\.5: false\)/);
+    await back("false");
+    await upgraded("false");
+    await pick();
+    await lite();
+    await back("true");
+    await upgraded("auto");
+    await lite();
+    await call("edit", option + " = true", option + " = false");
+    await back("false");
+    await upgraded("auto");
+    await lite();
+    await back("auto");
+
     assert.deepEqual(errors, []);
-    console.log("ReShade spelling, Custom tab cards, empty lists, unknown entries and unsupported releases passed with the real INI backend.");
+    console.log("Lite defaults and explicit choices across versions, ReShade spelling, Custom tab cards, empty lists, unknown entries and unsupported releases passed with the real INI backend.");
   } finally {
     python.stdin.end();
     python.kill();

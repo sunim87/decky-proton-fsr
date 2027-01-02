@@ -237,6 +237,10 @@ def fetch(wanted, cache_dir, logger=None):
     if not wanted or not wanted.get("automatic"):
         raise ValueError(wanted.get("reason") if wanted else "no REFramework requirement")
 
+    if not wanted.get("archive_sha256") or not wanted.get("dll_sha256"):
+        # Nothing could tell the real DLL from any other file of that name.
+        raise ValueError("검증 정보가 없는 REFramework 빌드는 자동으로 설치하지 않습니다.")
+
     asset = wanted["asset"]
     cache = Path(cache_dir) / wanted["variant"]
     unpacked = cache / (wanted.get("revision") or Path(asset).stem)

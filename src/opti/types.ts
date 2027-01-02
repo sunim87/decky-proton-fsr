@@ -173,6 +173,8 @@ export interface GameDetail {
   /** Anti-cheat software whose files are in the game folder. */
   anticheat?: { name: string; path: string }[];
   pending_launch?: { target: string; value: string } | null;
+  /** Why an interrupted operation could not be undone. The files are as it left them. */
+  recovery_error?: string | null;
   path: string;
   name: string;
   ini_info: IniInfo;
@@ -511,6 +513,8 @@ export interface OptionChange {
   section: string;
   key: string;
   value: string;
+  /** Brought along by a preset, not picked by the user. Going back to 0.9.5 undoes it. */
+  automatic?: true;
 }
 
 export interface RunningGame {

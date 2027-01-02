@@ -239,7 +239,9 @@ def fetch(build, cache_dir, logger=None):
                 url = url_for(source)
                 if logger:
                     logger.info("downloading FSR 4 %s from %s", build["id"], url)
-                wiki.download(url, archive, timeout=300)
+                # The archive and the DLL are compared with pinned hashes below, so
+                # a device with an outdated CA store can still use this source.
+                wiki.download(url, archive, timeout=300, require_verified=False)
                 if payload.sha256(archive) != source["archive_sha256"]:
                     archive.unlink(missing_ok=True)
                     raise ValueError(f"{source['asset']} archive checksum mismatch")

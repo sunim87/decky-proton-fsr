@@ -4,7 +4,7 @@
 
 Configure **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from the SteamOS Quick Access menu. Decky Proton FSR shows how your selections fit into the game’s existing launch options before saving them to Steam. You can undo individual changes later.
 
-**[Download v0.1.13 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.13/Decky-Proton-FSR-v0.1.13.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.13/Decky-Proton-FSR-v0.1.13.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.13)
+**[Download v0.1.14 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.14/Decky-Proton-FSR-v0.1.14.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.14/Decky-Proton-FSR-v0.1.14.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.14)
 
 <!-- screenshots:start -->
 | Combo · FSR and MAKO | Opti · OptiScaler | Eclipse · Downloads | Overlay · CPU |
@@ -30,18 +30,18 @@ These screenshots show v0.1.10 running with sample game data in a simulated Stea
 
 **Manual ZIP installation**
 
-1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.13.zip** from the link above. Leave the ZIP intact. GitHub’s **Source code** archives are for developers.
+1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.14.zip** from the link above. Leave the ZIP intact. GitHub’s **Source code** archives are for developers.
 2. In Decky settings, turn on **General → Developer Mode**. Then go to **Developer → Install Plugin from ZIP File** and select the ZIP you downloaded.
 3. In Gaming Mode, open the Quick Access menu and select **Decky → Decky Proton FSR**. The four tabs are at the top. Select the gear icon in the upper right to open **Manage**.
 
 Before updating, pause any mod downloads or let them finish. Keep the plugin’s settings folder so you retain your game profiles and backups.
 
-## What changed in v0.1.13
+## What changed in v0.1.14
 
-- **Opti** lets you choose an unofficial faster FSR 4.1.2 Lite build for OptiScaler 0.9.5 or restore the default. Both modes share one download.
-- Automatic update checks for faster builds start only after you download one. Turn off notices or check manually in Full settings.
-- Edit ReShade loading and the custom tab’s card list on supported v10 builds.
-- Interrupted installs now have better recovery and original file protection. Eclipse blocks installation for ambiguous non-Steam shortcut paths.
+- OptiScaler checks recovery copies before restoring interrupted installs and leaves uncertain files in place.
+- Switching from v10 back to 0.9.5 undoes automatic FSR changes and keeps explicit choices.
+- Matching Steam launch options no longer trigger a repeat prompt. Anti-cheat warnings start on Cancel.
+- Eclipse stops and rolls back an installation if its rules change during the operation.
 
 [Browse all releases](https://github.com/sunim87/decky-proton-fsr/releases)
 
@@ -297,7 +297,7 @@ Under **Full settings → Settings**, you’ll see separate version numbers for 
 
 [Installation and backup guide](eclipse_mod/README.md)
 
-The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) in v0.1.13 covers 62 mod releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Choose the one that matches your version of the game.
+The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) in v0.1.14 covers 62 mod releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Choose the one that matches your version of the game.
 
 Eclipse lists non-Steam shortcuts from the current Steam account. If two accounts use the same App ID, switching accounts reloads the list and closes the previous game’s details. Completed downloads can still be shared on the device.
 
@@ -434,6 +434,7 @@ If a launch option backup or recovery record is damaged, keep it and check the c
 | v10 stuck on **Preparing download…** | Select **Check job status** to see whether installation has started without sending a second request. |
 | Opti can’t load game information or settings | In **Now playing**, select **Retry** for game information or **Reload settings** for the configuration. Wait for the settings to load before editing. |
 | Opti reports a changed DLL | Keep a copy and check whether a game update or another mod replaced the file. |
+| Opti says a saved file of an interrupted operation has changed or can’t be verified | The plugin can’t tell which file is the original, so it leaves the game files, backups, and recovery folder alone. If you have the original, put it in the same place under `old` in the `.decky-…` folder named in the message, then reopen the game information. v0.1.13 didn’t record file contents. An operation interrupted in v0.1.13 is undone only if each saved file still has its recorded size and modification time, or matches its own unchanged original in the game or backup folder. v0.1.12 and earlier left no record at all, so the plugin neither undoes those operations nor shows a message. If a `.decky-…` folder is still in the game folder, check the files under `old` yourself. Before recovering by hand, copy the `.decky-…` folder and `decky_optiscaler_backup_files` somewhere else. |
 | Shared DLL installation or removal is slow | Let the plugin check whether the DLL is in place. Once the operation finishes, select **Manage → Refresh**. |
 | Overlay change hasn’t taken effect | If Steam rejected the new level, select it again. If saving took longer than expected, check which settings are active and select **Retry save** if needed. |
 | Opti and Eclipse need the same file | Review the game in Manage and undo the conflicting change before proceeding. Avoid overwriting the file manually. |
@@ -454,7 +455,7 @@ Shared DLL SHA-256 · `c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b0
 
 ## Build and verify
 
-You’ll need Node.js 22 or later, npm, and Python 3.11 or later. Run these commands from the repository root.
+You’ll need Node.js 22.8 or later, npm, and Python 3.11 or later. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -465,6 +466,10 @@ npm run verify
 
 For [DeckyHub](https://github.com/mazillka/deckyhub-registry/blob/main/PLUGIN_AUTHORS.md#check-a-release), tag the release with `v` followed by the version in `package.json`. Attach one installation ZIP and its checksum before publishing. GitHub Actions checks the published ZIP against the tag and repository.
 
-`npm run verify` also opens Chrome, Chromium, or Microsoft Edge to test the interface with simulated Steam and Decky services. It sends overlay settings from the UI to the packaged backend and checks that all five levels can be saved and restored. Set `CHROME_PATH` if the script can’t find your browser. GPU support and plugin loading on a physical device require separate checks.
+Packaging stops if `opti/` or `eclipse_mod/` contains a file that is not on the list in `scripts/package_plugin.py`, a link, or something that looks like a secret. Add new modules and documents to that list on purpose. Wiki pages must match the names and hashes recorded in `opti/docs/wiki-audit.json`.
+
+`npm test` checks the types of the tests and runs the TypeScript and Python tests at once. It lists every skipped test and fails if one should have run on your system. The tests of interrupted installs end a real process on Linux and simulate that on Windows, where a few that need Linux file locks or symbolic links are skipped. `npm run coverage` reports how much of the code the tests run. It fails if a test fails while being measured, or below the minimum set in `scripts/test.mjs` and `scripts/coverage.py`. The TypeScript figure only covers files that unit tests load. The browser checks cover the other screens.
+
+`npm run verify` also opens Chrome, Chromium, or Microsoft Edge to test the interface with simulated Steam and Decky services. It runs every browser check, several at a time. Run one again with `npm run test:browser -- guards`, for example. Logs are in `.run/browser/`. The command also sends overlay settings from the UI to the packaged backend and checks that all five levels can be saved and restored. Set `CHROME_PATH` if the script can’t find your browser. GPU support and plugin loading on a physical device require separate checks.
 
 After building the plugin, run `npm run preview:languages` to test automatic language detection, manual selection, and persistence when you reopen the panel. It also checks for clipped text and unintended changes to launch commands in all five languages. The default panel width is 320 px. Set `DFSR_PREVIEW_WIDTH` to test another width.

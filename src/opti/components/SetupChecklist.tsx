@@ -455,6 +455,7 @@ export function SetupChecklist({
     pending.current = false;
     setWorking(null);
     job.current?.end();
+    job.current = undefined;
   };
   /** Steam's current launch options, or null when the client will not say. */
 

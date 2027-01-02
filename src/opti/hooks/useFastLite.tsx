@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { ConfirmModal, showModal } from "@decky/ui";
 import { toaster } from "../../locale/toast";
 import { restoreFsr4Build, setFsr4Build, verifyInstall } from "../api";
-import { AntiCheatWarning } from "../components/AntiCheat";
+import { AntiCheatWarning, startOnCancel } from "../components/AntiCheat";
 import { notifyPreservedFiles } from "../components/Common";
 import { onFsr4Event } from "../fsr4Events";
 import type { FastBuild, GameDetail } from "../types";
@@ -30,6 +30,8 @@ async function inspect(targetDir: string) {
   return report;
 }
 
+interface Question { modal?: ReturnType<typeof showModal> }
+
 export interface FastLiteProps extends InstallCheckProps {
   anticheat?: GameDetail["anticheat"];
 }
@@ -42,8 +44,15 @@ export interface FastLiteProps extends InstallCheckProps {
  */
 export function useFastLite(props: FastLiteProps) {
   const { targetDir, locked } = props;
-  const { value: report, error, busy, change, recheck } = useInstallCheck(props, inspect);
-  const pending = useRef<object | null>(null);
+  const { value: report, error, busy, state, change, recheck } = useInstallCheck(props, inspect);
+  const pending = useRef<Question | null>(null);
+  // The answer belongs to the files and the game state that were shown. `change`
+  // refuses anything older, so do not leave a question open that does nothing.
+  useLayoutEffect(() => () => {
+    const question = pending.current;
+    pending.current = null;
+    question?.modal?.Close();
+  }, [state]);
   const ready = Boolean(report) && !busy && !locked;
   // A download from the update card changes which builds still need one. A
   // change in progress checks the files again by itself when it ends.
@@ -67,12 +76,14 @@ export function useFastLite(props: FastLiteProps) {
     }
   };
 
-  const ask = (modal: { title: string; ok: string; body: React.ReactNode }, accepted: () => void) => {
+  const ask = (modal: { title: string; ok: string; body: React.ReactNode; risky?: boolean }, accepted: () => void) => {
     if (!ready) return;
-    const request = {};
+    if (pending.current) return;
+    const request: Question = {};
     pending.current = request;
-    showModal(
-      <ConfirmModal strTitle={modal.title} strOKButtonText={modal.ok} strCancelButtonText="취소"
+    request.modal = showModal(
+      <ConfirmModal strTitle={modal.title} strOKButtonText={modal.ok}
+        {...(modal.risky ? startOnCancel() : { strCancelButtonText: "취소" })}
         onCancel={() => {
           if (pending.current === request) pending.current = null;
         }}
@@ -84,12 +95,15 @@ export function useFastLite(props: FastLiteProps) {
         {modal.body}
       </ConfirmModal>
     );
+    // Steam can also close it without either answer.
+    void request.modal?.ClosedPromise?.then(() => { if (pending.current === request) pending.current = null; });
   };
 
   /** `keepSettings` moves between faster builds without touching the chosen upscaler. */
   const apply = (build: FastBuild, keepSettings = false) => ask({
     title: "FSR 4 고속 빌드를 적용할까요?",
     ok: build.cached ? "적용" : "다운로드 및 적용",
+    risky: Boolean(props.anticheat?.length),
     body: <>
       <div>
         <strong>{LITE_MODES[build.variant].name}</strong>{build.release ? " · " + releaseDate(build.release) : ""}

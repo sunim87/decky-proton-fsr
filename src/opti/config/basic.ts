@@ -153,7 +153,7 @@ export function upscalerPresets(values: ConfigValues, nightly = isNightlyConfig(
         change("Upscalers", "Dx12Upscaler", "ffx"), change("Upscalers", "Dx11Upscaler", "ffx_12"),
         change("Upscalers", "VulkanUpscaler", vulkan), change("FSR", "UpscalerIndex", "0"),
         change("FSR", "Fsr4GpuSupport", "4"), change("FSR", "Fsr4Model", "3"),
-        change("FSR", "Fsr4DoNotLoadAmdxc64", "true"),
+        { ...change("FSR", "Fsr4DoNotLoadAmdxc64", "true"), automatic: true },
         change("Libraries", "FfxDx12Path", ".\\OptiScaler\\amd_fidelityfx_loader_dx12.dll"),
         change("Libraries", "FfxDx12SRPath", ".\\OptiScaler\\amd_fidelityfx_upscaler_dx12.dll"),
       ],

@@ -84,6 +84,12 @@ INDEX_RANGES = {
 }
 
 
+#: Limits of the numbers OptiScaler reads, for options that state none.
+INT_RANGE = (-2**31, 2**32 - 1)
+#: Windows virtual-key codes. OptiScaler reads -1 as "no shortcut key".
+KEYCODE_RANGE = (1, 0xFE)
+
+
 def valid(meta, value):
     """Validate a value against one option's metadata; 'auto' is always allowed."""
     if value == "auto":
@@ -103,15 +109,15 @@ def valid(meta, value):
     if kind == "bool":
         return value.lower() in ("true", "false")
     if kind == "enum":
-        options = meta.get("options") or []
-        return not options or value in options
+        return value in (meta.get("options") or [])
     if kind == "keycode":
         # Virtual-key codes are written in hex in OptiScaler's own reference ini
         # ("set ShortcutKey=0x08"), and the wiki quotes them the same way.
-        return _as_int(value) is not None
+        number = _as_int(value)
+        return number is not None and (number == -1 or KEYCODE_RANGE[0] <= number <= KEYCODE_RANGE[1])
     if kind == "int":
         number = _as_int(value)
-        return number is not None and _in_range(meta, number)
+        return number is not None and INT_RANGE[0] <= number <= INT_RANGE[1] and _in_range(meta, number)
     if kind == "float":
         # Python itself accepts underscores and non-ASCII numerals. A valid
         # INI number must also round-trip through the frontend numeric control.
@@ -122,7 +128,7 @@ def valid(meta, value):
         except (TypeError, ValueError, OverflowError):
             return False
         return math.isfinite(number) and _in_range(meta, number)
-    return True
+    return kind == "string"
 
 
 def _as_int(value):

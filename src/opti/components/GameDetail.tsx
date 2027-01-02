@@ -428,6 +428,16 @@ function GameDetailView({
       title: "설치",
       content: (
         <TabBody key={setupView}>
+          {detail.recovery_error ? (
+            <PanelSection>
+              <PanelSectionRow>
+                <Notice tone="error" title="중단된 작업 복구 필요">{detail.recovery_error}</Notice>
+              </PanelSectionRow>
+              <PanelSectionRow>
+                <ButtonItem layout="below" disabled={loading} onClick={() => void load()}>게임 정보 다시 읽기</ButtonItem>
+              </PanelSectionRow>
+            </PanelSection>
+          ) : null}
           {detail.install.proxy_changed ? (
             <PanelSection>
               <PanelSectionRow>

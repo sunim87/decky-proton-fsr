@@ -89,10 +89,10 @@ export function GamesList({ onOpenGame, onScan, restoreOnReturn = false, view, r
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
   useEffect(() => {
-    if (!onScan) return;
-    onScan(error ? [] : games ?? []);
-    return () => onScan([]);
+    onScan?.(error ? [] : games ?? []);
   }, [onScan, games, error]);
+  // Only when the list goes away. In between, the parent would briefly lose it.
+  useEffect(() => () => onScan?.([]), [onScan]);
   const [shown, setShown] = useState(restored.current?.shown ?? PAGE_SIZE);
   const [filter, setFilter] = useState(restored.current?.filter ?? "all");
   const [search, setSearch] = useState(restored.current?.search ?? false);

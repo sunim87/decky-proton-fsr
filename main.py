@@ -29,6 +29,8 @@ SIZE = 85_684_104
 SHA256 = "c33a287f3048bf02311cae430b6a977500b94ca7b315cd7bff751e6b03e483e3"
 OWNER = ".decky-fsr-owner"
 LOCK = threading.Lock()
+OVERLAY_LIMIT = 4 * 1024 * 1024
+MARKER_LIMIT = 128
 
 
 def _home():
@@ -41,8 +43,8 @@ def _plugin_dir():
 
 def _system_python(*args, **kwargs):
     python = sys.executable if os.name == "nt" else "/usr/bin/python3"
-    env = dict(os.environ)
-    env.pop("LD_LIBRARY_PATH", None)
+    # Decky's bundled libraries and any loader hooks are not meant for SteamOS Python.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("LD_")}
     return subprocess.run([python, "-I", "-B", *args], env=env, stderr=subprocess.DEVNULL, **kwargs)
 
 
@@ -85,6 +87,34 @@ def _identity(info):
     return _file_stamp(info) if _plain(info) else None
 
 
+def _read_limited(path, limit):
+    """Never load more than the limit, even if the file grows after it was checked."""
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("File is too large")
+    return raw
+
+
+def _sync_directory(folder):
+    """A rename only survives a power loss once its folder is on disk."""
+    if os.name == "nt":
+        return
+    with contextlib.suppress(OSError):  # Some mounted filesystems do not support it.
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _write_synced(path, data):
+    with path.open("xb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def _directory_safe(home, directory, create):
     # Do not resolve symlinks inside the writable hierarchy, even dangling ones.
     here = home
@@ -120,9 +150,13 @@ def _inspect(path, verify=False):
     marker = _info(owner)
     if not marker:
         return "foreign" if item else "missing"
-    if not _plain(marker) or marker.st_size > 128:
+    if not _plain(marker) or marker.st_size > MARKER_LIMIT:
         return "foreign"
-    match = re.fullmatch(rb"decky-fsr 4\.1\.2 ([a-f0-9]{64}) ([0-9]+)\n", owner.read_bytes())
+    try:
+        receipt = _read_limited(owner, MARKER_LIMIT)
+    except ValueError:  # Replaced by something larger since the check above.
+        return "foreign"
+    match = re.fullmatch(rb"decky-fsr 4\.1\.2 ([a-f0-9]{64}) ([0-9]+)\n", receipt)
     if not match or match[1] != SHA256.encode("ascii"):
         return "foreign"
     if not item:
@@ -183,7 +217,7 @@ def _install(path):
         staged.chmod(0o600)
         receipt = Path(staging) / OWNER
         expected = f"decky-fsr 4.1.2 {SHA256} {staged.stat().st_ino}\n".encode("ascii")
-        receipt.write_bytes(expected)
+        _write_synced(receipt, expected)
         previous = _info(marker)
         if _inspect(path) != "missing":
             raise FileExistsError()
@@ -200,7 +234,7 @@ def _install(path):
             # An in-place edit retains the inode, so compare the contents too.
             current = _info(marker)
             return (_plain(current) and os.path.samestat(current, staged_marker)
-                    and current.st_size == len(expected) and marker.read_bytes() == expected)
+                    and current.st_size == len(expected) and _read_limited(marker, MARKER_LIMIT) == expected)
 
         if not still_ours():
             raise ValueError("설치 기록이 바뀌어 DLL 설치를 중단했습니다. 새로고침하세요.")
@@ -210,6 +244,31 @@ def _install(path):
             if still_ours():
                 marker.unlink()
             raise
+        # Losing only the receipt would turn our DLL into an unremovable foreign file.
+        _sync_directory(path.parent)
+
+
+def _clear_staging(staging):
+    if os.unlink not in os.supports_dir_fd:  # Windows, used by the development tests only
+        if stat.S_ISDIR(staging.lstat().st_mode):
+            files = list(staging.iterdir())
+            if all(f.name in (DLL, OWNER) and stat.S_ISREG(f.lstat().st_mode) for f in files):
+                for file in files:
+                    file.unlink()
+                staging.rmdir()
+        return
+    # Work on the opened folder, so a link put in its place is never followed.
+    fd = os.open(staging, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        names = os.listdir(fd)
+        if not all(name in (DLL, OWNER) and
+                   stat.S_ISREG(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode) for name in names):
+            return
+        for name in names:
+            os.unlink(name, dir_fd=fd)
+    finally:
+        os.close(fd)
+    staging.rmdir()
 
 
 @lru_cache(maxsize=4)
@@ -223,13 +282,7 @@ def _drop_interrupted(folder):
         if not re.fullmatch(r"\.install-[a-z0-9_]{8}", staging.name):
             continue
         with contextlib.suppress(OSError):
-            if not stat.S_ISDIR(staging.lstat().st_mode):
-                continue
-            files = list(staging.iterdir())
-            if all(f.name in (DLL, OWNER) and stat.S_ISREG(f.lstat().st_mode) for f in files):
-                for file in files:
-                    file.unlink()
-                staging.rmdir()
+            _clear_staging(staging)
 
 
 def _manage(home, path, action):
@@ -951,7 +1004,8 @@ def _overlay_json(raw):
 
 class Overlay:
     def __init__(self):
-        self.folder = Path(getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", _home() / "homebrew/settings/Decky Proton FSR"))
+        self.folder = Path(getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None)
+                           or _home() / "homebrew/settings/Decky Proton FSR")
         self.file = self.folder / "overlay.json"
         self.enabled = False
         self.values = {}
@@ -1007,9 +1061,9 @@ class Overlay:
         info = _info(self.file)
         if info is None:
             return None
-        if not _plain(info):
+        if not _plain(info) or info.st_size > OVERLAY_LIMIT:
             raise ValueError()
-        return self.file.read_bytes()
+        return _read_limited(self.file, OVERLAY_LIMIT)
 
     def load(self):
         self.copy_missing = False
@@ -1040,9 +1094,9 @@ class Overlay:
             try:
                 if not legacy.is_file():
                     continue
-                if legacy.stat().st_size >= 4194304:
+                if legacy.stat().st_size > OVERLAY_LIMIT:
                     raise ValueError()
-                values = _overlay_json(legacy.read_bytes())["settings"]
+                values = _overlay_json(_read_limited(legacy, OVERLAY_LIMIT))["settings"]
                 _validate_settings(values, legacy=True)
                 self.copy_missing = False
                 self.import_warning = ""
@@ -1058,12 +1112,15 @@ class Overlay:
             temp = Path(d) / "config.json"
             raw = json.dumps(dict(enabled=self.enabled, settings=self.values),
                              ensure_ascii=False, allow_nan=False).encode("utf-8")
-            temp.write_bytes(raw)
+            if len(raw) > OVERLAY_LIMIT:
+                raise ValueError()  # It could not be read again.
+            _write_synced(temp, raw)
             # Even an in-place edit of the same length must survive a delayed
             # editor save or the final write when the user disables the HUD.
             if self.read_file() != self.saved_raw:
                 raise _SettingsChanged()
             temp.replace(self.file)
+            _sync_directory(self.folder)
             self.saved_raw = raw
             self.import_warning = ""
 

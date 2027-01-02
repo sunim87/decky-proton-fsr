@@ -1,5 +1,6 @@
 """Decky entry point. All blocking I/O runs outside the RPC event loop."""
 import asyncio
+from contextlib import suppress
 from pathlib import Path
 import decky
 
@@ -20,14 +21,16 @@ class Plugin:
         if (root.parent.parent / "Decky Eclipse" / "plugin.json").is_file():
             raise RuntimeError("독립형 Decky Eclipse가 설치되어 있습니다. 기존 설정과 백업을 유지하고 독립형 플러그인을 제거한 뒤 다시 열어 주세요.")
         if not hasattr(self, "_eclipse"):
-            settings = Path(decky.DECKY_PLUGIN_SETTINGS_DIR)
+            home = getattr(decky, "DECKY_USER_HOME", None) or decky.HOME
+            settings = Path(getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", None)
+                            or Path(home) / "homebrew/settings/Decky Proton FSR")
             legacy = settings.parent / "Decky Eclipse"
             local = settings / "eclipse"
             if local.is_dir() and (legacy / "backups").is_dir() and (local / "backups").is_dir():
                 raise RuntimeError("두 위치에 이클립스 복구 기록이 있습니다. 설치 전 기록을 확인하세요.")
             target = legacy if legacy.is_dir() and not (local / "backups").is_dir() else local
             self._eclipse = EclipseManager(root, target, Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "eclipse",
-                                            getattr(decky, "DECKY_USER_HOME", None) or decky.HOME)
+                                            home)
         return self._eclipse
 
     async def eclipse_catalog(self, refresh=False):
@@ -52,6 +55,8 @@ class Plugin:
         return await asyncio.to_thread(self.eclipse_manager.downloads.start, slug, appid, owner=owner)
 
     async def eclipse_download_files(self, slug, appid, owner=0):
+        if not valid_owner(owner):
+            return None
         return await asyncio.to_thread(self.eclipse_manager.downloads.download_files, slug, appid, owner)
 
     async def eclipse_delete_download(self, slug, appid, revision, owner=0):
@@ -59,6 +64,8 @@ class Plugin:
             return LOGIN_REQUIRED
         return await asyncio.to_thread(self.eclipse_manager.downloads.delete_download, slug, appid, revision, owner)
 
+    # These two take no account on purpose. They clean up archives no account on
+    # this device uses anymore, which _old_files checks for every one of them.
     async def eclipse_old_downloads(self):
         return await asyncio.to_thread(self.eclipse_manager.downloads.old_downloads)
 
@@ -87,7 +94,13 @@ class Plugin:
             try:
                 return await asyncio.shield(worker)
             except asyncio.CancelledError:
-                await worker
+                # Cancelling again must not release the lock either. Only the
+                # end of the thread does.
+                while not worker.done():
+                    with suppress(asyncio.CancelledError, Exception):
+                        await asyncio.shield(worker)
+                if not worker.cancelled() and worker.exception() is not None:
+                    decky.logger.error("Cancelled Eclipse operation finished with an error: %s", worker.exception())
                 raise
 
     async def eclipse_apply(self, slug, appid, launch_before=None, allow_build_mismatch=False, owner=None, expected_build=None, expected_path=None):

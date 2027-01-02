@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from package_plugin import DIST, PROJECT, FOLDER, VERSION, check
+from package_plugin import DIST, PROJECT, FOLDER, VERSION, check, without_source_map
 
 
 async def replay(root):
@@ -21,7 +21,7 @@ async def replay(root):
     with ZipFile(package) as z:
         z.extractall(plugins)
     folder = plugins / FOLDER
-    preview_js = (DIST / "index.js").read_bytes().split(b"//# sourceMappingURL=")[0]
+    preview_js = without_source_map((DIST / "index.js").read_bytes())
     check(preview_js == (folder / "dist/index.js").read_bytes(), "Preview and ZIP differ")
     sample = json.loads((PROJECT / ".run/overlay-fixture.json").read_text(encoding="utf-8"))
     decky = SimpleNamespace(DECKY_PLUGIN_DIR=str(folder), DECKY_USER_HOME=str(home),
