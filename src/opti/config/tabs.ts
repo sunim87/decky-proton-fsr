@@ -1,4 +1,5 @@
 import { GENERATED_OPTIONS } from "./generatedSchema";
+import v10Options from "../../../opti/py_modules/optiscaler/v10_options.json";
 import { localizeOption } from "./koOptions";
 import { t } from "../../locale";
 import type { ConfigValues, OptionMeta } from "../types";
@@ -18,6 +19,11 @@ export const SECTION_TITLES: Record<string, string> = {
   FSRFG: "FSR 프레임 생성",
   XeFG: "XeSS 프레임 생성",
   OptiFG: "OptiFG 및 HUD 보정",
+  FlipMeter: "AMD 플립 미터 출력",
+  DLSSG: "DLSSG 프레임 생성",
+  NvngxFG: "Nvngx 프레임 생성",
+  Reprojection: "재투영",
+  fakenvapi: "Reflex 대체 (fakenvapi)",
   Nukems: "Nukem's dlssg-to-fsr3",
   FSRFGInputs: "FSR 프레임 생성 입력",
   Inputs: "업스케일러 입력",
@@ -53,7 +59,7 @@ export const TABS: TabDefinition[] = [
   {
     id: "framegen",
     title: "프레임 생성",
-    sections: ["FrameGen", "FSRFG", "XeFG", "Nukems", "FSRFGInputs"],
+    sections: ["FrameGen", "FSRFG", "XeFG", "FlipMeter", "DLSSG", "NvngxFG", "Nukems", "FSRFGInputs", "Reprojection"],
     blurb:
       "프레임 생성 입력(프레임 공급 경로)과 출력(프레임 생성기)을 선택하세요.",
   },
@@ -93,6 +99,7 @@ export const TABS: TabDefinition[] = [
       "Hotfix",
       "Hooks",
       "NvApi",
+      "fakenvapi",
       "Dx11withDx12",
       "Plugins",
       "ProcessFilter",
@@ -123,6 +130,7 @@ export const QUICK_KEYS = [
 ];
 
 const BY_ID = new Map<string, OptionMeta>();
+const V10_BY_ID = new Map<string, OptionMeta>();
 const BY_SECTION = new Map<string, OptionMeta[]>();
 
 for (const source of GENERATED_OPTIONS) {
@@ -165,16 +173,43 @@ const nightlyFsr: OptionMeta[] = [
 // Keep v10's native DX11 fsr31. DX12, Vulkan and the interop variants use ffx.
 const nightlyUpscalers = GENERATED_OPTIONS.filter(option => option.section === "Upscalers").map(option => localizeOption({
   ...option,
+  // v10 picks DLSS, FSR 4 or XeSS by GPU instead of always starting with XeSS.
+  default: option.key === "Dx12Upscaler" ? "auto" : option.default,
   options: option.options?.map(value => {
     if (value === "fsr31_12") return "ffx_12";
     return value === "fsr31" && option.key !== "Dx11Upscaler" ? "ffx" : value;
   }),
 }));
 
+/**
+ * v10 definitions shared with the backend validator: options that are new there,
+ * and 0.9.5 ones whose choices, limits or default changed.
+ */
+const V10_BY_SECTION = new Map<string, OptionMeta[]>();
+for (const entry of v10Options as Omit<OptionMeta, "label" | "description">[]) {
+  const id = `${entry.section}.${entry.key}`;
+  const stable = GENERATED_OPTIONS.find(option => option.section === entry.section && option.key === entry.key);
+  const option = localizeOption({
+    label: stable?.label ?? entry.key, description: stable?.description ?? "",
+    optionLabels: stable?.optionLabels, ...entry,
+  });
+  V10_BY_ID.set(id, option);
+  V10_BY_SECTION.set(entry.section, [...(V10_BY_SECTION.get(entry.section) ?? []), option]);
+}
+
+/** The definition that applies to this installation. */
+export const optionFor = (id: string, values: ConfigValues): OptionMeta | undefined =>
+  (isNightlyConfig(values) ? V10_BY_ID.get(id) : undefined) ?? BY_ID.get(id);
+
 export function configOptions(section: string, values: ConfigValues): OptionMeta[] {
   const stable = optionsInSection(section);
   if (!isNightlyConfig(values)) return stable;
-  const candidates = section === "Upscalers" ? nightlyUpscalers : section === "FSR" ? [...stable, ...nightlyFsr] : stable;
+  const base = section === "Upscalers" ? nightlyUpscalers : section === "FSR" ? [...stable, ...nightlyFsr] : stable;
+  const changed = V10_BY_SECTION.get(section) ?? [];
+  const candidates = [
+    ...base.map(option => V10_BY_ID.get(`${section}.${option.key}`) ?? option),
+    ...changed.filter(option => !base.some(item => item.key === option.key)),
+  ];
   // The latest v10 INI can drop a 0.9.5 key. Keep it out of search and reset as well.
   return candidates.filter(option => values[section]?.[option.key] !== undefined &&
     !(section === "FSR" && ["Fsr4ForceEnableInt8", "Fsr4Update", "Fsr4EnableDebugView"].includes(option.key)));

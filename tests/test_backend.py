@@ -13,7 +13,7 @@ import sys
 import tempfile
 from types import ModuleType
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 with patch.dict(sys.modules, decky=ModuleType("decky")):
@@ -109,6 +109,58 @@ class BackendTests(unittest.IsolatedAsyncioTestCase):
                                          DECKY_PLUGIN_DIR=str(self.home / "plugin")))
         self.enterContext(patch.multiple(main, SIZE=len(self.bin),
                                          SHA256=hashlib.sha256(self.bin).hexdigest()))
+
+    async def test_unreadable_eclipse_folder_does_not_stop_the_plugin(self):
+        class Denied(type(Path())):
+            def is_file(self, **kwargs):
+                raise PermissionError(13, "denied")
+        with patch.multiple(main.decky, create=True, DECKY_PLUGIN_RUNTIME_DIR=str(self.home), logger=Mock()), \
+                patch.object(main, "Overlay"), patch.object(main, "Path", Denied):
+            await self.backend._main()
+            main.decky.logger.warning.assert_called_once()
+
+    @unittest.skipUnless(hasattr(os, "fork"), "ends a real process")
+    def test_power_loss_while_publishing_the_dll_does_not_lock_it(self):
+        for step in ("receipt linked", "receipt published", "dll linked", "dll published"):
+            with self.subTest(step):
+                self.addCleanup(main._drop_interrupted.cache_clear)
+                main._drop_interrupted.cache_clear()
+                index = ("receipt linked", "receipt published", "dll linked", "dll published").index(step)
+                pid = os.fork()
+                if not pid:
+                    try:
+                        links, real = [], os.link
+
+                        def link(*args):
+                            real(*args)
+                            links.append(1)
+                            if len(links) == index // 2 + 1 and not index % 2:
+                                os._exit(7)
+
+                        publish, done = main._publish, []
+
+                        def published(*args):
+                            publish(*args)
+                            done.append(1)
+                            if len(done) == index // 2 + 1:
+                                os._exit(7)
+
+                        os.link, main._publish = link, published
+                        main._manage(self.home, self.path, "install")
+                    finally:
+                        os._exit(1)
+                self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 7)
+                self.assertTrue(list(self.path.parent.glob(".install-*")))
+                self.assertEqual(main._manage(self.home, self.path, "install")[0], "installed")
+                self.assertEqual(list(self.path.parent.glob(".install-*")), [])
+                self.assertEqual(main._manage(self.home, self.path, "remove")[0], "missing")
+
+    def test_unknown_files_in_a_staging_like_folder_are_kept(self):
+        main._drop_interrupted.cache_clear()
+        self.addCleanup(main._drop_interrupted.cache_clear)
+        other = put(self.path.parent / ".install-abcd1234/notes.txt", b"mine")
+        main._manage(self.home, self.path, "status")
+        self.assertEqual(other.read_bytes(), b"mine")
 
     async def test_eclipse_status_distinguishes_idle_from_an_unreported_file_write(self):
         self.backend._mods_lock = asyncio.Lock()

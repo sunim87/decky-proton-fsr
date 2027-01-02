@@ -1,9 +1,10 @@
-"""Fetch and identify the pinned community RDNA2 upscaler.
+"""Fetch and identify the pinned community upscalers.
 
 Both archive and DLL hashes are verified. The DLL's version resource alone
 cannot distinguish community 4.1.1b from the bundled SDK.
 """
 
+import re
 import shutil
 from functools import lru_cache
 from pathlib import Path
@@ -41,6 +42,48 @@ def find(build_id):
         if build["id"] == build_id:
             return build
     return None
+
+
+def ini_settings(build):
+    """The [FSR] values that run this downloaded build's INT8 model."""
+    return dict(build.get("ini") or {"Fsr4Update": "auto", "Fsr4ForceEnableInt8": "1"})
+
+
+def is_fast_lite(selected):
+    """Whether an install record or build is one of the faster Lite DLLs."""
+    build = find(selected.get("id")) if isinstance(selected, dict) else None
+    return bool(build and build.get("family"))
+
+
+# Discrete and built-in chips of one generation run different shader variants.
+_GFX_FAMILIES = {
+    "igpu-rdna2": ("gfx1033", "gfx1035", "gfx1036"),
+    "igpu-rdna3": ("gfx1103", "gfx1150", "gfx1151", "gfx1152"),
+    "rx6000": ("gfx1030", "gfx1031", "gfx1032", "gfx1034"),
+    "rx7000": ("gfx1100", "gfx1101", "gfx1102"),
+}
+
+
+def gpu_family(gpu):
+    """Which archive fits this GPU, or None where these builds must not be used."""
+    generation = gpu.get("generation")
+    gfx = gpu.get("gfx") or ""
+    # A desktop can pair an RDNA 4 card with an older built-in GPU.
+    if gpu.get("vendor") != "amd" or generation not in ("RDNA2", "RDNA3", "RDNA3.5") or gfx.startswith("gfx12"):
+        return None
+    for family, targets in _GFX_FAMILIES.items():
+        if gfx in targets:
+            return family
+    # Without a KFD node only discrete cards are recognised by their RX name.
+    if re.search(r"\bRX\s*[67]\d{3}", " ".join(gpu.get("names") or []), re.I):
+        return "rx6000" if generation == "RDNA2" else "rx7000"
+    return "igpu-rdna2" if generation == "RDNA2" else "igpu-rdna3"
+
+
+def choices(gpu):
+    """The faster Lite builds to offer on this GPU, the identical picture first."""
+    family = gpu_family(gpu)
+    return [{"id": b["id"], "variant": b["variant"]} for b in FSR4_BUILDS if family and b.get("family") == family]
 
 
 def cached_path(cache_dir, build):
@@ -148,14 +191,20 @@ def fetch(build, cache_dir, logger=None):
             target = unpacked.parent
             if target.exists():
                 shutil.rmtree(target)
-            payload.extract_archive(archive, target, logger)
-            produced = next((p for p in target.rglob(build["file"]) if p.is_file()), None)
+            payload.extract_archive(archive, target, logger, build.get("member"))
+            # Some archives hold several builds under the same file name.
+            produced = (target / build["member"] if build.get("member")
+                        else next((p for p in target.rglob(build["file"]) if p.is_file()), None))
+            if produced is not None and (produced.is_symlink() or not produced.is_file()):
+                produced = None
             if produced is None:
                 raise ValueError(f"{source['asset']} did not contain {build['file']}")
             if not _matches(produced, build):
                 raise ValueError(f"{build['file']} DLL checksum mismatch")
             if produced != unpacked:
                 shutil.move(str(produced), str(unpacked))
+                if build.get("member"):
+                    shutil.rmtree(produced.parent, ignore_errors=True)
             if logger:
                 logger.info("FSR 4 %s ready at %s", build["id"], unpacked)
             return unpacked

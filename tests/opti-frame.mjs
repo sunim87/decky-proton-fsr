@@ -105,6 +105,11 @@ api.callable = method => method === "record_launch_options"
     }
   : method === "preview_config_change" ? async () => ({ok:true, revision:"r1", ini_revision:"ini1", recorded:w.original})
   : method === "uninstall" ? async (_dir,_remove,backup) => { w.retainedBackup = backup; return {ok:true}; }
+  : method === "verify_install" ? async (...args) => !w.fsr4 ? mockCall(method)(...args) : ({ok:true, path:"/games/test", files:[], problems:[], complete:true,
+      can_restore_sdk:true, sdk_revision:"sdk-"+w.fsr4.build, fsr4_build:{known:true,id:w.fsr4.build,label:w.fsr4.build},
+      fsr4_choices:[{id:"cyboman-4.1.2l-exact-x",variant:"exact"},{id:"cyboman-4.1.2l-lossy-x",variant:"lossy"}],
+      ffx_upscaler:{present:true,version:"4.1.1.2740",fsr4_capable:true}})
+  : method === "set_fsr4_build" ? async (...args) => { w.fsr4.calls.push(args); w.fsr4.build=args[1]; return {ok:true}; }
   : method === "finish_launch_restore" ? async () => { ++w.cleanups; return {ok:true}; }
   : mockCall(method);
 w.DFL.ButtonItem = ({children,disabled,onClick}) => <button disabled={disabled} onClick={onClick}>{children}</button>;
@@ -170,6 +175,19 @@ void import("../src/opti/components/SetupChecklist").then(async ({SetupChecklist
       onChanged={()=>{}} onReloadPlan={()=>{}}/>;
     render();
   };
+  w.showAntiCheat = (manual, running=false) => {
+    const guarded={...detail,anticheat:[{name:"BattlEye",path:"Bin/BEClient_x64.dll"}],install:{installed:false,path:detail.target},
+      candidates:[{path:detail.path,relative:".",executables:[],writable:true}]};
+    const props={key:"guard"+manual,detail:guarded,appid:"3489700",running,onChanged:()=>{}};
+    view = manual ? <InstallPanel {...props} wiki={{plan,loading:false}}/> : <SetupChecklist {...props} plan={plan} onReloadPlan={()=>{}}/>;
+    render();
+  };
+  w.showFsr4 = async () => {
+    const {Fsr4Panel} = await import("../src/opti/components/Fsr4Panel");
+    w.fsr4={build:"bundled",calls:[]};
+    w.renderFsr4=locked=>{view=<Fsr4Panel targetDir="/games/test" gameName="Game" sources={[]} gpu={undefined} locked={locked} onChanged={()=>{}}/>;render();};
+    w.renderFsr4(false);
+  };
   w.showPending = async () => {
     const { QuickPanel } = await import("../src/opti/components/QuickPanel");
     w.mockPending=true;
@@ -214,23 +232,76 @@ void import("../src/opti/components/SetupChecklist").then(async ({SetupChecklist
     ],
   })
 ).outputFiles[0].text;
+const confirmations = async (page) => {
+  const btn = (name) => page.getByRole("button", { name, exact: true });
+  const install = page.getByRole("button", { name: /^(OptiScaler 설치|설치: dxgi)/ });
+  await page.waitForFunction(() => !!window.showFsr4);
+  await page.evaluate(() => {
+    window.SteamClient.Apps.RegisterForAppDetails = (_id, reply) => {
+      queueMicrotask(() => reply({ strLaunchOptions: "%command%" }));
+      return { unregister() {} };
+    };
+  });
+  // Anti-cheat asks once more, and an old question cannot start an install.
+  for (const manual of [false, true]) {
+    const calls = () => page.evaluate(() => window.installCalls.length);
+    const open = async () => {
+      await page.evaluate(m => window.showAntiCheat(m), manual);
+      await page.getByText("안티치트 파일 발견: BattlEye").waitFor();
+      await page.waitForTimeout(400); // the version and launch options load first
+      await install.click();
+      await page.getByText("안티치트가 있는 게임입니다").waitFor();
+    };
+    const before = await calls();
+    await open();
+    await btn("취소").click();
+    assert.equal(await calls(), before);
+    await open();
+    await page.evaluate(m => window.showAntiCheat(m, true), manual);
+    await btn("그래도 설치").click();
+    assert.equal(await calls(), before);
+    await open();
+    await btn("그래도 설치").click();
+    await page.getByText("Test install stopped").first().waitFor();
+    assert.equal(await calls(), before + 1);
+  }
+  await page.evaluate(() => window.showFsr4());
+  await btn("화질 동일 빌드 적용").click();
+  await btn("취소").click();
+  await btn("속도 우선 빌드 적용").click();
+  await page.evaluate(() => window.renderFsr4(true));
+  await btn("다운로드 및 적용").click();
+  assert.equal(await page.evaluate(() => window.fsr4.calls.length), 0);
+  await page.evaluate(() => window.renderFsr4(false));
+  await btn("화질 동일 빌드 적용").click();
+  await btn("다운로드 및 적용").click();
+  assert.equal(await btn("현재 사용 중").isDisabled(), true);
+  await btn("기본 업스케일러 복원").waitFor();
+  assert.deepEqual(await page.evaluate(() => window.fsr4.calls), [["/games/test", "cyboman-4.1.2l-exact-x", "sdk-bundled"]]);
+  await page.close();
+};
 const browser = await chromium.launch({
   executablePath: exe,
   headless: true,
   args: ["--disable-background-networking"],
 });
 try {
-  const page = await browser.newPage();
-  page.setDefaultTimeout(3500);
   const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.route("**/*", (r) =>
-    new URL(r.request().url()).origin !== "http://localhost"
-      ? r.abort()
-      : r.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }),
-  );
-  await page.goto("http://localhost/");
-  await page.addScriptTag({ content: app });
+  const openPage = async () => {
+    const page = await browser.newPage({ locale: "ko-KR" });
+    page.setDefaultTimeout(3500);
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", (r) =>
+      new URL(r.request().url()).origin !== "http://localhost"
+        ? r.abort()
+        : r.fulfill({ contentType: "text/html", body: '<div id="root"></div>' }),
+    );
+    await page.goto("http://localhost/");
+    await page.addScriptTag({ content: app });
+    return page;
+  };
+  await confirmations(await openPage());
+  const page = await openPage();
   const btn = (name) => page.getByRole("button", { name, exact: true });
   const mako = btn("MAKO"),
     reload = btn("새로고침"),

@@ -11,6 +11,7 @@ import json
 import re
 import socket
 import ssl
+import threading
 import time
 import tempfile
 import unicodedata
@@ -148,19 +149,41 @@ class _ipv4_only:
     Eyeballs, so it does not fall back the way a browser does — it sits on the
     first address until the timeout, every time, and the wiki simply never
     loads on that network while everything else on the Deck is fine.
+
+    Requests overlap (a page, the list and a release check run on separate
+    threads), so the resolver is replaced once for all of them and only the
+    threads inside this block are limited. Saving and restoring it separately
+    could put back another thread's replacement and leave IPv6 off for good.
     """
 
+    _lock = threading.Lock()
+    _local = threading.local()
+    _active = 0
+    _real = None
+
     def __enter__(self):
-        self._real = socket.getaddrinfo
+        cls = _ipv4_only
+        with cls._lock:
+            if not cls._active:
+                real = cls._real = socket.getaddrinfo
 
-        def ipv4(host, port, family=0, *args, **kwargs):
-            return self._real(host, port, socket.AF_INET, *args, **kwargs)
+                def resolve(host, port, family=0, *args, **kwargs):
+                    if getattr(cls._local, "depth", 0):
+                        family = socket.AF_INET
+                    return real(host, port, family, *args, **kwargs)
 
-        socket.getaddrinfo = ipv4
+                socket.getaddrinfo = resolve
+            cls._active += 1
+        cls._local.depth = getattr(cls._local, "depth", 0) + 1
         return self
 
     def __exit__(self, *exc):
-        socket.getaddrinfo = self._real
+        cls = _ipv4_only
+        cls._local.depth -= 1
+        with cls._lock:
+            cls._active -= 1
+            if not cls._active:
+                socket.getaddrinfo, cls._real = cls._real, None
         return False
 
 

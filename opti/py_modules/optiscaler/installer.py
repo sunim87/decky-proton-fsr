@@ -9,7 +9,7 @@ backup folder, so an uninstall can put the game back exactly as it was.
 import errno
 import hashlib
 import json
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import os
 import re
 import shutil
@@ -19,7 +19,7 @@ import stat
 from functools import lru_cache
 from pathlib import Path
 
-from . import fsr4build, live, schema, sdk_runtime, ref_menu
+from . import fsr4build, live, recovery, schema, sdk_runtime, ref_menu
 from .inifile import SECTION_RE, IniConflict, IniFile
 from .payload import sha256
 from .constants import (
@@ -675,7 +675,11 @@ def atomic_copy(source, destination, *, before_commit=None):
     fd, name = tempfile.mkstemp(prefix=".decky-fsr4-", dir=destination.parent)
     os.close(fd)
     try:
-        shutil.copy2(source, name)
+        shutil.copyfile(source, name)
+        # Windows needs a writable handle to flush, before copying read-only attributes.
+        with open(name, "r+b") as stream:
+            os.fsync(stream.fileno())
+        shutil.copystat(source, name)
         if before_commit is not None:
             before_commit()
         if os.name == 'nt' and destination.exists():
@@ -726,7 +730,8 @@ def _replace_fsr4(target, source, recorded, enable_int8=False, companions=None, 
         check_sdk_revision(target, revision)
     # Restore via same-filesystem rename even if the final write filled the disk.
     hashes = _tracked_hashes(manifest)
-    with _protect_replacements(target, manifest, names, None, replacing=names) as (staging, preserved):
+    with _protect_replacements(target, manifest, names, None, replacing=names,
+                               written=map(sdk_runtime.digest, [source, *companions.values()])) as (staging, preserved):
         atomic_copy(source, target / upscaler)
         for name, companion in companions.items():
             atomic_copy(companion, target / name)
@@ -735,7 +740,7 @@ def _replace_fsr4(target, source, recorded, enable_int8=False, companions=None, 
             defaults = sdk_runtime.defaults_for(target) if upscaler != FFX_UPSCALER_DLL else sdk_runtime.DEFAULTS
             changes = {section: dict(defaults[section]) for section in sdk_runtime.DEFAULTS}
             if recorded:
-                changes['FSR'].update(Fsr4Update='auto', Fsr4ForceEnableInt8='1')
+                changes['FSR'].update(fsr4build.ini_settings(fsr4build.find(recorded["id"]) or {}))
             for section, values in changes.items():
                 for key, value in values.items():
                     meta = schema.option(section, key)
@@ -852,7 +857,8 @@ def _change_extra_files(target, changes, logger, revision=None):
     # Cleanup is part of the same operation as restoring a displaced file.
     # A locked backup must leave a retryable manifest and a working plugin.
     hashes = _tracked_hashes(manifest)
-    with _protect_replacements(target, manifest, changed, logger, replacing=changes) as (_, preserved):
+    with _protect_replacements(target, manifest, changed, logger, replacing=changes,
+                               written=[sdk_runtime.digest(p) for p in changes.values() if p]) as (_, preserved):
         for name, source in changes.items():
             path = target / name
             if source is None:
@@ -949,7 +955,8 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
         changed.add(Path(BACKUP_DIR) / OPTIPATCHER_NAME)
     hashes = _tracked_hashes(manifest)
     replacing = {rel} if standalone else set()
-    with _protect_replacements(target, manifest, changed, logger, replacing=replacing) as (_, preserved):
+    with _protect_replacements(target, manifest, changed, logger, replacing=replacing,
+                               written=[OPTIPATCHER_SHA256]) as (_, preserved):
         if displacing:
             saved.parent.mkdir(exist_ok=True)
             atomic_copy(destination, saved)
@@ -1060,6 +1067,11 @@ def _channel_repairs(ini, v10, values):
                 repairs["FSR", key] = "auto"
         if nightly.model_conflict(ini):
             repairs["FSR", "Fsr4Model"] = "auto"
+        for key in ("FGInput", "FGOutput"):
+            value = values.get("FrameGen", {}).get(key)
+            _, mapped = nightly.setting("FrameGen", key, value, None)
+            if mapped != value:
+                repairs["FrameGen", key] = mapped
     elif "Fsr4ForceEnableInt8" in fsr:
         meta = schema.option("FSR", "Fsr4ForceEnableInt8")
         if meta and not schema.valid(meta, fsr["Fsr4ForceEnableInt8"]):
@@ -1109,7 +1121,7 @@ def _matching_ini(ini, v10):
 
 def _copy_external_sections(source, destination, previous_template):
     """Keep third-party sections without bringing back retired OptiScaler keys."""
-    known = {section.casefold() for section, _ in schema.SCHEMA}
+    known = {section.casefold() for section, _ in (*schema.SCHEMA, *schema.V10_OVERRIDES)}
     previous = previous_template.splitlines() if isinstance(previous_template, str) else ()
     for lines in (previous, destination.lines):
         for line in lines:
@@ -1128,6 +1140,19 @@ def _copy_external_sections(source, destination, previous_template):
         destination._insert(len(destination.lines), ["", *extra])
 
 
+def _stock_lite_model(ini, manifest):
+    """Select the bundled Lite model again when a faster Lite DLL goes away.
+
+    Those DLLs run Lite as model 1. The bundled one runs the heavier full INT8
+    model under that number, so a kept INI would silently become slower.
+    """
+    if (fsr4build.is_fast_lite((manifest or {}).get("fsr4_build"))
+            and ini.get("FSR", "Fsr4ForceEnableInt8") == "1"):
+        ini.set("FSR", "Fsr4ForceEnableInt8", "3")
+        return True
+    return False
+
+
 def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_template=None):
     """Switch layouts using the destination template, never stale SDK paths."""
     from . import nightly
@@ -1141,7 +1166,7 @@ def _install_channel_ini(payload, target, initial_ini, preserve, v10, previous_t
     ini.update(sdk_runtime.v10_defaults(target) if v10 else sdk_runtime.defaults_for(target))
     if preserve:
         available = ini.to_dict()
-        previous = initial_ini.to_dict()
+        previous = nightly.switch_names(initial_ini.to_dict(), v10)
         for section, fields in previous.items():
             if section == "Libraries":
                 continue
@@ -1364,8 +1389,12 @@ def _restore_additions(root, folder, name, managed):
 
 
 @contextmanager
-def _recoverable_changes(target, names, *, install_bytes=None):
-    """Keep only the paths touched by one operation until the manifest commits."""
+def _recoverable_changes(target, names, *, install_bytes=None, written=()):
+    """Keep only the paths touched by one operation until the manifest commits.
+
+    ``written`` lists the SHA-256 of files the operation is about to place, so
+    recovery.py can tell them from a game update if the process is cut off.
+    """
     root = target.resolve()
     paths = []
     missing_parents = set()
@@ -1392,66 +1421,79 @@ def _recoverable_changes(target, names, *, install_bytes=None):
     stage = Path(tempfile.mkdtemp(prefix=".decky-", dir=root))
     cleanup = True
     try:
-        before = stage / "old"
-        previous = {}
-        for name in paths:
-            current, saved = root / name, before / name
-            if current.is_dir():
-                shutil.copytree(current, saved, symlinks=True, copy_function=_snapshot_file)
-            elif current.is_file():
-                saved.parent.mkdir(parents=True, exist_ok=True)
-                previous[name] = current.stat()
-                _snapshot_file(current, saved)
-            elif current.exists():
-                raise ValueError(f"설치 파일 형식을 확인하세요. {name}")
-        try:
-            yield stage
-        except Exception as exc:
-            failed = []
-            parked = {}
-            for index, name in enumerate(paths):
+        with recovery.journal(stage, root) as ready:
+            before = stage / recovery.SNAPSHOT
+            previous = {}
+            for name in paths:
                 current, saved = root / name, before / name
-                # Reverting a separately saved configuration would undo the very
-                # edit that stopped this transaction. Roll back all other files.
-                if isinstance(exc, IniConflict) and current == exc.path:
-                    continue
-                try:
-                    if current.exists():
-                        old = previous.get(name)
-                        if old:
-                            now = current.stat()
-                            if (os.path.samestat(old, now) and now.st_mtime_ns == old.st_mtime_ns
-                                    and now.st_size == old.st_size and now.st_mode == old.st_mode):
-                                continue
-                        # Never recursively delete a game directory to make room.
-                        _rollback_move(current, stage / str(index))
-                        if name.as_posix() in (*PAYLOAD_DIRS, sdk_runtime.ONIMUSHA_SDK_DIR):
-                            parked[name] = stage / str(index)
-                    if saved.exists():
-                        current.parent.mkdir(parents=True, exist_ok=True)
-                        _rollback_move(saved, current)
-                except OSError as failure:
-                    last_error = failure
-                    failed.append(str(name))
-            # Check additions only after the active and original folders are both back.
-            for name, folder in parked.items():
-                try:
-                    if folder.is_dir():
-                        _restore_additions(root, folder, name, managed)
-                except (OSError, RuntimeError) as failure:
-                    last_error = failure
-                    failed.append(str(name))
-            for parent in sorted(missing_parents, key=lambda path: -len(path.parts)):
-                try:
-                    parent.rmdir()
-                except OSError:
-                    pass  # May already be gone, or contain unrelated data.
-            if failed:
-                cleanup = False
-                raise RuntimeError(f"일부 파일을 복구하지 못했습니다. {', '.join(failed)} · 복구 폴더 {stage}") from last_error
-            raise
+                if current.is_dir():
+                    shutil.copytree(current, saved, symlinks=True, copy_function=_snapshot_file)
+                elif current.is_file():
+                    saved.parent.mkdir(parents=True, exist_ok=True)
+                    previous[name] = current.stat()
+                    _snapshot_file(current, saved)
+                elif current.exists():
+                    raise ValueError(f"설치 파일 형식을 확인하세요. {name}")
+            try:
+                ready(paths, missing_parents, written)
+                yield stage
+                recovery.finished(stage)
+            except Exception as exc:
+                failed = []
+                parked = {}
+                for index, name in enumerate(paths):
+                    current, saved = root / name, before / name
+                    # Reverting a separately saved configuration would undo the very
+                    # edit that stopped this transaction. Roll back all other files.
+                    if isinstance(exc, IniConflict) and current == exc.path:
+                        continue
+                    try:
+                        if current.exists():
+                            old = previous.get(name)
+                            if old:
+                                now = current.stat()
+                                if (os.path.samestat(old, now) and now.st_mtime_ns == old.st_mtime_ns
+                                        and now.st_size == old.st_size and now.st_mode == old.st_mode):
+                                    continue
+                            # Never recursively delete a game directory to make room.
+                            _rollback_move(current, stage / str(index))
+                            if name.as_posix() in (*PAYLOAD_DIRS, sdk_runtime.ONIMUSHA_SDK_DIR):
+                                parked[name] = stage / str(index)
+                        if saved.exists():
+                            current.parent.mkdir(parents=True, exist_ok=True)
+                            _rollback_move(saved, current)
+                    except OSError as failure:
+                        last_error = failure
+                        failed.append(str(name))
+                # Check additions only after the active and original folders are both back.
+                for name, folder in parked.items():
+                    try:
+                        if folder.is_dir():
+                            _restore_additions(root, folder, name, managed)
+                    except (OSError, RuntimeError) as failure:
+                        last_error = failure
+                        failed.append(str(name))
+                for parent in sorted(missing_parents, key=lambda path: -len(path.parts)):
+                    try:
+                        parent.rmdir()
+                    except OSError:
+                        pass  # May already be gone, or contain unrelated data.
+                if failed:
+                    cleanup = False
+                    # Parked files may include other mods. Leave them to the user.
+                    with suppress(OSError):
+                        recovery.release(stage)
+                    raise RuntimeError(f"일부 파일을 복구하지 못했습니다. {', '.join(failed)} · 복구 폴더 {stage}") from last_error
+                raise
+    except Exception:
+        raise
+    except BaseException:
+        cleanup = False  # Nothing was rolled back. Keep the journal for later.
+        raise
     finally:
         if cleanup:
+            with suppress(OSError):
+                recovery.finished(stage)
             shutil.rmtree(stage, ignore_errors=True)
 
 
@@ -1506,7 +1548,7 @@ def _preservation_info(folder):
 
 @contextmanager
 def _protect_replacements(target, manifest, paths, logger, *, replacing=None, install_bytes=None,
-                          retiring=False):
+                          retiring=False, written=()):
     """Preserve modified files only if this operation is about to replace or remove them."""
     if is_v10(manifest) or retiring:
         # When retiring an SDK layout we remove shared folders only if empty.
@@ -1532,7 +1574,7 @@ def _protect_replacements(target, manifest, paths, logger, *, replacing=None, in
         paths.add(folder)
     if install_bytes is not None:
         install_bytes += sum(_copy_bytes(target / name) for name in changed)
-    with _recoverable_changes(target, paths, install_bytes=install_bytes) as stage:
+    with _recoverable_changes(target, paths, install_bytes=install_bytes, written=written) as stage:
         if folder:
             saved = target / folder
             saved.mkdir()
@@ -1690,8 +1732,11 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
                *(payload / name for name in (*payload_files, *payload_dirs))]
     install_bytes = sum(_copy_bytes(Path(p)) for p in sources if p)
     install_bytes += sum(_copy_bytes(target / name) for name in archive_names)
+    written = [sdk_runtime.digest(file) for p in sources if p
+               for file in (Path(p).rglob("*") if Path(p).is_dir() else [Path(p)]) if file.is_file()]
     with _protect_replacements(target, old_manifest, paths, logger, replacing=replacing,
-                               install_bytes=install_bytes, retiring=v10 and not is_v10(old_manifest)) as (stage, preserved):
+                               install_bytes=install_bytes, retiring=v10 and not is_v10(old_manifest),
+                               written=written) as (stage, preserved):
         # Only publish a complete migration archive when the install succeeds.
         archive = None
         if migrate or retain_build:
@@ -1836,6 +1881,8 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
 
     initial_ini.require_unchanged()
     ini_preserved = preserve_ini and _nonempty_file(ini_path)
+    if ini_preserved and not selected_build and _stock_lite_model(initial_ini, old_manifest):
+        initial_ini.save()
     upgrading = bool(old_manifest) and not switching and not v10 and old_manifest.get("optiscaler_version") != version
     # A retained INI can outlive its manifest, or be replaced independently.
     if ((switching and old_manifest) or (ini_preserved and not _matching_ini(initial_ini, v10))
@@ -1856,7 +1903,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     created.append(INI_NAME)
     if selected_build and not ini_preserved:
         selected_ini = IniFile(ini_path)
-        selected_ini.update({'FSR': {'Fsr4Update':'auto', 'Fsr4ForceEnableInt8':'1'}})
+        selected_ini.update({'FSR': fsr4build.ini_settings(fsr4build.find(selected_build["id"]))})
         selected_ini.save()
     if upgrading:
         ini = IniFile(ini_path)
@@ -2098,6 +2145,17 @@ def uninstall(target_dir, remove_ini=True, logger=None, *, keep_launch=False, ch
         with _protect_replacements(target, manifest, paths, logger, retiring=True) as (_, preserved):
             if initial_ini:
                 initial_ini.require_unchanged()
+            elif (target / INI_NAME).is_file():
+                kept = IniFile(target / INI_NAME)
+                if not kept.read_error and _stock_lite_model(kept, manifest):
+                    try:
+                        if check_paths:
+                            check_paths(target, {INI_NAME})
+                        kept.save()
+                    except (OSError, ValueError):
+                        # Read-only, or owned by another module. Keeping the file
+                        # as it is must not stop the removal.
+                        pass
             removed, restored = _remove_managed(target, manifest, remove_ini, keep_original, logger, keep_launch=keep_launch)
     else:
         # A support DLL, Licenses directory or INI for another mod may have

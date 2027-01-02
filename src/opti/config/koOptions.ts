@@ -2,6 +2,7 @@
  * Kept separate so scripts/generate_schema.py can regenerate the upstream schema. */
 import type { OptionMeta } from "../types";
 import { t } from "../../locale";
+import { V10_LABELS } from "./v10Labels";
 
 export const KO_OPTIONS: Record<string, Pick<OptionMeta, "label" | "description">> = {
   "FSRFG.DisableFlipMetering": {
@@ -1163,7 +1164,8 @@ export const KO_OPTIONS: Record<string, Pick<OptionMeta, "label" | "description"
 };
 
 export function localizeOption(option: OptionMeta): OptionMeta {
-  const display = KO_OPTIONS[`${option.section}.${option.key}`];
+  const id = `${option.section}.${option.key}`;
+  const display = KO_OPTIONS[id] ?? V10_LABELS[id];
   if (!display) return option;
   // These objects are cached by INI key. Resolve their display text lazily so
   // a language change also updates the search index and open setting panels.

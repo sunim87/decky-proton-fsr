@@ -121,9 +121,13 @@ class IniFile:
     # -- reading ---------------------------------------------------------
     def to_dict(self):
         """Return {section: {key: value}}. The last assignment wins."""
+        return self.parse(self.lines)
+
+    @staticmethod
+    def parse(lines):
         out = {}
         section = None
-        for line in self.lines:
+        for line in lines:
             if line.lstrip().startswith((";", "#")):
                 continue
             m = SECTION_RE.match(line)

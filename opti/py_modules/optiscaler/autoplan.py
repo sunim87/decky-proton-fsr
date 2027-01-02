@@ -473,7 +473,7 @@ def _recommends_flag(before, after):
     before = re.split(r",\s*(?=(?:use|run|add|launch|force)\b)", before)[-1]
     # Keep warnings after a comma, but separate a different option or upscaler input.
     after = re.split(r"\b(?:instead of|rather than)\b|,\s*(?:otherwise\b|not\s+`?-)|"
-                     r"launch (?:command|parameter),\s*(?:fsr|dlss|xess)[\d.]*\s+inputs?\b", after, 1)[0]
+                     r"launch (?:command|parameter),\s*(?:fsr|dlss|xess)[\d.]*\s+inputs?\b", after, maxsplit=1)[0]
     return not (CONDITIONAL_RE.search(after) or re.search(
         rf"\b(?:{_LAUNCH_FAILURE}|fails?|failure|error|unsupported|incompatible|not|never|"
         r"without|avoid|remove|disable|omit|only|no need|no longer|don'?t|doesn'?t|won'?t|isn'?t|"

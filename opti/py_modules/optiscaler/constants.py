@@ -235,6 +235,51 @@ FSR4_BUILDS = [
 
 ]
 
+# Faster FSR 4.1.2 Lite shaders in AMD's SDK 2.3 DLL, one archive per GPU family.
+# Every DLL works on every supported card; the one for the card is the fastest.
+# "exact" draws AMD's own Lite picture, "lossy" runs the network every other frame.
+# These DLLs hold one INT8 model, so OptiScaler selects Lite with 1 and not 3.
+FSR4_FAST_REPO = "zgauthier2000/fsr4-shader-performance-overrides"
+FSR4_FAST_TAG = "dll-2026-11-22"
+_FAST_BUILDS = (
+    # family, name, asset, archive sha256, (variant, DLL sha256, bytes)...
+    ("igpu-rdna2", "Steam Deck / RDNA 2 APU", "fsr4.1.2-igpu-cyboman-rdna2-2026-11-22.7z",
+     "8dd65d22b20f968f0d6529716cbcd05b12ca93d8e543f1e878fc5e08bbb1099c",
+     ("exact", "b0bcbcac5b81b7b6cf1718f092bda066e00e5a4bba1f260c4c3931efa25a7c07", 39603200),
+     ("lossy", "851b95d11dd007691f3743999f634e5ce20816843d6c2b63f31be0f65ed9f2a9", 52067840)),
+    ("igpu-rdna3", "RDNA 3 APU", "fsr4.1.2-igpu-cyboman-rdna3-2026-11-22.7z",
+     "0443047f44cbfb9670dbc719e069df77be37cabcde02b76176d59f682d79091d",
+     ("exact", "23f6f431a31064f9e5f657216786f1148014b44b99be1252169eb34d24ab1ca8", 39603200),
+     ("lossy", "29785bbb18e2f32a5574138b635ff7ace8dd3c4d1eebe469036d9e6e3343b8db", 52067840)),
+    ("rx6000", "RX 6000", "fsr4.1.2-cyboman-rx6000-2026-11-22.7z",
+     "4dfb9c0cec1267aae759ed787aaac70d5dd0ef1a8125fcb8cef259bcc24f0181",
+     ("exact", "90e0117837dad1282ac4e788191a252314461e40b50f305648430028eb4d26f6", 39603200),
+     ("lossy", "5f17b595b5abd9fbe19178f21912a4046bbe560929383ef889a43f7109110a43", 52067840)),
+    ("rx7000", "RX 7000", "fsr4.1.2-cyboman-rx7000-2026-11-22.7z",
+     "bcd719dca0bfb791aec8987bad796eceb65fc887b3d1d45a4969d7b55e6f195d",
+     ("exact", "07e549564506b74026ca5230b0af70fc33e49e6e2caed2d812a4eb8d1210affc", 39603200),
+     ("lossy", "33c0c1c8bfc18d6c8cfcd9e2701edb72e661fbea096f93538d845616f305f6a4", 75287040)),
+)
+FSR4_BUILDS += [
+    {
+        "id": f"cyboman-4.1.2l-{variant}-{family}-20261122",
+        "label": f"cyboman 4.1.2 Lite {variant} ({name})",
+        "note": "Third-party FSR 4.1.2 Lite build with faster shaders.",
+        "family": family,
+        "variant": variant,
+        "sources": [{"repo": FSR4_FAST_REPO, "tag": FSR4_FAST_TAG, "asset": asset, "archive_sha256": archive}],
+        "file": "amd_fidelityfx_upscaler_dx12.dll",
+        "member": f"4.1.2l-{variant}/amd_fidelityfx_upscaler_dx12.dll",
+        "file_sha256": digest,
+        "file_bytes": size,
+        "reaches_fsr4_by": "int8",
+        # The driver upgrade path would load another DLL instead of this one.
+        "ini": {"Fsr4Update": "false", "Fsr4ForceEnableInt8": "1"},
+    }
+    for family, name, asset, archive, *variants in _FAST_BUILDS
+    for variant, digest, size in variants
+]
+
 
 WIKI_RAW_BASE = "https://raw.githubusercontent.com/wiki/optiscaler/OptiScaler"
 WIKI_HTML_BASE = "https://github.com/optiscaler/OptiScaler/wiki"

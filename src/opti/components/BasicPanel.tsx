@@ -4,7 +4,7 @@ import { switchUpscaler } from "../api";
 import {
   FFX_FG_ID,
   FFX_UPSCALER_ID,
-  FG_PRESETS,
+  fgPresets,
   MULTIPLIER_KEY,
   MULTIPLIER_SECTION,
   upscalerPresets,
@@ -21,6 +21,7 @@ import {
   liteLayout,
   needsForcedInt8,
   requestsLite,
+  isFastLite,
   runningBackend,
   supportsInt8Override,
   supportsMultiplier,
@@ -28,7 +29,7 @@ import {
   usesFfxUpscaler,
 } from "../config/basic";
 import { curatedLabel } from "../config/labels";
-import { isNightlyConfig, optionById } from "../config/tabs";
+import { isNightlyConfig, optionFor } from "../config/tabs";
 import { AUTO, effectiveValue, labelFor } from "../config/values";
 import type { Preset } from "../config/basic";
 import type {
@@ -257,8 +258,10 @@ export function BasicPanel({
 
   const fgOn = frameGenEnabled(values);
   const fgPreset = activeFgPreset(values);
+  const fgChoices = fgPresets(values);
   const nightly = fsr4Sdk === "nightly" || fsr4Sdk === "nightly_other" || isNightlyConfig(values);
-  const presets = upscalerPresets(values, nightly);
+  const fastLite = !nightly && isFastLite(fsr4Build);
+  const presets = upscalerPresets(values, nightly, fastLite);
   const matchedPreset = activeUpscalerPreset(values, presets);
   // What the ini actually holds, for the cases the presets do not cover. Basic
   // mode is a view of a file the Advanced page and the wiki plan also write, so
@@ -266,7 +269,7 @@ export function BasicPanel({
   const rawUpscaler = (values.Upscalers?.Dx12Upscaler ?? AUTO).toLowerCase();
   const rawFgInput = (values.FrameGen?.FGInput ?? AUTO).toLowerCase();
   const rawFgOutput = (values.FrameGen?.FGOutput ?? AUTO).toLowerCase();
-  const multiplierOption = optionById(MULTIPLIER_ID);
+  const multiplierOption = optionFor(MULTIPLIER_ID, values);
   const multiplierUsable = supportsMultiplier(values);
 
   // Automatic mode is only on offer when the wiki actually matched this game.
@@ -279,11 +282,13 @@ export function BasicPanel({
   // A game that already has FG enabled must still allow turning it off.
   const fgUnavailable = automatic && plannedFg?.input === "nofg" && !fgOn;
 
-  const installedFsr = ffxVersionName(ffx);
+  // The faster Lite builds are made from the 4.1.1 DLL and keep its version number.
+  const ffxName = ffxVersionName(ffx);
+  const installedFsr = fastLite && ffxName ? "4.1.2" : ffxName;
   // A matching version string alone cannot identify the Lite files.
-  const liteAvailable = fsr4Build === "bundled" && (nightly ? fsr4Sdk === "nightly" : fsr4Sdk === "standard" || fsr4Sdk === "onimusha") &&
+  const liteAvailable = (fsr4Build === "bundled" || fastLite) && (nightly ? fsr4Sdk === "nightly" : fsr4Sdk === "standard" || fsr4Sdk === "onimusha") &&
     ffx?.present !== false && (!installedFsr || installedFsr === "4.1.2");
-  const liteRequested = requestsLite(values);
+  const liteRequested = requestsLite(values, fastLite ? "1" : "3");
   const int8Selected = liteAvailable && matchedPreset?.id === "fsr4-int8" && liteLayout(values) === fsr4Sdk;
   const upscalerPreset = matchedPreset?.id === "fsr4-int8" && !int8Selected ? undefined : matchedPreset;
   const int8Route = needsForcedInt8(gpu) && supportsInt8Override(ffx);
@@ -302,7 +307,7 @@ export function BasicPanel({
 
   // The FFX frame generator, which only the FSR FG output runs. When the game
   // is attached its own reported list wins; otherwise the shipped INI's.
-  const ffxOption = optionById(FFX_FG_ID);
+  const ffxOption = optionFor(FFX_FG_ID, values);
   const ffxChoices = ffxVersionOptions(live?.ffx_fg_versions, ffxOption);
   // A game that reports a generator list has OptiScaler's FidelityFX FG built
   // for it, which is a firmer answer than the ini can give — FGOutput "auto"
@@ -321,9 +326,9 @@ export function BasicPanel({
 
   // Which version of FSR the FidelityFX backend runs — the overlay's "FFX
   // Upscaler" combo, and the only place the exact version is written down.
-  const ffxUpsOption = optionById(FFX_UPSCALER_ID);
+  const ffxUpsOption = optionFor(FFX_UPSCALER_ID, values);
   const ffxUpsChoices = ffxVersionOptions(
-    live?.ffx_upscaler_versions, ffxUpsOption, ffxVersionName(ffx));
+    live?.ffx_upscaler_versions, ffxUpsOption, installedFsr);
   const ffxUpsSelected = ffxUpsOption ? effectiveValue(values, ffxUpsOption) : "0";
   const ffxUpsFixed = ffxUpsChoices.options.length < 2;
   const ffxUpsNeedsInt8 = ffxUpscalerChanged && int8Route && !int8Selected && offerLite &&
@@ -387,7 +392,7 @@ export function BasicPanel({
   const turnFrameGenOn = () =>
     onApply(
       automatic && plannedFg && plannedFg.input !== "nofg"
-        ? enableFrameGenWith(plannedFg.input, plannedFg.output)
+        ? enableFrameGenWith(plannedFg.input, plannedFg.output, isNightlyConfig(values))
         : enableFrameGenChanges(values)
     );
 
@@ -417,7 +422,7 @@ export function BasicPanel({
           description={hint(fgPreset?.description ?? "사용할 프레임 생성 방식을 선택하세요.")}
           disabled={busy || !fgOn}
           bottomSeparator={automatic && plannedFg ? "none" : "standard"}
-          options={FG_PRESETS.map((preset) => ({ data: preset.id, label: preset.label }))}
+          options={fgChoices.map((preset) => ({ data: preset.id, label: preset.label }))}
           // A wiki plan writes the pair the entry names, which is a stronger
           // statement than any preset and need not be one of them.
           selected={fgPreset?.id ?? `${rawFgInput} \u2192 ${rawFgOutput}`}
@@ -426,7 +431,7 @@ export function BasicPanel({
             `${curatedLabel("FrameGen.FGOutput", rawFgOutput) ?? rawFgOutput}`
           }
           onPick={(id) => {
-            const preset = FG_PRESETS.find((p) => p.id === id);
+            const preset = fgChoices.find((p) => p.id === id);
             if (!preset) return;
             setMethodChanged(true);
             onApply(preset.changes);
@@ -600,7 +605,7 @@ export function BasicPanel({
         ) : ffxUpsNeedsInt8 ? (
           <PanelSectionRow>
             <Notice tone="info" title="Steam Deck에서 FSR 4 사용">
-              INT8 Lite 모델을 강제로 사용하려면 ‘FSR 4.1.2 INT8 Lite’을 선택하세요.
+              INT8 Lite 모델을 강제로 사용하려면 ‘FSR 4.1.2 INT8 Lite’를 선택하세요.
             </Notice>
           </PanelSectionRow>
         ) : null}
