@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
-from . import installer, nightly
+from . import installer, nightly, recovery
 from .constants import BACKUP_DIR, MANIFEST_NAME, PROXY_FILENAMES
 
 
@@ -291,7 +291,7 @@ def restore_previous(target, revision, expected, check_paths):
                     size = saved["payload_sizes"][source]
                     if z.getinfo(source).file_size != size:
                         raise ValueError(CHANGED)
-                    temp = stage / "payload"
+                    temp = recovery.work(stage, "payload")
                     with z.open(source) as src, temp.open("wb") as dst:
                         shutil.copyfileobj(src, dst)
                     digest = saved["payload_sha256"][source]

@@ -14,6 +14,7 @@ import {
 } from "@decky/ui";
 import { toaster } from "../../locale/toast";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { BeginWork, GameJob } from "../hooks/useGameWork";
 import { FaCheck } from "react-icons/fa";
 import { LaunchFrame, useLaunchFrame } from "./LaunchFrame";
 import {
@@ -100,12 +101,15 @@ interface Props {
   /** Whether this game is the one running right now. */
   running: boolean;
   savingConfig?: boolean;
+  /** File work begun on any tab of this game, including an earlier visit here. */
+  working?: boolean;
+  onWorking?: BeginWork;
   onSetAuto: (enabled: boolean) => Promise<void> | void;
   onManual: () => void;
   onLogs: () => void;
   onChanged: () => Promise<void> | void;
   onReloadPlan: () => Promise<void> | void;
-  onResetConfig: (recreated?: boolean) => Promise<void> | void;
+  onResetConfig: (recreated?: boolean, installChanged?: boolean) => Promise<void> | void;
 }
 
 /** The numbered circle before a step, or a tick once it is done. */
@@ -401,6 +405,8 @@ export function SetupChecklist({
   live,
   running,
   savingConfig = false,
+  working: shared = false,
+  onWorking,
   onSetAuto,
   onManual,
   onLogs,
@@ -432,20 +438,23 @@ export function SetupChecklist({
   const [withLaunch, setWithLaunch] = useState(true);
   const [withSettings, setWithSettings] = useState(true);
   const [working, setWorking] = useState<"install" | "local" | "other" | null>(null);
-  const versionPanel = useReleasePanel(releaseChoice, detail, target, working !== null || savingConfig || running,
+  const versionPanel = useReleasePanel(releaseChoice, detail, target, working !== null || shared || savingConfig || running,
     onChanged, JSON.stringify([filename, withLaunch, withSettings, planned?.game, detail.writable, launchWanted, launchNow]));
-  const busy = working !== null || savingConfig || versionPanel.occupied;
+  const busy = working !== null || shared || savingConfig || versionPanel.occupied;
   // Decky can deliver a second controller press before React renders disabled.
   const pending = useRef(false);
+  const job = useRef<GameJob | undefined>(undefined);
   const beginWork = (kind: NonNullable<typeof working> = "other") => {
     if (busy || pending.current) return false;
     pending.current = true;
     setWorking(kind);
+    job.current = onWorking?.();
     return true;
   };
   const endWork = () => {
     pending.current = false;
     setWorking(null);
+    job.current?.end();
   };
   /** Steam's current launch options, or null when the client will not say. */
 
@@ -1147,7 +1156,7 @@ export function SetupChecklist({
     try {
       const result = await resetConfig(target, preview.revision, preview.ini_revision);
       if (result.ok) {
-        await onResetConfig(true);
+        await onResetConfig(true, result.install_changed);
         if (auto) {
           const disabled = await setAutoMode(detail.path, false);
           if (!disabled.ok) throw new Error(disabled.error || "자동 설정을 끄지 못했습니다.");

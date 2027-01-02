@@ -1,5 +1,6 @@
 import { callable } from "@decky/api";
 import { readWithin } from "../readDeadline";
+import { changesFiles } from "./fsr4Events";
 import type {
   AutoPlanResult,
   CompatibilityCatalog,
@@ -8,6 +9,8 @@ import type {
   ConfigResult,
   Fsr4Source,
   Fsr4Status,
+  Fsr4Game,
+  Fsr4Updates,
   GpuInfo,
   Game,
   GameDetail,
@@ -91,13 +94,21 @@ export const importFsr4Files = callable<
   ActionResult & { imported?: string[] }
 >("import_fsr4_files");
 /** Download a pinned FSR 4 upscaler build and put it in the game folder. */
-export const setFsr4Build = callable<[targetDir: string, buildId: string, revision?: string], ActionResult>(
-  "set_fsr4_build"
-);
+export const setFsr4Build = changesFiles(callable<
+  [targetDir: string, buildId: string, revision?: string, keepSettings?: boolean], ActionResult
+>("set_fsr4_build"));
+/** Local knowledge only; this never uses the network. */
+export const fsr4UpdateStatus = callable<[], Fsr4Updates>("fsr4_update_status");
+/** Without `manual` the backend asks GitHub at most once a day, and only for people who use these builds. */
+export const checkFsr4Updates = callable<[manual?: boolean], Fsr4Updates>("check_fsr4_updates");
+export const setFsr4Updates = callable<
+  [action: "on" | "off" | "skip" | "later" | "resume", release?: string], Fsr4Updates
+>("set_fsr4_updates");
+/** Download only. Games keep their DLL until each one is updated by hand. */
+export const downloadFsr4Update = callable<[release: string], Fsr4Updates>("download_fsr4_update");
+export const fsr4Games = callable<[], { ok: boolean; error?: string; games: Fsr4Game[] }>("fsr4_games");
 /** Put the build that ships inside the OptiScaler release back. */
-export const restoreFsr4Build = callable<[targetDir: string, revision?: string], ActionResult>(
-  "restore_fsr4_build"
-);
+export const restoreFsr4Build = changesFiles(callable<[targetDir: string, revision?: string], ActionResult>("restore_fsr4_build"));
 
 /**
  * Keep this game's Steam launch options as they were before the install, so
@@ -187,7 +198,7 @@ export type DownloadStatus = ActionResult & {
 export const optiReleaseStatus = callable<[target: string, gamePath: string, check: boolean, owner: string, folders?: string[]], ReleaseStatus>("opti_release_status");
 export const discardPartial = callable<[target: string, gamePath: string, revision: string, owner: string], ActionResult>("opti_discard_partial");
 export const deleteReleaseBackup = callable<[target: string, gamePath: string, name: string, revision: string], ActionResult>("opti_delete_backup");
-export const restorePrevious = callable<[target: string, gamePath: string, revision: string, expected: string], ActionResult>("opti_restore_previous");
+export const restorePrevious = changesFiles(callable<[target: string, gamePath: string, revision: string, expected: string], ActionResult>("opti_restore_previous"));
 export const downloadStatus = callable<[jobId: string, cancel: boolean, owner: string], DownloadStatus>("opti_download_status");
 type InstallResult = ActionResult & {
   revision?: string;
@@ -196,10 +207,10 @@ type InstallResult = ActionResult & {
   reframework?: { installed?: boolean; error?: string | null };
   optipatcher?: { error?: string | null };
 };
-export const autoInstall = callable<
+export const autoInstall = changesFiles(callable<
   [targetDir: string, gamePath?: string, name?: string, extraNames?: string[], applySettings?: boolean, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string, keepPrevious?: string],
   ActionResult & Partial<AutoPlanResult> & { install?: Partial<InstallResult> }
->("auto_install");
+>("auto_install"));
 export const applyAutoSettings = callable<
   [targetDir: string, gamePath?: string, name?: string, extraNames?: string[]],
   ActionResult & Partial<AutoPlanResult>
@@ -207,19 +218,17 @@ export const applyAutoSettings = callable<
 
 export const listAllGames = callable<[], Game[]>("list_all_games");
 
-export const install = callable<
+export const install = changesFiles(callable<
   [targetDir: string, filename: string, preserveIni: boolean, optipatcher: boolean, gamePath?: string, release?: OptiRelease, jobId?: string, expectedVersion?: string, owner?: string, expectedRevision?: string, keepPrevious?: string],
   InstallResult
->("install");
+>("install"));
 export const finishLaunchRestore = callable<[targetDir: string, expected: string], ActionResult>(
   "finish_launch_restore"
 );
-export const uninstall = callable<[
+export const uninstall = changesFiles(callable<[
   targetDir: string, removeIni: boolean, launchBefore?: string | null,
   expected?: {revision: string; ini_revision?: string; recorded: string | null} | null,
-], ActionResult>(
-  "uninstall"
-);
+], ActionResult>("uninstall"));
 
 const readIni = callable<[targetDir: string], ConfigResult>("read_config");
 export const readConfig = (targetDir: string) => readWithin(readIni(targetDir), 8000, "OptiScaler");
@@ -237,7 +246,8 @@ export const previewConfigChange = callable<
   ({ok: true} & FilePreview) | {ok: false; error?: string}
 >("preview_config_change");
 export const resetConfig = callable<
-  [targetDir: string, revision?: string | null, iniRevision?: string], ActionResult
+  [targetDir: string, revision?: string | null, iniRevision?: string],
+  ActionResult & { install_changed?: boolean }
 >("reset_config");
 
 export const getReframeworkStatus = callable<
@@ -258,7 +268,7 @@ export const getOptipatcherStatus = callable<[targetDir: string], OptipatcherSta
 );
 export const installOptipatcher = callable<
   [targetDir: string, enabled: boolean],
-  ActionResult
+  ActionResult & { settings_kept?: boolean }
 >("install_optipatcher");
 
 export const getLiveStatus = callable<[targetDir: string], LiveStatus>("get_live_status");

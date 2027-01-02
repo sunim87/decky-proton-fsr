@@ -26,7 +26,7 @@ class V10Options(unittest.TestCase):
         for row in rows:
             meta = schema.V10_OVERRIDES[row["section"], row["key"]]
             with self.subTest(row=row):
-                self.assertIn(meta["type"], {item["type"] for item in schema.SCHEMA.values()})
+                self.assertIn(meta["type"], {"list", *(item["type"] for item in schema.SCHEMA.values())})
                 self.assertTrue(schema.valid(meta, "auto"))
                 for value in row.get("options") or []:
                     self.assertTrue(schema.valid(meta, value))
@@ -47,7 +47,7 @@ class V10Options(unittest.TestCase):
         manifest = {"v10_ini": "[FlipMeter]\nA=true\nB=auto\n[Menu]\nScale=1\n"}
         values = {"flipmeter": {"a": "false"}}
         merged = nightly.with_template(values, manifest)
-        self.assertEqual(merged, {"flipmeter": {"a": "false"}, "FlipMeter": {"B": "auto"}, "Menu": {"Scale": "auto"}})
+        self.assertEqual(merged, {"FlipMeter": {"A": "false", "B": "auto"}, "Menu": {"Scale": "auto"}})
         self.assertEqual(values, {"flipmeter": {"a": "false"}})
         self.assertIs(nightly.with_template(values, {}), values)
 
@@ -77,6 +77,28 @@ class AntiCheat(unittest.TestCase):
         self.add("Game.exe", "Battle.exe", "surface-setup.exe", "data/anticheat.txt", "gameguard.txt",
                  "decky_optiscaler_backup_files/EasyAntiCheat/EasyAntiCheat.exe")
         self.assertEqual(anticheat.scan(self.game), [])
+
+    def test_hoyoverse_driver_is_reported_where_the_game_ships_it(self):
+        # Zenless Zone Zero keeps the driver beside its executable.
+        name = "games/ZenlessZoneZero Game/HoYoKProtect.sys"
+        self.add(name, "games/ZenlessZoneZero Game/ZenlessZoneZero.exe")
+        self.assertEqual(anticheat.scan(self.game), [{"name": "HoYoKProtect", "path": name}])
+        other = self.game / "upper"
+        self.add("upper/HOYOKPROTECT.SYS")
+        self.assertEqual([row["name"] for row in anticheat.scan(other)], ["HoYoKProtect"])
+
+    def test_names_close_to_the_hoyoverse_driver_are_not_reported(self):
+        self.add("HoYoKProtect.sys.bak", "HoYoKProtect.txt", "MyHoYoKProtect.sys", "HoYoKProtect2.log",
+                 "mhypbase.dll", "HoYoPlay.exe", "HoYoKProtect/readme.txt",
+                 "decky_optiscaler_backup_files/HoYoKProtect.sys")
+        self.assertEqual(anticheat.scan(self.game), [])
+
+    def test_every_known_anti_cheat_is_still_found_together(self):
+        self.add("a/EasyAntiCheat/x", "b/BEService.exe", "c/EAAntiCheat.Installer.exe", "d/GameMon64.des",
+                 "e/ACE-Base64.dll", "f/HoYoKProtect.sys")
+        self.assertEqual([row["name"] for row in anticheat.scan(self.game)],
+                         ["Easy Anti-Cheat", "BattlEye", "EA AntiCheat", "nProtect GameGuard",
+                          "Anti-Cheat Expert", "HoYoKProtect"])
 
     def test_directory_loop_is_ignored(self):
         try:

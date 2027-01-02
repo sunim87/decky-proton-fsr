@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { t } from "../src/locale";
 import { jsx } from "../src/locale/jsx-runtime";
 import { selectLanguage, selectedLanguage } from "../src/locale/language";
+import { LITE_LABELS } from "../src/opti/config/basic";
 import { curatedLabel } from "../src/opti/config/labels";
 import { wikiErrorText, wikiSource } from "../src/opti/wikiDisplay";
 import { optionById, optionFor } from "../src/opti/config/tabs";
@@ -126,6 +127,34 @@ test("Every v10 option, anti-cheat and FSR 4 build message is translated", () =>
         const shown = [option.label, option.description ?? "", ...(option.options ?? []).map(value => labelFor(option, value))];
         for (const text of shown) assert.doesNotMatch(t(text), /[가-힣]/, code + " " + section + "." + key + " " + text);
       }
+    }
+  } finally {
+    selectLanguage(saved);
+  }
+});
+
+test("Faster FSR 4.1.2 Lite screens, questions and errors are translated", () => {
+  const saved = selectedLanguage();
+  const texts = new Set<string>();
+  for (const file of ["src/opti/components/Fsr4UpdateCard.tsx", "src/opti/components/LiteSettings.tsx",
+    "src/opti/hooks/useFastLite.tsx", "src/opti/hooks/useFsr4Updates.ts", "opti/py_modules/optiscaler/fsr4updates.py"]) {
+    const source = readFileSync(file, "utf8").replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, "");
+    for (const [, text] of source.matchAll(/"([^"\n]*[가-힣][^"\n]*)"/g)) texts.add(text);
+    for (const [, text] of source.matchAll(/>([^<>{}"]*[가-힣][^<>{}"]*)</g)) texts.add(text);
+  }
+  for (const label of Object.values(LITE_LABELS)) texts.add(label);
+  // Joined from two literals in the source.
+  const joined = [...texts].filter(text => /^(직접 넣은 빌드를|업스케일러는 FSR 4\.1\.2)/.test(text.trim()));
+  assert.equal(joined.length, 2);
+  joined.forEach(text => texts.delete(text));
+  texts.add(joined.sort((a) => a.startsWith("직접") ? -1 : 1).join(""));
+  assert.ok(texts.size > 40, String(texts.size));
+  try {
+    for (const code of locales) {
+      selectLanguage(code);
+      if (code === "ko") continue;
+      for (const text of texts) assert.doesNotMatch(t(text), /[가-힣]/, code + " " + text);
+      assert.match(t("속도 우선 · 2026-11-22 · 업데이트 가능"), /2026-11-22/);
     }
   } finally {
     selectLanguage(saved);

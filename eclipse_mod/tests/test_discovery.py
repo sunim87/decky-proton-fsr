@@ -85,6 +85,227 @@ class DiscoveryTests(unittest.TestCase):
         manifest.write_text(manifest.read_text()[:-1])
         self.assertNotIn("42", self.manager.steam_games(self.home))
 
+    def duplicates(self, *owners, connected=True, damaged=False):
+        """Two copies of one game. ``owners`` are the libraries Steam names for it."""
+        appid, name = '1091500', 'Cyberpunk 2077'
+        inner, card = self.steam(appid, name, '27201887'), self.base / 'z-SD Card'
+        outer = card / 'steamapps/common' / name
+        if connected:
+            outer.mkdir(parents=True)
+            (card / 'steamapps/appmanifest_1091500.acf').write_text(
+                (self.apps / 'appmanifest_1091500.acf').read_text(encoding='utf8'), encoding='utf8')
+        rows = ''.join('"%d" { "path" "%s" "apps" { %s } }' % (
+            i, path.as_posix(), '"1091500" "999"' if label in owners else '"7" "1"')
+            for i, (label, path) in enumerate([('inner', self.apps.parent), ('card', card)]))
+        (self.apps / 'libraryfolders.vdf').write_text(
+            '"libraryfolders" { ' + rows + ('' if damaged else ' }'), encoding='utf8')
+        return inner, outer
+
+    def test_the_copy_steam_uses_is_the_only_target(self):
+        for owner in ('inner', 'card'):
+            with self.subTest(owner=owner):
+                inner, outer = self.duplicates(owner)
+                game = self.manager.game('1091500')
+                self.assertEqual(game['path'], str(inner if owner == 'inner' else outer))
+                self.assertTrue(game['can_install'])
+                self.assertNotIn('copies', game)
+            self.doCleanups()
+            self.setUp()
+
+    def test_an_unclear_copy_is_never_a_target(self):
+        for options in (dict(owners=['inner', 'card']), dict(owners=[]), dict(owners=['card'], connected=False),
+                        dict(owners=['inner'], damaged=True)):
+            with self.subTest(**options):
+                self.duplicates(*options.pop('owners'), **options)
+                shortcut = dict(appid='1091500', name='Cyberpunk 2077', source='shortcut', build='', path=str(self.base))
+                with patch('eclipse_mod.steamdata.shortcuts', return_value=[shortcut]):
+                    game = self.manager.game('1091500', owner=15)
+                self.assertEqual(game['source'], 'steam')
+                self.assertFalse(game['can_install'])
+                self.assertIn('하나로 정할 수 없습니다', game['blocked_reason'])
+                with patch.object(self.manager, 'download') as download:
+                    self.assertFalse(self.manager.apply(game['mod_slug'], '1091500', None, True)['ok'])
+                    download.assert_not_called()
+            self.doCleanups()
+            self.setUp()
+
+    def test_an_installed_copy_stays_restorable_when_the_choice_becomes_unclear(self):
+        for name in ('inner', 'card'):
+            with self.subTest(copy=name):
+                inner, outer = self.duplicates('inner', 'card')
+                root = str(inner if name == 'inner' else outer)
+                journal = self.manager.journal('1091500')
+                journal.parent.mkdir(parents=True)
+                journal.write_text(json.dumps(dict(appid='1091500', root=root, slug='')), encoding='utf8')
+                game = self.manager.game('1091500')
+                self.assertTrue(game['installed'])
+                self.assertEqual(game['path'], root)
+                self.assertFalse(game['can_install'])
+            self.doCleanups()
+            self.setUp()
+
+    def test_one_copy_needs_no_assignment(self):
+        self.duplicates(connected=False)
+        self.assertTrue(self.manager.game('1091500')['can_install'])
+
+    def shortcut(self, exe, start):
+        import struct
+        def text(key, value):
+            return b'\x01' + key + b'\0' + str(value).encode() + b'\0'
+        file = self.apps.parent / 'userdata/15/config/shortcuts.vdf'
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b'\x00shortcuts\0\x000\0\x02appid\0' + struct.pack('<I', 3012345678)
+                         + text(b'AppName', 'Alan Wake 2') + text(b'Exe', exe) + text(b'StartDir', start)
+                         + b'\x08\x08\x08')
+        return self.manager.game('3012345678', owner=15)
+
+    def test_shortcut_paths_with_spaces_lead_to_the_game_folder(self):
+        folder, start = self.base / 'Games/Alan Wake 2', self.base / 'Launchers'
+        folder.mkdir(parents=True)
+        start.mkdir()
+        exe = folder / 'AlanWake2.exe'
+        exe.write_bytes(b'MZ')
+        launcher = start / 'my launcher'
+        launcher.write_bytes(b'#!')
+        for command, wanted in ((f'"{exe}"', folder), (exe, folder), (f'{exe} -fullscreen', folder),
+                                (f'"{launcher}" "{exe}"', start), (f'{launcher} run {exe}', start)):
+            with self.subTest(command=str(command)):
+                game = self.shortcut(command, start)
+                self.assertEqual(game['path'], str(wanted))
+                self.assertTrue(game['can_install'])
+                self.assertNotIn('exe_problem', game)
+
+    def test_a_broken_or_unconfirmed_shortcut_path_is_not_a_target(self):
+        folder, start = self.base / 'Games/Alan Wake 2', self.base / 'Launchers'
+        folder.mkdir(parents=True)
+        start.mkdir()
+        exe, unrelated = folder / 'AlanWake2.exe', folder.parent / 'Alan'
+        again, gone = '다시 지정한 뒤', '실행 파일이 없습니다'
+        for present in (True, False):
+            for other in (True, False):
+                exe.write_bytes(b'MZ') if present else exe.unlink(missing_ok=True)
+                unrelated.write_bytes(b'old') if other else unrelated.unlink(missing_ok=True)
+                cases = [(f'"{exe}', again), (f'"{exe} -dx12', again), (f'""{exe}""', again),
+                         (f'"{exe} -name "my game"', again)]
+                if not present:
+                    cases += [(f'{exe}"', again), (str(exe), gone), (f'{exe} -dx12', gone), (f'"{exe}"', gone),
+                              (str(exe).replace('AlanWake2', 'Alan - Wake'), gone)]
+                for command, reason in cases:
+                    with self.subTest(command=command, present=present, other=other):
+                        game = self.shortcut(command, start)
+                        self.assertFalse(game['can_install'])
+                        self.assertIn(reason, game['blocked_reason'])
+                        self.assertNotIn('exe_problem', game)
+        # Guidance is still shown when the working directory is unusable.
+        game = self.shortcut(f'"{exe}', self.base / 'nowhere')
+        self.assertEqual(game['path'], str(folder))
+        self.assertIn(again, game['blocked_reason'])
+
+    def refused(self, command, start, reason):
+        """The list, the download and the installation itself all refuse this shortcut."""
+        game = self.shortcut(command, start)
+        self.assertFalse(game['can_install'])
+        self.assertIn(reason, game['blocked_reason'])
+        before = sorted(self.base.rglob('*'))
+        with patch.object(self.manager, 'download') as download, patch.object(self.manager, 'stopped'):
+            reply = self.manager.apply('alan-wake-2', '3012345678', None, True, owner=15)
+            self.assertFalse(reply['ok'])
+            self.assertIn(reason, reply['error'])
+            download.assert_not_called()
+        self.assertFalse(self.manager.downloads.start('alan-wake-2', '3012345678', owner=15)['ok'])
+        self.assertEqual([p for p in sorted(self.base.rglob('*')) if p not in before and self.settings not in p.parents
+                          and self.base / 'runtime' not in (p, *p.parents) and p != self.settings], [])
+        return game
+
+    def test_an_empty_shortcut_target_is_refused(self):
+        start = self.base / 'Launchers'
+        start.mkdir()
+        for command in ('', '   ', '""', '" "', '"" -dx12'):
+            with self.subTest(command=command):
+                self.assertEqual(self.refused(command, start, '다시 지정한 뒤')['path'], str(start))
+
+    def test_a_quote_closed_inside_the_path_is_refused(self):
+        folder, start = self.base / 'Games/Alan Wake 2', self.base / 'Launchers'
+        folder.mkdir(parents=True)
+        start.mkdir()
+        games, exe = folder.parent, folder / 'AlanWake2.exe'
+        for present in (True, False):
+            exe.write_bytes(b'MZ') if present else exe.unlink()
+            for other in (False, True):
+                (games / 'Alan').write_bytes(b'old') if other else (games / 'Alan').unlink(missing_ok=True)
+                for command in (f'"{games / "Alan"}" Wake 2/AlanWake2.exe', f'"{games / "Alan"}" Wake 2/AlanWake2.exe -dx12',
+                                f'"{games / "Alan Wake"}" 2/AlanWake2.exe', f'"{games / "Alan"}" "Wake 2/AlanWake2.exe"',
+                                f'"{games / "Al"}"an Wake 2/AlanWake2.exe', f'"{folder / "AlanWake2"}".exe'):
+                    with self.subTest(command=command, present=present, other=other):
+                        self.refused(command, start, '다시 지정한 뒤')
+
+    def test_a_missing_launcher_is_refused(self):
+        start = self.base / 'Launchers'
+        start.mkdir()
+        gone = start / 'MissingLauncher'
+        for command in (f'"{gone}"', f'"{gone}" run game', str(gone), f'{gone} run game', f'"{start}"'):
+            with self.subTest(command=command):
+                self.refused(command, start, '실행 파일이 없습니다')
+
+    def test_intact_shortcuts_keep_their_target(self):
+        folder, start = self.base / 'Games/Alan Wake 2', self.base / 'Launchers'
+        folder.mkdir(parents=True)
+        start.mkdir()
+        exe, launcher = folder / 'AlanWake2.exe', start / 'my launcher'
+        exe.write_bytes(b'MZ')
+        launcher.write_bytes(b'#!')
+        for command, wanted in ((f'"{exe}"', folder), (f'"{exe}" -dx12 -name "my game"', folder), (str(exe), folder),
+                                (f'{exe} -dx12', folder), (f'"{launcher}"', start), (f'"{launcher}" "{exe}"', start),
+                                (f'"{launcher}" run Game.exe', start), (f'"{launcher}" my/Game.exe', start),
+                                ('flatpak run com.example.Game', start), ('"flatpak" run com.example.Game', start)):
+            with self.subTest(command=command):
+                game = self.shortcut(command, start)
+                self.assertEqual((game['path'], game['can_install'], game['blocked_reason']), (str(wanted), True, None))
+
+    def test_launcher_arguments_do_not_look_like_a_missing_game(self):
+        start = self.base / 'Launchers'
+        (start / 'my game').mkdir(parents=True)
+        (start / 'my game/Game.exe').write_bytes(b'MZ')
+        launcher = start / 'my launcher'
+        launcher.write_bytes(b'#!')
+        for arguments in ('', ' run com.example.Game', ' --exe Game.exe', ' run app/com.example/x86_64/stable',
+                          ' lutris:rungameid/12', ' heroic://launch/Game.exe', r' C:\Games\Game.exe', ' /opt/gone/Game.exe',
+                          ' my game/Game.exe', ' run my game/Game.exe -dx12', ' "Game.exe"', ' PREFIX=/opt/pfx Game.exe'):
+            for command in (f'{launcher}{arguments}', f'"{launcher}"{arguments}'):
+                with self.subTest(command=command):
+                    game = self.shortcut(command, start)
+                    self.assertEqual(game['path'], str(start))
+                    self.assertTrue(game['can_install'])
+        game = self.shortcut('flatpak run com.example.Game', start)
+        self.assertTrue(game['can_install'])
+
+    def test_a_mod_put_in_the_launcher_folder_earlier_can_still_be_restored(self):
+        start = self.base / 'Launchers'
+        start.mkdir()
+        exe = self.base / 'Games/Alan Wake 2/AlanWake2.exe'
+        exe.parent.mkdir(parents=True)
+        (self.base / 'Games/Alan').write_bytes(b'old')
+        journal = self.manager.journal('3012345678')
+        journal.parent.mkdir(parents=True)
+        journal.write_text(json.dumps(dict(appid='3012345678', root=str(start), shortcut_root=str(start),
+                                           slug='', launch_owner=15)), encoding='utf8')
+        for command in (f'"{exe}', str(exe), '', f'"{self.base / "Games/Alan"}" Wake 2/AlanWake2.exe',
+                        f'"{start / "gone"}"'):
+            game = self.shortcut(command, start)
+            self.assertEqual((game['installed'], game['path'], game['can_install']), (True, str(start), False))
+
+    def test_a_shortcut_without_its_executable_is_not_a_target(self):
+        folder, start = self.base / 'Games/Alan Wake 2', self.base / 'Launchers'
+        folder.mkdir(parents=True)
+        start.mkdir()
+        for command in (f'"{folder / "AlanWake2.exe"}"', folder / 'AlanWake2.exe'):
+            game = self.shortcut(command, start)
+            self.assertEqual(game['path'], str(folder))
+            self.assertFalse(game['can_install'])
+            self.assertIn('실행 파일이 없습니다', game['blocked_reason'])
+        folder.rmdir()
+        self.assertIsNone(self.shortcut(command, start))
+
     def test_steam_id_must_match_and_shortcut_only_cannot_claim_steam_app(self):
         self.steam('99', 'Dying Light The Beast', '20432820')
         self.steam('98', 'Alan Wake 2')

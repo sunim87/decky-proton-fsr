@@ -74,6 +74,47 @@ def steam_root(home):
     return Path(home)/'.local/share/Steam'
 
 
+def libraries(home):
+    """Return the library folders, and those Steam assigns to each App ID.
+
+    An assigned folder may be on a card that is not connected now.
+    """
+    steam = steam_root(home)
+    found, assigned = {steam}, {}
+    def add(value):
+        path = Path(value)
+        if path.is_absolute():
+            try:
+                path = path.resolve()
+            except (OSError, RuntimeError):
+                pass
+            found.add(path)
+            return path
+    for folder in ('steamapps', 'config'):
+        try:
+            text = (steam/folder/'libraryfolders.vdf').read_text(encoding='utf8')
+        except (OSError, ValueError):
+            continue  # An unreadable library index should not hide internal storage.
+        try:
+            index = text_vdf(text, strict=True)
+            index = index.get('libraryfolders', index)
+            entries = [v for k, v in index.items() if k.isdigit() or k == 'path']
+        except (ValueError, AttributeError):
+            for value in re.findall(r'"path"\s*"([^"\n]+)"', text, re.I):
+                add(value.replace('\\\\', '\\'))
+            continue
+        for entry in entries:
+            value = entry.get('path') if isinstance(entry, dict) else entry
+            path = add(value) if isinstance(value, str) and value else None
+            apps = entry.get('apps') if isinstance(entry, dict) else None
+            if path and isinstance(apps, dict):
+                for appid in apps:
+                    assigned.setdefault(appid, set()).add(path)
+        if entries:
+            break  # config/ can still name the library a game was moved from.
+    return found, assigned
+
+
 def config_files(home, name):
     times = {}
     for path in (steam_root(home)/'userdata').glob('*/config/'+name):
@@ -86,6 +127,79 @@ def config_files(home, name):
 
 def valid_owner(owner):
     return type(owner) is int and 0 < owner <= 0xffffffff
+
+
+def _path_continues(rest, start):
+    """Whether the text after an existing file belongs to a missing .exe path with spaces.
+
+    "Games/Alan Wake 2/Game.exe" must not turn an unrelated file "Games/Alan"
+    into a launcher. Options, absolute paths, addresses and files below the
+    working directory are arguments of a real launcher.
+    """
+    end = re.search(r'\.exe(?=[\s"]|$)', rest, re.I)
+    if not end or re.match(r'\s+--?\w', rest):
+        return False
+    words = rest[:end.end()].split()
+    if any(re.match(r'["/\\]|[^\s=]+="?(?:[/\\]|[a-z]:)|[\w+.-]+:(?=\S)', word, re.I) for word in words):
+        return False
+    return not any((Path(start)/' '.join(words[i:])).is_file() for i in range(len(words)))
+
+
+def _misquoted(name, rest):
+    """Whether the quote after name was closed in the middle of a path to an .exe file."""
+    if rest and not rest[0].isspace():
+        return True
+    end = re.search(r'\.exe(?=[\s"]|$)', rest, re.I)
+    if not end:
+        return False
+    # Both halves must lead somewhere. A launcher's arguments do not.
+    whole = Path(name + rest[:end.end()].replace('"', ''))
+    return whole.is_file() or whole.parent != Path(name).parent and whole.parent.is_dir()
+
+
+def shortcut_root(exe, start):
+    """Return the game folder of a shortcut, and what is wrong with its executable.
+
+    The problem is None, "missing" or "unclear". Nothing may be installed for
+    the last two, because the folder is only a guess. The working directory is
+    used only with a launcher that exists, or a command without a full path.
+    """
+    def program(path):
+        return path.lower().endswith('.exe')
+    def unconfirmed(problem):
+        # Keep the folder earlier versions used, so a mod put there can be restored.
+        if Path(start).is_absolute() and Path(start).is_dir():
+            return Path(start), problem
+        path = re.match(r'(.*?\.exe)(?=\s|$)', exe.replace('"', ''), re.I)
+        return Path(path.group(1)).parent if path else Path(start), problem
+    quoted = re.match(r'"([^"\n]+)"', exe)
+    broken = not exe or len(re.findall(r'(?<!\\)"', exe)) % 2 or exe.startswith('"') and not quoted
+    if quoted:
+        names = [quoted.group(1)]
+        broken = (broken or names[0] != names[0].strip()
+                  or not program(names[0]) and _misquoted(names[0], exe[quoted.end():]))
+    else:
+        # Without quotes a space may belong to the path or start an argument.
+        names = [exe[:m.start()] for m in re.finditer(r'\s+|$', exe)][::-1]
+    for name in names:
+        if name and Path(name).is_absolute() and Path(name).is_file():
+            # Prefer the game executable's actual parent to launcher working directories.
+            if program(name):
+                return Path(name).parent, None
+            if broken:
+                break
+            if not quoted and _path_continues(exe[len(name):], start):
+                return unconfirmed('missing')
+            return Path(start), None
+    missing = [name for name in names if program(name) and Path(name).is_absolute()]
+    if missing:
+        # The working directory says nothing about where this game went.
+        return Path(missing[-1]).parent, 'missing'
+    if broken:
+        return unconfirmed('unclear')
+    if any(Path(name).is_absolute() for name in names):
+        return unconfirmed('missing')
+    return Path(start), None
 
 
 def shortcuts(home, account_id=None, *, strict=False):
@@ -107,16 +221,18 @@ def shortcuts(home, account_id=None, *, strict=False):
                     continue
                 name = item.get('appname', ''); exe = item.get('exe', '').strip()
                 start = item.get('startdir', '').strip('" ')
-                match = re.match(r'"([^"\n]+)"|([^\s]+)', exe)
-                executable = (match.group(1) or match.group(2)) if match else ''
-                # Prefer the game executable's actual parent to launcher working directories.
-                root = Path(executable).parent if executable.lower().endswith('.exe') else Path(start)
+                try:
+                    root, problem = shortcut_root(exe, start)
+                except OSError:
+                    continue  # An unreadable or overlong path cannot be a target.
                 if not name or not root.is_absolute() or not root.is_dir():
                     continue
                 appid = str(item.get('appid') or (zlib.crc32((exe+name).encode()) | 0x80000000))
                 if re.fullmatch(r'[1-9][0-9]{0,9}', appid) and int(appid) <= 0xffffffff and appid not in found:
                     found[appid] = dict(appid=appid, name=name, path=str(root.resolve()), build='',
                                         source='shortcut', shortcut_launch=item.get('launchoptions',''))
+                    if problem:
+                        found[appid]['exe_problem'] = problem
         except FileNotFoundError:
             continue
         except (OSError, ValueError, KeyError, struct.error) as exc:

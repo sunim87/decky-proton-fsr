@@ -18,7 +18,7 @@ from itertools import chain
 from pathlib import Path
 
 from . import payload, schema, wiki
-from .inifile import IniFile
+from .inifile import SECTION_RE, IniFile
 
 REPO = "optiscaler/OptiScaler-nightly"
 RELEASES = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
@@ -422,6 +422,43 @@ def switch_names(values, v10):
     return values
 
 
+# Added by one nightly in the middle of 10.0.1-pre1. An INI kept from a newer
+# build can hold them where the installed one has no such tab.
+_TEMPLATE_ONLY = {("Menu", "CustomTabEnabled"), ("Menu", "CustomTabCards")}
+
+
+def _template(manifest):
+    template = (manifest or {}).get("v10_ini")
+    return template if isinstance(template, str) and len(template) <= 1024**2 else None
+
+
+def offers(manifest, section, key):
+    """Whether the installed v10 build has this option, as far as its own INI tells."""
+    template = _template(manifest)
+    return (template is None or (section, key) not in _TEMPLATE_ONLY
+            or any(name == section and key in keys for name, keys in _template_fields(template)))
+
+
+@lru_cache(maxsize=8)
+def _template_spelling(text):
+    names, section = {}, None
+    for line in text.splitlines():
+        if line.lstrip().startswith((";", "#")):
+            continue
+        if match := SECTION_RE.match(line):
+            section = match.group(1)
+        elif section and "=" in line:
+            key = line.partition("=")[0].strip()
+            names[section.casefold(), key.casefold()] = section, key
+    return names
+
+
+def spelling(manifest, section, key):
+    """How the installed build writes an option, for a line that has to be added."""
+    names = _template_spelling(_template(manifest) or "")
+    return names.get((section.casefold(), key.casefold()), (section, key))
+
+
 @lru_cache(maxsize=8)
 def _template_fields(text):
     return tuple((section, tuple(fields)) for section, fields in IniFile.parse(text.splitlines()).items())
@@ -433,11 +470,21 @@ def with_template(values, manifest):
     An update keeps the user's INI, so options introduced by the newer build are
     missing from that file. OptiScaler treats an absent key exactly like auto.
     """
-    template = (manifest or {}).get("v10_ini")
-    if not isinstance(template, str) or len(template) > 1024**2:
+    template = _template(manifest)
+    if template is None:
         return values
-    merged = {section: dict(fields) for section, fields in values.items()}
-    # OptiScaler ignores case. A hand-edited key must not gain an "auto" twin.
+    # OptiScaler ignores case. A hand-edited key must not gain an "auto" twin,
+    # and is listed under the name that the panels know from the template.
+    names = {}
+    for section, keys in _template_fields(template):
+        names[section.casefold()] = section
+        names.update(((section.casefold(), key.casefold()), key) for key in keys)
+    merged = {}
+    for section, fields in values.items():
+        into = merged.setdefault(names.get(section.casefold(), section), {})
+        for key, value in fields.items():
+            if offers(manifest, section, key):
+                into[names.get((section.casefold(), key.casefold()), key)] = value
     present = {(section.casefold(), key.casefold()) for section, fields in values.items() for key in fields}
     for section, keys in _template_fields(template):
         for key in keys:

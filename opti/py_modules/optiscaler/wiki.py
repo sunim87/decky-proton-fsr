@@ -283,9 +283,9 @@ def download(url, dest, timeout=90, *, require_verified=False):
     return dest
 
 
-def download_json(url, timeout=20):
+def download_json(url, timeout=20, *, require_verified=False):
     """Fetch and parse JSON over the same transport."""
-    return json.loads(_http_get(url, timeout=timeout))
+    return json.loads(_http_get(url, timeout=timeout, require_verified=require_verified))
 
 
 def _write_cache(path, text):

@@ -72,6 +72,20 @@ export function isFastLite(build: string | null | undefined): boolean {
   return Boolean(build?.startsWith("cyboman-4.1.2l-"));
 }
 
+/** Which faster Lite DLL a build id names, or null for AMD's own. */
+export function liteVariant(build: string | null | undefined): "exact" | "lossy" | null {
+  const match = /^cyboman-4\.1\.2l-(exact|lossy)-/.exec(build ?? "");
+  return match ? match[1] as "exact" | "lossy" : null;
+}
+
+/** The three Lite DLLs as the upscaler list names them. */
+export const LITE_LABELS = {
+  stock: "FSR 4.1.2 Lite 기본",
+  exact: "FSR 4.1.2 Lite 화질 동일",
+  lossy: "FSR 4.1.2 Lite 속도 우선",
+} as const;
+export type LiteMode = keyof typeof LITE_LABELS;
+
 export function requestsLite(values: ConfigValues, model = "3"): boolean {
   if (get(values, "Upscalers", "Dx12Upscaler") === "ffx") {
     return providerIndex(get(values, "FSR", "UpscalerIndex")) === "0" &&

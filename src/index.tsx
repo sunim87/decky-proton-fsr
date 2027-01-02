@@ -37,6 +37,7 @@ import {
   response,
   savePrefs,
   selectGame,
+  shortcutsUnanswered,
   statusFor,
   verifySource,
   type Game,
@@ -45,6 +46,8 @@ import {
 import { OverlayPanel, type OverlayView, initOverlay, stopOverlay } from "./overlay/Panel";
 import { css } from "./theme";
 import { OptiPanel, startOpti } from "./opti";
+import { Fsr4UpdateNotice } from "./opti/components/Fsr4UpdateCard";
+import { useFsr4Updates } from "./opti/hooks/useFsr4Updates";
 import { Content as EclipsePanel, useEclipseTransferCount, type EclipseView } from "./eclipse/Content";
 
 function problem(err: unknown) {
@@ -189,6 +192,7 @@ function Panel() {
   useEffect(() => { void syncLanguage(); }, []);
   const [tab, setTab] = useState(0);
   const transfers = useEclipseTransferCount(tab === 5);
+  const fsr4Updates = useFsr4Updates(true);
   const content = useRef<HTMLDivElement>(null);
   const previousTab = useRef(0);
   const reloadCombo = useRef(false);
@@ -221,6 +225,7 @@ function Panel() {
   const [msg, display] = useState("");
   const [see, toggle] = useState(false);
   // Only a temporary detour to management keeps the picker alive.
+  const [shortcutsMissing, setShortcutsMissing] = useState(false);
   const [picker, setPicker] = useState<GamePicker>();
   const carry = !!picker?.carry && !historyPath;
   const [unsaved, setUnsaved] = useState<{base:string; value:Settings}>();
@@ -367,6 +372,7 @@ function Panel() {
       const all = await library();
       if (k !== gen.current) return;
       setGames(all);
+      setShortcutsMissing(shortcutsUnanswered());
       const newSession = first || loadedAccount !== account() || owner !== account();
       const selected = lastGame(all, newSession ? undefined : game ?? null);
       await load(selected, newSession || id !== (selected?.id || 0));
@@ -844,7 +850,7 @@ function Panel() {
         {busy ? (
           <div className="card heading" role="status">{busy}…</div>
         ) : tab === 5 ? <EclipsePanel key={scope} preferred={game?.id.toString()} preferredShortcut={game?.shortcut} view={eclipseView} /> : tab === 4 ? (
-          <OptiPanel selected={game} />
+          <OptiPanel selected={game} updates={fsr4Updates} />
         ) : tab === 2 ? (<OverlayPanel key={scope} view={overlayView} games={loadedAccount && loadedAccount === account() ? games : []} />) : tab === 1 ? (
           <>
             {carry && (
@@ -854,7 +860,7 @@ function Panel() {
               <div className="gname">{game.name}</div>
               {builds.info(String(id))}
             </div>}
-            <Games picker={historyPath ? undefined : picker} names={builds.names} buildNotice={historyPath ? "" : builds.notice} updates={builds.changed} key={loadedAccount + ":" + historyPath} historyPath={historyPath} games={games} selected={game} choose={choose} refresh={() => refresh()} />
+            <Games picker={historyPath ? undefined : picker} names={builds.names} shortcutsMissing={shortcutsMissing} buildNotice={historyPath ? "" : builds.notice} updates={builds.changed} key={loadedAccount + ":" + historyPath} historyPath={historyPath} games={games} selected={game} choose={choose} refresh={() => refresh()} />
           </>
         ) : !st ? (
           <>
@@ -878,6 +884,7 @@ function Panel() {
           />
         ) : (
           <>
+            <Fsr4UpdateNotice state={fsr4Updates} onGames={() => { if (!lock.current) { cancelCopy(); display(""); setTab(4); } }} />
             <Btn cls="game" ariaLabel={game ? undefined : "게임 선택"} onClick={() => {cancelCopy();setPicker({carry:false});setHistoryPath("");setTab(1);}}>
               <span className="tile">
                 <Icon name="pad" size={21} />

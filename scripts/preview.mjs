@@ -65,6 +65,12 @@ try {
   } else if (process.argv.includes("--guards")) {
     const { verifyGuards } = await import("./guards.mjs");
     await verifyGuards(page, errors);
+  } else if (process.argv.includes("--fsr4-updates")) {
+    const { verifyFsr4Updates } = await import("./fsr4-updates.mjs");
+    await verifyFsr4Updates(page, errors);
+  } else if (process.argv.includes("--ini-settings")) {
+    const { verifyIniSettings } = await import("./ini-settings.mjs");
+    await verifyIniSettings(page, errors);
   } else if (process.argv.includes("--old-downloads")) {
     const { verifyOldDownloads } = await import("./old-downloads.mjs");
     await verifyOldDownloads(page, errors);

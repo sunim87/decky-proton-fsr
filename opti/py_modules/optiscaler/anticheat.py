@@ -20,6 +20,8 @@ _KNOWN = (
     ("EA AntiCheat", set(), r"eaanticheat\..+\.(?:exe|dll|sys)"),
     ("nProtect GameGuard", {"gameguard"}, r"gameguard\.des|gamemon(?:64)?\.des"),
     ("Anti-Cheat Expert", {"anticheatexpert"}, r"ace-(?:setup|service|base|guard).*\.(?:exe|dll|sys)"),
+    # The driver of Zenless Zone Zero and other HoYoverse games.
+    ("HoYoKProtect", set(), r"hoyokprotect\.sys"),
 )
 _KNOWN = tuple((name, folders, re.compile(files)) for name, folders, files in _KNOWN)
 # Launchers and engines keep these files near the top. A modded or shared
@@ -30,11 +32,16 @@ MAX_SECONDS = 1.5
 _SKIP = {"decky_optiscaler_backup_files", "node_modules", ".git", "compatdata"}
 
 
-def scan(game_path):
-    """Return [{"name", "path"}] with one relative path per anti-cheat found."""
+def scan(game_path, install_dirs=()):
+    """Return [{"name", "path"}] with one relative path per anti-cheat found.
+
+    ``install_dirs`` are the folders OptiScaler may go into. They can lie deeper
+    than the scan of the whole game reaches, so they are looked at first.
+    """
     root = Path(game_path)
     found = {}
-    queue = deque([(str(root), 0)])
+    queue = deque((folder, MAX_DEPTH - 1) for folder in dict.fromkeys(map(str, install_dirs)) if folder != str(root))
+    queue.append((str(root), 0))
     deadline = time.monotonic() + MAX_SECONDS
     seen = 0
     while queue and len(found) < len(_KNOWN):

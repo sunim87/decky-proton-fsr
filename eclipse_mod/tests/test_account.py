@@ -76,6 +76,11 @@ class ShortcutOwnerTests(unittest.TestCase):
         self.root = self.shortcut(12)
         self.other = self.shortcut(99)
 
+    def executable(self, root):
+        file = root/'game.exe'
+        file.touch()
+        return file
+
     def shortcut(self, owner, root=None):
         root = root or self.home/str(owner)/'Example'
         root.mkdir(parents=True, exist_ok=True)
@@ -83,7 +88,7 @@ class ShortcutOwnerTests(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(b'\x00shortcuts\x00\x000\x00\x02appid\x00'+struct.pack('<I', int(self.appid))+
                          b'\x01AppName\x00Player '+str(owner).encode()+b'\x00\x01exe\x00"'+
-                         str(root/'game.exe').encode()+b'"\x00\x01LaunchOptions\x00private\x00\x08\x08\x08')
+                         str(self.executable(root)).encode()+b'"\x00\x01LaunchOptions\x00private\x00\x08\x08\x08')
         return root
 
     def test_only_own_shortcuts_are_listed_and_estimated(self):
@@ -139,6 +144,7 @@ class ShortcutOwnerTests(unittest.TestCase):
         self.assertFalse(m.game(self.appid, owner=99)['installed'])
         with self.assertRaises(ValueError):
             m.launch_task(self.appid, 99)
+        (self.root/"game.exe").unlink()
         self.root.rmdir()
         self.assertTrue(m.pending_launch_games(12))
         with self.assertRaises(ValueError):
@@ -155,18 +161,21 @@ class ShortcutOwnerTests(unittest.TestCase):
             self.assertEqual((info['count'], info['shared']), (0, 7))
             self.assertFalse(p.delete_download('demo', self.appid, info['revision'], owner)['ok'])
         self.assertIsNone(p.download_files('demo', self.appid, 0))
+        (self.other/"game.exe").unlink()
         self.other.rmdir()
         info = p.download_files('demo', self.appid, 12)
         self.assertEqual(info['count'], 1)
         self.assertFalse(p.old_downloads()['items'])
         self.shortcut(99)
         self.assertFalse(p.delete_download('demo', self.appid, info['revision'], 12)['ok'])
+        (self.root/"game.exe").unlink()
         self.root.rmdir()
         self.assertFalse(p.delete_download('demo', self.appid, info['revision'], 99)['ok'])
         self.assertEqual(self.ready.read_bytes(), b'archive')
 
     def test_current_profile_read_failure_keeps_archive_shared_with_steam_game(self):
         self.ready.write_bytes(b'archive')
+        (self.other/"game.exe").unlink()
         self.other.rmdir()
         file = self.home/'.local/share/Steam/userdata/12/config/shortcuts.vdf'
         game = dict(name='Example', appid='123', source='steam', path=str(self.home), build='')
@@ -203,6 +212,7 @@ class ShortcutOwnerTests(unittest.TestCase):
     def test_unreadable_profile_cannot_release_a_shared_archive_or_legacy_command(self):
         m, p = self.manager, self.pool
         self.ready.write_bytes(b'archive')
+        (self.other/"game.exe").unlink()
         self.other.rmdir()
         revision = p.download_files('demo', self.appid, 12)['revision']
         self.shortcut(99, self.root)

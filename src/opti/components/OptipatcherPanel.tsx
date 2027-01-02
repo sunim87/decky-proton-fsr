@@ -36,6 +36,10 @@ export function OptipatcherPanel(props: InstallCheckProps) {
         const result = await installOptipatcher(targetDir, enabled);
         notifyPreservedFiles(props.gameName ?? "OptiScaler", result.preserved_folder);
         if (!result.ok) throw new Error(result.error || "파일을 변경하지 못했습니다.");
+        if (result.settings_kept) toaster.toast({
+          title: "ASI 로딩 설정을 유지했습니다",
+          body: "다른 플러그인이 사용 중이거나 설정 파일을 바꿀 수 없어 켜진 상태로 두었습니다.",
+        });
       });
     } catch (exc) {
       toaster.toast({ title: "OptiPatcher 상태를 확인하세요", body: String(exc) });

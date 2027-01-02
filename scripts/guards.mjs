@@ -528,11 +528,18 @@ export async function verifyGuards(page,errors) {
   assert.equal(await page.locator("[data-preferred]").count(),0);
   await click("조합");
   await page.getByText("Alternate launcher",{exact:true}).click();
+  // Steam does not reply: the last list stays, the picker says so, and a refresh recovers.
+  await page.evaluate(()=>window.SteamClient.Apps.GetAllShortcuts=()=>new Promise(()=>{}));
+  await page.locator(".pickerRefresh").click();
+  const silent=page.getByText(/비 Steam 게임 목록에 Steam이 응답하지 않았습니다/);
+  await silent.waitFor();
+  assert.equal(await alternate.innerText(),"Alternate launcher");
   await page.evaluate(()=>window.SteamClient.Apps.GetAllShortcuts=async()=>[]);
   await page.locator(".pickerRefresh").click();
   await page.locator('[data-picker-id="app:3489700"]').waitFor();
   assert.equal(await page.locator(".game.active").count(),0);
   assert.deepEqual(await selection(),{id:3489700,shortcut:true});
+  assert.equal(await silent.count(),0);
   await page.evaluate(()=>localStorage.clear());
   console.log("Typed selection survived remount, same-ID shortcuts kept their own names, refresh never selected another type.");
 

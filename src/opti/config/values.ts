@@ -1,4 +1,5 @@
 import type { ConfigValues, OptionMeta } from "../types";
+import { isAutoList } from "./customTab";
 import { valueLabel } from "./koValues";
 import { curatedLabel } from "./labels";
 import { optionFor } from "./tabs";
@@ -30,7 +31,7 @@ export function providerIndex(value: string): string {
  */
 export function effectiveValue(values: ConfigValues, option: OptionMeta): string {
   const raw = rawValue(values, option);
-  if (isAuto(raw)) {
+  if (usesDefault(option, raw)) {
     // The FPS overlay inherits the current menu scale, including its default.
     if (option.section === "Menu" && option.key === "FpsScale") {
       const scale = optionFor("Menu.Scale", values);
@@ -41,6 +42,11 @@ export function effectiveValue(values: ConfigValues, option: OptionMeta): string
   if (option.section === "FSR" && (option.key === "UpscalerIndex" || option.key === "FGIndex"))
     return providerIndex(raw);
   return raw;
+}
+
+/** Whether OptiScaler's default applies. An empty list is a choice of its own. */
+function usesDefault(option: OptionMeta, raw: string): boolean {
+  return option.type === "list" ? isAutoList(raw) : isAuto(raw);
 }
 
 export function asBool(value: string): boolean {
@@ -55,7 +61,7 @@ export function asNumber(value: string, fallback = 0): number {
 
 /** True when the user has set this option to something explicit. */
 export function isOverridden(values: ConfigValues, option: OptionMeta): boolean {
-  return !isAuto(rawValue(values, option));
+  return !usesDefault(option, rawValue(values, option));
 }
 
 export function optionId(option: OptionMeta): string {

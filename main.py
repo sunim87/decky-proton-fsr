@@ -1542,7 +1542,7 @@ class Plugin(OptiPlugin, EclipsePlugin):
     async def game_builds(self, include_names=False):
         def scan():
             games = EclipseManager.steam_games(_home())
-            builds = diagnostics.builds(games.values())
+            builds = diagnostics.builds(g for g in games.values() if "copies" not in g)
             if include_names is True:
                 return {"builds": builds, "names": {k: g["name"] for k, g in games.items()}}
             return builds

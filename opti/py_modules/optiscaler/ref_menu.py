@@ -1,6 +1,5 @@
 """Keep REFramework and OptiScaler menus on separate keys."""
 from pathlib import Path
-import shutil
 from .inifile import IniFile
 
 SETTINGS = {
@@ -46,7 +45,8 @@ def configure(target):
     for item in updates:
         backup = item.path.with_name(item.path.name + ".before-decky-menu")
         if item.path.is_file() and not backup.exists():
-            shutil.copy2(item.path, backup)
+            from .installer import atomic_copy  # Which imports this module.
+            atomic_copy(item.path, backup)
         item.save()
     return {"reframework_key": "Home", "optiscaler_key": "Insert" if opti.is_file() else None,
             "menu_open": False, "path": str(cfg)}

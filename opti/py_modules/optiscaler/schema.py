@@ -93,6 +93,13 @@ def valid(meta, value):
         number = _as_int(value)
         return number is not None and bounds[0] <= number <= bounds[1]
     kind = meta.get("type")
+    if kind == "list":
+        # Comma separated ids. OptiScaler skips the ones it does not know, and
+        # another build may know more, so they are kept rather than refused.
+        # Outer spaces would be lost on the next read and could turn such an
+        # entry into a real id. The panel puts a comma beside them instead.
+        return (len(value) <= 2048 and value == value.strip(" \t")
+                and not re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value))
     if kind == "bool":
         return value.lower() in ("true", "false")
     if kind == "enum":

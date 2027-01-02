@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { GameDetail as GameDetailData } from "../types";
+import type { BeginWork } from "./useGameWork";
 
 export interface InstallCheckProps {
   targetDir: string;
@@ -9,7 +10,7 @@ export interface InstallCheckProps {
   installation?: GameDetailData["install"];
   inspection?: number;
   recheck?: () => void;
-  onBusy?: (busy: boolean) => void;
+  onBusy?: BeginWork;
   onChanged?: () => Promise<void> | void;
 }
 
@@ -19,7 +20,7 @@ export function useInstallCheck<T>(props: InstallCheckProps, read: (path: string
   const [value, setValue] = useState<T | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const writing = useRef(false);
+  const writing = useRef<object | null>(null);
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const id = ++revision.current;
@@ -46,23 +47,44 @@ export function useInstallCheck<T>(props: InstallCheckProps, read: (path: string
     gate.current = id;
     return () => { gate.current = null; };
   }, [id]);
-  const change = async (write: () => Promise<void>) => {
+  /** `write` can ask whether its own reply came after the request was given up. */
+  const change = async (write: (late: () => boolean) => Promise<void>) => {
     if (!value || locked || writing.current || id !== gate.current) return;
-    writing.current = true;
+    const request = {};
+    writing.current = request;
     gate.current = null;
     const start = revision.current;
     setBusy(true);
-    onBusy?.(true);
+    // A late end of this request must not release a newer one.
+    const finish = () => {
+      if (writing.current !== request) return;
+      writing.current = null;
+      setBusy(false);
+    };
+    const job = onBusy?.(() => {
+      finish();
+      // Nobody knows what the request did, so show what is there now.
+      void (async () => {
+        try {
+          await onChanged?.();
+        } catch { /* the file check below still tells */ }
+        if (start === revision.current) await refresh();
+      })();
+    });
     try {
       try {
-        await write();
+        await write(() => job?.late() ?? false);
       } catch (exc) {
-        // A failed operation may mean the selected files changed on disk.
-        // Invalidate this report without disturbing a newer selection.
+        // The files may have changed even so: only the answer can be lost.
+        // Read the settings and the files again, and report the original
+        // failure. The game's page outlives this tab, so it is told even when
+        // the tab is gone; only this tab's own file check needs it open.
+        try {
+          await onChanged?.();
+        } catch { /* the failed change itself is what gets reported */ }
         if (start === revision.current) await refresh();
         throw exc;
       }
-      if (start !== revision.current) return;
       try {
         await onChanged?.();
       } catch (exc) {
@@ -71,9 +93,8 @@ export function useInstallCheck<T>(props: InstallCheckProps, read: (path: string
         if (!installation && start === revision.current) await refresh();
       }
     } finally {
-      writing.current = false;
-      setBusy(false);
-      onBusy?.(false);
+      finish();
+      job?.end();
     }
   };
   return { value, error, busy: busy || props.filesChanging, change, recheck: recheck ?? refresh };

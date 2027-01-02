@@ -15,6 +15,7 @@ import {
 } from "@decky/ui";
 import { toaster } from "../../locale/toast";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { BeginWork, GameJob } from "../hooks/useGameWork";
 import { install, setWikiEntry } from "../api";
 import {
   currentLaunchOptions,
@@ -46,6 +47,9 @@ interface Props {
   live: LiveStatus | null;
   running?: boolean;
   savingConfig?: boolean;
+  /** File work begun on any tab of this game, including an earlier visit here. */
+  working?: boolean;
+  onWorking?: BeginWork;
   onChanged: () => Promise<void> | void;
 }
 
@@ -111,7 +115,7 @@ function LaunchOptionsPrompt({
  * launch options. Reached from "Manual setup" on the setup checklist,
  * which is where the majority of games never have to come.
  */
-export function InstallPanel({ detail, status, appid, live, onChanged, running = false, savingConfig = false, wiki, releaseChoice }: Props) {
+export function InstallPanel({ detail, status, appid, live, onChanged, running = false, savingConfig = false, working = false, onWorking, wiki, releaseChoice }: Props) {
   const steamOwner=account();
   const manualFilename = useRef(false);
   const launchRequest = useRef(0);
@@ -128,11 +132,17 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
   const refreshingInstall = useRef(false);
   const [offer, setOffer] = useState<{ id: number; previous?: string; revision?: string } | null>(null);
   const [optipatcher, setOptipatcher] = useState<boolean | null>(null);
-  const [parentBusy, setBusy] = useState(false);
-  const [panelBusy, setPanelBusy] = useState(false);
-  const versionPanel = useReleasePanel(releaseChoice, detail, target, parentBusy || panelBusy || running || savingConfig,
+  const [parentBusy, setParentBusy] = useState(false);
+  // Only one of these runs at a time: every one of them is refused while busy.
+  const job = useRef<GameJob | undefined>(undefined);
+  const setBusy = (value: boolean) => {
+    setParentBusy(value);
+    if (value) job.current = onWorking?.();
+    else job.current?.end();
+  };
+  const versionPanel = useReleasePanel(releaseChoice, detail, target, parentBusy || working || running || savingConfig,
     onChanged, JSON.stringify([filename, preserveIni, optipatcher, writable]), preserveIni);
-  const busy = parentBusy || panelBusy || versionPanel.occupied;
+  const busy = parentBusy || working || versionPanel.occupied;
   const savedFolder = versionPanel.status?.other_partial;
   const canSelectSaved = savedFolder && !detail.install.installed && !recorded && !versionPanel.occupied
     && savedFolder.target !== target && detail.candidates.some(c => c.writable && c.path === savedFolder.target);
@@ -243,7 +253,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
     gameName: detail.name,
     locked,
     onChanged,
-    onBusy: setPanelBusy,
+    onBusy: onWorking,
     filesChanging: busy,
     installation: detail.install,
     inspection,
@@ -714,6 +724,7 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
       {detail.install.installed && releaseChoice.release === "stable" && !isNightly(detail.install.version) ? (
         <Fsr4Panel
           {...fileControls}
+          anticheat={detail.anticheat}
           sources={detail.fsr4_sources ?? []}
           gpu={detail.gpu}
         />

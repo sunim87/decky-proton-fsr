@@ -1,7 +1,7 @@
 import { readWithin } from "../readDeadline";
 import { checkLegacyFrames } from "../commands";
 import { acknowledgeEclipse, eclipseChange, exclusive, recoverMod, type Recipe } from "../layers";
-import { account, response as waitForReply, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet } from "../steam";
+import { account, response as waitForReply, verifyLaunchWrite, liveOptions, sendOptions, optionGame, canSet, checkWrite } from "../steam";
 import { callable } from "@decky/api";
 import { RunningApps } from "../overlay/util/settings";
 
@@ -82,6 +82,7 @@ async function writeAndVerify(pending: Task, source?: string) {
     // Account and option reads can outlive a game launch. Leave the journal
     // pending until Steam confirms the target has stopped.
     if (blocked()) throw Error("게임 종료 후 복구 가능");
+    if (current !== options) checkWrite(game.id);
     const rejected = change?.stage();
     if (current !== options) {
       const result = await sendOptions(appid, options);

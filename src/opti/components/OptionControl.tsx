@@ -1,6 +1,7 @@
 import { DropdownItem, SliderField, TextField, ToggleField } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ConfigValues, OptionMeta } from "../types";
+import { cardSummary } from "../config/customTab";
 import { fp8Conflict } from "../config/tabs";
 import {
   AUTO,
@@ -22,7 +23,7 @@ interface Props {
 }
 
 /** Marks options the user has explicitly set, so overrides are easy to spot. */
-function labelWithState(option: OptionMeta, values: ConfigValues) {
+export function labelWithState(option: OptionMeta, values: ConfigValues) {
   return isOverridden(values, option) ? `${option.label} •` : option.label;
 }
 
@@ -43,6 +44,7 @@ const DEFAULT_HINTS = new Map([
 
 export function autoLabel(option: OptionMeta) {
   const value = option.default;
+  if (option.type === "list") return `자동 (${cardSummary(option, AUTO)})`;
   if (isAuto(value)) return "자동";
   const hint = option.section === "Plugins" && option.key === "Path"
     ? "OptiScaler의 plugins 폴더"

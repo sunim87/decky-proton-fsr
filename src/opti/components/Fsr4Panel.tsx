@@ -1,12 +1,11 @@
-import { useRef } from "react";
-import { ButtonItem, PanelSection, PanelSectionRow, showModal, ConfirmModal } from "@decky/ui";
+import { ButtonItem, PanelSection, PanelSectionRow } from "@decky/ui";
 import { toaster } from "../../locale/toast";
-import { useInstallCheck, type InstallCheckProps } from "../hooks/useInstallCheck";
-import { restoreFsr4Build, setFsr4Build, importFsr4Files, verifyInstall } from "../api";
-import type { Fsr4Source, GpuInfo, VerifyResult } from "../types";
+import { LITE_MODES, releaseDate, useFastLite, type FastLiteProps } from "../hooks/useFastLite";
+import { importFsr4Files } from "../api";
+import type { Fsr4Source, GpuInfo } from "../types";
 import { KeyValue, Mono, Notice, Pill, notifyPreservedFiles } from "./Common";
 
-interface Props extends InstallCheckProps {
+interface Props extends FastLiteProps {
   sources: Fsr4Source[];
   gpu: GpuInfo | undefined;
   onChanged: () => Promise<void> | void;
@@ -21,110 +20,15 @@ const GPU_NOTE: Record<string, string> = {
   unknown: "sysfs에서 GPU를 식별하지 못했습니다.",
 };
 
-type FastBuild = NonNullable<VerifyResult["fsr4_choices"]>[number];
-
-const FAST_BUILDS: Record<FastBuild["variant"], { label: string; about: string }> = {
-  exact: {
-    label: "화질 동일 빌드 적용",
-    about: "기본 FSR 4.1.2 Lite와 화질이 같고 연산 시간이 줄어듭니다.",
-  },
-  lossy: {
-    label: "속도 우선 빌드 적용",
-    about: "가장 빠르지만 AI 연산을 두 프레임마다 한 번만 실행해 화질이 달라집니다.",
-  },
-};
-
-async function inspect(targetDir: string) {
-  const report = await verifyInstall(targetDir);
-  if (!report?.ok) throw new Error(report?.error || "설치 파일을 검사하지 못했습니다.");
-  return report;
-}
-
 export function Fsr4Panel(props: Props) {
   const { targetDir, sources, gpu, locked } = props;
-  const { value: report, error, busy, change, recheck } = useInstallCheck(props, inspect);
-  const build = report?.fsr4_build;
+  const { report, error, busy, change, recheck, build, choices, update, previous, apply, restore } = useFastLite(props);
   const ffx = report?.ffx_upscaler;
   const problems = report?.problems ?? [];
   const isSdkFile = (name: string) => /^amd_fidelityfx_(?:(?:upscaler|framegeneration)_)?(?:dx12|vk)\.dll$/i.test(name);
   const sdkProblem = problems.some(isSdkFile);
   const canRestore = report?.can_restore_sdk && (sdkProblem || (build && build.id !== "bundled"));
-  const choices = (report?.fsr4_choices ?? []).filter((choice) => FAST_BUILDS[choice.variant]);
   const checked = ffx?.fsr4_capable && !sdkProblem && build?.known;
-
-  const pending = useRef<object | null>(null);
-  const restore = async () => {
-    try {
-      await change(async () => {
-        const result = await restoreFsr4Build(targetDir, report?.sdk_revision);
-        notifyPreservedFiles(props.gameName ?? "OptiScaler", result.preserved_folder);
-        if (!result.ok) throw new Error(result.error || "SDK 파일을 복원하지 못했습니다.");
-        toaster.toast({ title: "기본 업스케일러 복원 완료", body: "SDK 2.4 / FSR 4.1.2 INT8 Lite" });
-      });
-    } catch (exc) {
-      toaster.toast({ title: "업스케일러 복원 상태를 확인하세요", body: String(exc) });
-    }
-  };
-
-  const applyBuild = async (choice: FastBuild) => {
-    try {
-      await change(async () => {
-        const result = await setFsr4Build(targetDir, choice.id, report?.sdk_revision);
-        notifyPreservedFiles(props.gameName ?? "OptiScaler", result.preserved_folder);
-        if (!result.ok) throw new Error(result.error || "FSR 4 빌드를 적용하지 못했습니다.");
-        toaster.toast({ title: "FSR 4 고속 빌드 적용 완료", body: "다음 게임 실행부터 적용됩니다." });
-      });
-    } catch (exc) {
-      toaster.toast({ title: "FSR 4 빌드 적용 상태를 확인하세요", body: String(exc) });
-    }
-  };
-
-  const confirmBuild = (choice: FastBuild) => {
-    if (busy || locked) return;
-    const request = {};
-    pending.current = request;
-    showModal(
-      <ConfirmModal strTitle="FSR 4 고속 빌드를 적용할까요?"
-        strOKButtonText="다운로드 및 적용" strCancelButtonText="취소"
-        onCancel={() => {
-          if (pending.current === request) pending.current = null;
-        }}
-        onOK={() => {
-          if (pending.current !== request) return;
-          pending.current = null;
-          void applyBuild(choice);
-        }}>
-        <div>{FAST_BUILDS[choice.variant].about}</div>
-        <div style={{ marginTop: 8 }}>
-          AMD의 공식 파일이 아니라 cyboman이 수정한 DLL입니다. GitHub에서 약 10~13 MB를 내려받아 설치합니다.
-        </div>
-        <div style={{ marginTop: 8 }}>
-          온라인 게임이나 안티치트가 있는 게임에는 사용하지 마세요. 기본 업스케일러는 언제든 복원할 수 있습니다.
-        </div>
-      </ConfirmModal>
-    );
-  };
-
-  const confirmRestore = () => {
-    if (!canRestore || busy || locked) return;
-    const request = {};
-    pending.current = request;
-    showModal(
-      <ConfirmModal strTitle="기본 업스케일러를 복원할까요?"
-        strOKButtonText="복원" strCancelButtonText="취소"
-        onCancel={() => {
-          if (pending.current === request) pending.current = null;
-        }}
-        onOK={() => {
-          if (pending.current !== request) return;
-          pending.current = null;
-          void restore();
-        }}>
-        직접 넣은 빌드를 포함해 SDK 파일 6개를 교체합니다. 설치 후 변경된 것으로 확인된 파일은 별도 폴더에 보관합니다.
-        업스케일러는 FSR 4.1.2 INT8 Lite로 돌아가며 프레임 생성 설정은 유지됩니다.
-      </ConfirmModal>
-    );
-  };
 
   return (
     <PanelSection title="설치된 파일 및 FSR 4">
@@ -188,18 +92,34 @@ export function Fsr4Panel(props: Props) {
       {choices.map((choice) => (
         <PanelSectionRow key={choice.id}>
           <ButtonItem layout="below" disabled={locked || busy || choice.id === build?.id}
-            description={FAST_BUILDS[choice.variant].about}
-            onClick={() => confirmBuild(choice)}>
-            {choice.id === build?.id ? "현재 사용 중" : FAST_BUILDS[choice.variant].label}
+            description={LITE_MODES[choice.variant].about}
+            onClick={() => apply(choice)}>
+            {choice.id === build?.id ? "현재 사용 중" : LITE_MODES[choice.variant].label}
           </ButtonItem>
         </PanelSectionRow>
       ))}
 
+      {update ? (
+        <PanelSectionRow>
+          <ButtonItem layout="below" disabled={locked || busy} onClick={() => apply(update, true)}>
+            {"최신 고속 빌드로 업데이트 · " + releaseDate(update.release ?? "")}
+          </ButtonItem>
+        </PanelSectionRow>
+      ) : null}
+      {previous ? (
+        <PanelSectionRow>
+          <ButtonItem layout="below" disabled={locked || busy}
+            description={[LITE_MODES[previous.variant].name, releaseDate(previous.release ?? "")].join(" · ")}
+            onClick={() => apply(previous, true)}>
+            이전 고속 빌드로 되돌리기
+          </ButtonItem>
+        </PanelSectionRow>
+      ) : null}
       {canRestore ? (
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={locked || busy}
             description="게임 종료 후 SDK 2.4와 FSR 4.1.2 INT8 Lite를 복원합니다."
-            onClick={confirmRestore}>
+            onClick={restore}>
             기본 업스케일러 복원
           </ButtonItem>
         </PanelSectionRow>

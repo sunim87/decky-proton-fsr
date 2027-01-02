@@ -52,6 +52,7 @@ class Settings:
         "expanded_libraries": [],
         "last_library": None,
         "prefs": {},              # small UI choices the user asked to remember
+        "fsr4_updates": {},       # faster FSR 4 Lite downloads and update notices, never sent
     }
 
     def __init__(self, path):
@@ -95,7 +96,7 @@ class Settings:
         merged = dict(self.DEFAULTS)
         merged.update(stored)
         # A damaged optional field must not break every game lookup.
-        for key in ("game_targets", "wiki_entries", "prefs"):
+        for key in ("game_targets", "wiki_entries", "prefs", "fsr4_updates"):
             if not isinstance(merged[key], dict):
                 merged[key] = {"remember_choices": False} if key == "prefs" else {}
         for key in ("game_targets", "wiki_entries"):
@@ -132,7 +133,7 @@ class Settings:
     def _commit(self, key, value, **related):
         """Called under the lock. Publish changes only after the file is saved."""
         for field in (key, *related):
-            if field in ("game_targets", "wiki_entries", "prefs", "custom_libraries"):
+            if field in ("game_targets", "wiki_entries", "prefs", "custom_libraries", "fsr4_updates"):
                 self._collection(field)
         data = {**self.DEFAULTS, **self._stored}
         data[key] = value
@@ -162,6 +163,16 @@ class Settings:
         with self._lock:
             self._sync()
             self._commit(key, value)
+
+    def update(self, key, change):
+        """Change one collection from its latest stored state, as a single save."""
+        with self._lock:
+            self._sync()
+            before = self._collection(key)
+            after = change(json.loads(json.dumps(before)))
+            if after != before:
+                self._commit(key, after)
+            return after
 
     # -- remembered UI choices -------------------------------------------
     def get_pref(self, key, default=None):

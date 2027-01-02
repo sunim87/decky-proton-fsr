@@ -90,13 +90,13 @@ const accountSources = [
   () => steam.g_AccountID,
   () => steam.libraryUIStore?.currentUserSteamID?.GetAccountID?.(),
 ];
-export function account() {
+function* accounts() {
   try {
     const uid = steam.App?.m_CurrentUser?.strSteamID;
     // A JS number cannot represent every SteamID64. Only use its exact text.
     if (typeof uid === "string" && /^\d{16,20}$/.test(uid)) {
       const n = Number(BigInt(uid) & 0xffffffffn);
-      if (n) return n;
+      if (n) yield n;
     }
   } catch {}
   // These stores can reconnect separately. An unavailable getter must not
@@ -105,10 +105,25 @@ export function account() {
     try {
       const raw = getId();
       const n = typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : raw;
-      if (typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 0xffffffff) return n;
+      if (typeof n === "number" && Number.isInteger(n) && n > 0 && n <= 0xffffffff) yield n;
     } catch {}
   }
+}
+export function account(): number {
+  for (const id of accounts()) return id;
   return 0;
+}
+export const accountConflict = "Steam 계정 정보가 서로 달라 시작 옵션을 바꾸지 않았습니다. 계정 전환이 끝난 뒤 다시 읽으세요.";
+/** While Steam switches users, its stores can name different accounts. The
+ * setter follows one and our backup another, so nothing may be written. */
+export function accountsAgree() {
+  return new Set(accounts()).size < 2;
+}
+/** Call immediately before a launch options write, before its history is staged. */
+export function checkWrite(id: number) {
+  if (!accountsAgree()) throw Error(accountConflict);
+  if (uncertainShortcut(id))
+    throw Error("비 Steam 게임 목록을 확인하지 못해 시작 옵션을 바꾸지 않았습니다. 게임 목록을 새로고침하세요.");
 }
 // Steam exposes some non-Steam shortcut IDs as signed 32-bit values.
 function appId(value: unknown): number {
@@ -134,30 +149,45 @@ function isShortcut(row: Overview) {
 }
 // A low-ID shortcut may appear only in the asynchronous Steam shortcut list.
 let shortcutRequest = 0;
-let listedShortcuts = { owner: 0, ids: new Set<number>() };
+// The last answer stays in use while Steam does not reply (stale).
+let listedShortcuts = { owner: 0, request: 0, stale: false, names: new Map<number, string | undefined>() };
+export function shortcutsUnanswered() {
+  return listedShortcuts.stale && listedShortcuts.owner === account();
+}
+function inspectOverviews(id: number, visit: (row: Overview) => void) {
+  const inspect = (row?: Overview) => { if (row && appId(row.appid) === id) visit(row); };
+  inspect(steam.appStore?.GetAppOverviewByAppID?.(id));
+  for (const rows of [steam.collectionStore?.localGamesCollection?.allApps,
+    steam.collectionStore?.deckDesktopApps?.allApps, steam.appStore?.allApps])
+    rows?.forEach(inspect);
+}
+/** Only an old shortcut list claims this ID, while Steam now shows a Steam game. */
+function uncertainShortcut(id: number) {
+  if (id >= 0x80000000 || !shortcutsUnanswered() || !listedShortcuts.names.has(id)) return false;
+  let shortcut = false, app = false;
+  try {
+    inspectOverviews(id, row => { if (isShortcut(row)) shortcut = true; else if (row.app_type) app = true; });
+  } catch { return true; }
+  return app && !shortcut;
+}
 // Unscoped launch records need positive evidence. optionGame() alone falls
 // back to a Steam app when the library is still reconnecting.
 export function knownGameKind(g: Game) {
   if (g.id >= 0x80000000) return g.shortcut;
   try {
     const kinds = new Set<boolean>();
-    if (listedShortcuts.owner === account() && listedShortcuts.ids.has(g.id)) kinds.add(true);
-    const inspect = (row?: Overview) => {
-      if (!row || appId(row.appid) !== g.id) return;
+    if (listedShortcuts.owner === account() && listedShortcuts.names.has(g.id)) kinds.add(true);
+    inspectOverviews(g.id, row => {
       if (isShortcut(row)) kinds.add(true);
       else if (row.app_type && [1,8,65536].includes(row.app_type)) kinds.add(false);
-    };
-    inspect(steam.appStore?.GetAppOverviewByAppID?.(g.id));
-    for (const rows of [steam.collectionStore?.localGamesCollection?.allApps,
-      steam.collectionStore?.deckDesktopApps?.allApps, steam.appStore?.allApps])
-      rows?.forEach(inspect);
+    });
     return kinds.size === 1 && kinds.has(g.shortcut) && optionGame(String(g.id)).shortcut === g.shortcut;
   } catch { return false; }
 }
 export async function library(retry = true): Promise<Game[]> {
   const owner = account();
   const request = ++shortcutRequest;
-  if (owner !== listedShortcuts.owner) listedShortcuts = { owner, ids: new Set() };
+  if (owner !== listedShortcuts.owner) listedShortcuts = { owner, request: 0, stale: false, names: new Map() };
   const list = new Map<number, Game>();
   const collect = (row?: Overview, force = false) => {
     if (!row) return;
@@ -195,19 +225,35 @@ export async function library(retry = true): Promise<Game[]> {
         if (a.local_per_client_data?.installed || a.BIsInstalled?.()) collect(a);
       } catch {}
   } catch {}
-  try {
-    const shortcuts = await response(steam.SteamClient?.Apps?.GetAllShortcuts?.(), 900);
-    const ids = new Set<number>();
-    for (const sc of shortcuts || []) {
+  const collectShortcut = (id: number, name?: string) =>
+    collect({ appid: id, display_name: name, app_type: 1073741824 });
+  const receive = (shortcuts: unknown) => {
+    if (!Array.isArray(shortcuts)) return;
+    const names = new Map<number, string | undefined>();
+    for (const sc of shortcuts as Shortcut[]) {
       try {
-        collect({ appid: sc.appid, display_name: sc.data?.strAppName, app_type: 1073741824 });
         const id = appId(sc.appid);
-        if (id && id < 0x80000000) ids.add(id);
+        if (id) names.set(id, sc.data?.strAppName);
       } catch {}
     }
-    if (owner && owner === account() && request === shortcutRequest && Array.isArray(shortcuts))
-      listedShortcuts = { owner, ids };
+    // A reply after the deadline still serves the next reading of the list.
+    if (owner && owner === account() && request > listedShortcuts.request)
+      listedShortcuts = { owner, request, stale: false, names };
+    return names;
+  };
+  let answer: Map<number, string | undefined> | undefined, asked = true;
+  try {
+    const query = steam.SteamClient?.Apps?.GetAllShortcuts?.();
+    asked = query !== undefined;
+    // Do not hold up the list every time while Steam keeps silent.
+    answer = await response(Promise.resolve(query).then(receive), shortcutsUnanswered() ? 250 : 900);
   } catch {}
+  if (answer) answer.forEach((name, id) => collectShortcut(id, name));
+  else if (owner === listedShortcuts.owner) {
+    // optionGame() goes by the same list, so both agree on each game's kind.
+    listedShortcuts.names.forEach((name, id) => collectShortcut(id, name));
+    if ((asked || listedShortcuts.names.size) && owner === account() && request > listedShortcuts.request) listedShortcuts.stale = true;
+  }
   // GetAllShortcuts can finish after the user has changed Steam accounts.
   if (owner !== account()) return retry ? library(false) : [];
   // Shortcut loading can outlast a foreground change. Mark just the current app.
@@ -340,7 +386,7 @@ async function readOptions(g: Game, owner: number, verifying?: { conflict: boole
 export function optionGame(appid: string, source?: string | null): Game {
   const id = appId(appid);
   if (!id || !/^-?[1-9]\d*$/.test(appid)) throw Error("Steam 게임 ID를 확인하세요.");
-  let shortcut = id >= 0x80000000 || (listedShortcuts.ids.has(id) && listedShortcuts.owner === account());
+  let shortcut = id >= 0x80000000 || (listedShortcuts.names.has(id) && listedShortcuts.owner === account());
   if (!shortcut) {
     // Steam's generic overview can arrive before the shortcut metadata.
     // As in library(), positive shortcut evidence takes priority.
@@ -389,7 +435,7 @@ export async function verifyLaunchWrite(
   shortcut = g.shortcut,
 ): Promise<{ confirmed: boolean; current: string | null; reverted: boolean }> {
   // Identical strings in the normal and shortcut fields cannot confirm each other.
-  const sameTarget = () => valid() && optionGame(String(g.id)).shortcut === shortcut;
+  const sameTarget = () => valid() && accountsAgree() && optionGame(String(g.id)).shortcut === shortcut;
   const start = performance.now();
   let current: string | null = null;
   let matches = 0;
@@ -428,6 +474,7 @@ function writeReply(request: unknown) {
 
 export async function sendOptions(appid:string,value:string){
   const g=optionGame(appid),set=writer(g);
+  checkWrite(g.id);
   if(!set)throw Error("Steam 시작 옵션 저장 API를 사용할 수 없습니다.");
   // A missing acknowledgement is inconclusive. Both callers verify the
   // live Steam field before recording success, without repeating the write.
@@ -453,9 +500,11 @@ export async function verifySource(
   const changed = "Steam 계정이 바뀌었습니다. 게임을 다시 선택하세요.";
   if (account() !== owner) throw Error(changed);
   const id = String(g.id);
+  checkWrite(g.id);
   const shortcut = optionGame(id).shortcut;
   const now = await read(g);
   if (account() !== owner) throw Error(changed);
+  checkWrite(g.id);
   if (now?.disk) throw Error(diskWarning);
   if (!now || now.value !== expected || shortcut !== optionGame(id).shortcut ||
       (shortcut !== g.shortcut && (shortcut || knownGameKind({...g,shortcut}))))
@@ -673,6 +722,7 @@ export async function commit(
       previousAfter: prior && expected !== prior.before ? expected : undefined,
     });
     if (!submitted) throw Error("복원할 백업을 다시 확인하세요.");
+    checkWrite(g.id);
     const history = beforeWrite?.();
     if (!restore) {
       try {
@@ -695,7 +745,7 @@ export async function commit(
     }
     const sameOwner = () => key(g) + ":undo" === k;
     const verified = await verifyLaunchWrite(g, expected, next, sameOwner, restore, shortcut);
-    if (!sameOwner()) throw Error("Steam 계정이 바뀌었습니다. 원래 계정에서 저장 결과를 확인하세요.");
+    if (!sameOwner() || !accountsAgree()) throw Error("Steam 계정이 바뀌었습니다. 원래 계정에서 저장 결과를 확인하세요.");
     if (!verified.confirmed) {
       if (verified.reverted) throw Error("Steam 시작 옵션이 저장 직후 원래 값으로 돌아갔습니다.");
       throw Error("Steam에서 저장 결과를 확인하지 못했습니다. 게임 속성을 다시 열어 확인하세요.");

@@ -1,9 +1,11 @@
 import { ButtonItem, ConfirmModal, DialogButton, Focusable, PanelSection, PanelSectionRow, TextField, showModal } from "@decky/ui";
 import { useLayoutEffect, useRef, useState } from "react";
 import { FEATURED, TABS, configOptions, sectionTitle } from "../config/tabs";
+import { cardSummary } from "../config/customTab";
 import { AUTO, countOverrides, isOverridden, labelFor, optionId, effectiveValue } from "../config/values";
 import type { ConfigValues, OptionMeta } from "../types";
 import { Notice } from "./Common";
+import { CardPicker } from "./CardPicker";
 import { FaCheck, FaSearch } from "react-icons/fa";
 import { OptionControl, autoLabel } from "./OptionControl";
 import { TabStrip } from "./TabStrip";
@@ -114,7 +116,9 @@ export function ConfigTab({
     .map((id) => currentOptions.find(option => optionId(option) === id))
     .filter((option): option is OptionMeta => Boolean(option));
   const featuredSet = new Set(featured.map(optionId));
-  const control = (option: OptionMeta) => (
+  const control = (option: OptionMeta) => option.type === "list" ? (
+    <CardPicker key={optionId(option)} option={option} values={values} onChange={onChange} disabled={disabled} />
+  ) : (
     <PanelSectionRow key={optionId(option)}>
       <OptionControl option={option} values={values} onChange={onChange} disabled={disabled}
         finishDraft={saving && !locked} />
@@ -285,6 +289,7 @@ export function Pager({ page, pages, onChange }: {
 
 function previewValue(option: OptionMeta, values: ConfigValues) {
   const raw = effectiveValue(values, option);
+  if (option.type === "list") return cardSummary(option, raw);
   const choice = option.options?.find(value => value.toLowerCase() === raw.toLowerCase());
   if (choice) return labelFor(option, choice);
   if (option.type === "bool" && /^(true|false|1|0)$/i.test(raw))

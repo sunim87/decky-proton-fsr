@@ -13,6 +13,7 @@ import { applyAutoSettings, getGame } from "../api";
 import { TABS } from "../config/tabs";
 import { useAutoPlan } from "../hooks/useAutoPlan";
 import { useConfig } from "../hooks/useConfig";
+import { useGameWork, type GameJob } from "../hooks/useGameWork";
 import { useGameRestart } from "../hooks/useRunningGame";
 import { useLiveStatus } from "../hooks/useLiveStatus";
 import type { GameDetail as GameDetailData, PayloadStatus, RunningGame } from "../types";
@@ -22,6 +23,7 @@ import { ConfigTab } from "./ConfigTab";
 import { DetailHeader, ModeSwitch } from "./DetailHeader";
 import { InstallPanel } from "./InstallPanel";
 import { useReleaseChoice } from "./ReleasePicker";
+import { LiteSettings } from "./LiteSettings";
 import { LiveStats } from "./LiveStats";
 import { ProfilePanel } from "./ProfilePanel";
 import { MonitorTab } from "./MonitorTab";
@@ -44,6 +46,12 @@ function saveAdvanced(value: boolean) {
     /* storage is unavailable in some Steam UI contexts */
   }
 }
+
+/**
+ * How to read a game again, for work that outlives the tab or page it began on.
+ * Keyed by game: a late answer reaches that game's open page or nobody.
+ */
+const openGames = new Map<string, (withPlan: boolean) => Promise<void>>();
 
 interface Props {
   recovery?: boolean;
@@ -142,6 +150,17 @@ function GameDetailView({
   const releaseChoice = useReleaseChoice(detail);
   const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
+  // File work started on any tab. A tab forgets its own state when another one
+  // is shown, and this page does when another game is opened. Separate from
+  // `applying`, which cancels the pending Steam prompt of the very install that
+  // would be setting this.
+  const [working, beginWork] = useGameWork(gamePath);
+  const profileJob = useRef<GameJob | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const autoPending = useRef(false);
   const retryPending = useRef(false);
   const [activeTab, setActiveTab] = useState("install");
@@ -212,6 +231,22 @@ function GameDetailView({
     reload: reloadPlan,
   } = wiki;
 
+  // Always the latest render's readers: the caller may have started long before.
+  const reread = async (withPlan: boolean) => {
+    await load();
+    if (withPlan) await latest.current.reloadPlan(false);
+    latest.current.config.forgetLocal();
+    await latest.current.config.reload();
+  };
+  const latest = useRef({ config, reloadPlan, reread });
+  latest.current = { config, reloadPlan, reread };
+  useEffect(() => {
+    const read = (withPlan: boolean) => latest.current.reread(withPlan);
+    openGames.set(gamePath, read);
+    return () => { if (openGames.get(gamePath) === read) openGames.delete(gamePath); };
+  }, [gamePath]);
+  const gameChanged = async (withPlan = false) => { await openGames.get(gamePath)?.(withPlan); };
+
   /**
    * Switching automatic on re-applies the wiki's settings; switching it off
    * only stops them being maintained.
@@ -223,9 +258,10 @@ function GameDetailView({
    * editable, not that the game goes back to stock.
    */
   const changeAuto = async (enabled: boolean) => {
-    if (autoPending.current || config.pendingSave || config.retrying || applying) return;
+    if (autoPending.current || config.pendingSave || config.retrying || applying || working) return;
     autoPending.current = true;
     setApplying(true);
+    const job = beginWork();
     try {
       if (!enabled || !targetDir) {
         await setAuto(enabled);
@@ -244,6 +280,8 @@ function GameDetailView({
     } finally {
       autoPending.current = false;
       setApplying(false);
+      if (!mounted.current) await gameChanged(true).catch(() => {});
+      job.end();
     }
   };
 
@@ -352,8 +390,14 @@ function GameDetailView({
       name={gameName}
       values={config.values}
       running={isThisGameRunning}
-      disabled={config.loading || config.pendingSave || applying}
-      onBusy={setApplying}
+      disabled={config.loading || config.pendingSave || applying || working}
+      onBusy={async (busy) => {
+        setApplying(busy);
+        if (busy) profileJob.current = beginWork();
+        // The panel reports nothing else once it is gone.
+        if (!busy && !mounted.current) await gameChanged().catch(() => {});
+        if (!busy) profileJob.current?.end();
+      }}
       onRestored={async () => {
         config.forgetLocal();
         config.clearDirty();
@@ -362,6 +406,21 @@ function GameDetailView({
       }}
     />
   ) : null;
+
+  const liteProps = targetDir ? {
+    targetDir,
+    gameName,
+    anticheat: detail.anticheat,
+    installation: detail.install,
+    running: isThisGameRunning,
+    values: config.values,
+    locked: config.loading || config.readFailed || config.pendingSave || config.retrying || applying || working ||
+      detail.install.ini_present === false,
+    onBusy: beginWork,
+    onChanged: () => gameChanged(),
+  } : null;
+  const withLite = (content: (lite: Parameters<typeof BasicPanel>[0]["lite"]) => React.ReactNode) =>
+    liteProps ? <LiteSettings key={liteProps.targetDir} {...liteProps}>{content}</LiteSettings> : content(null);
 
   const tabs = [
     {
@@ -395,17 +454,15 @@ function GameDetailView({
               live={liveStatus}
               running={isThisGameRunning}
               savingConfig={config.pendingSave || config.retrying || applying}
+              working={working}
+              onWorking={beginWork}
               onSetAuto={(enabled) => changeAuto(enabled)}
               onManual={() => setSetupView("manual")}
               onLogs={() => setSetupView("logs")}
-              onChanged={async () => {
-                await load();
-                config.forgetLocal();
-                await config.reload();
-              }}
+              onChanged={() => gameChanged()}
               onReloadPlan={() => reloadPlan(false)}
-              onResetConfig={async (recreated) => {
-                if (recreated && detail.install.ini_present === false) await load();
+              onResetConfig={async (recreated, installChanged) => {
+                if (installChanged || (recreated && detail.install.ini_present === false)) await load();
                 // Reset copies the stock ini in; the record of what we last
                 // wrote belongs to the file that just went away.
                 config.forgetLocal();
@@ -428,12 +485,9 @@ function GameDetailView({
                   live={liveStatus}
                   running={isThisGameRunning}
                   savingConfig={config.pendingSave || config.retrying || applying}
-                  onChanged={async () => {
-                    await load();
-                    await reloadPlan(false);
-                    config.forgetLocal();
-                    await config.reload();
-                  }}
+                  working={working}
+                  onWorking={beginWork}
+                  onChanged={() => gameChanged(true)}
                 />
               ) : (
                 <MonitorTab
@@ -471,9 +525,10 @@ function GameDetailView({
                     where the game is actually being driven from. This tab is
                     for setting a game up, and its changes take effect at
                     launch. */}
-                <BasicPanel
+                {withLite((lite) => <BasicPanel
+                  lite={lite}
                   values={config.values}
-                  disabled={config.loading || config.readFailed || config.pendingSave || config.retrying || applying || detail.install.ini_present === false}
+                  disabled={config.loading || config.readFailed || config.pendingSave || config.retrying || applying || working || detail.install.ini_present === false}
                   gpu={detail.gpu}
                   live={liveStatus}
                   ffx={detail.install.fsr4?.ffx}
@@ -483,7 +538,7 @@ function GameDetailView({
                   fsr4Build={config.fsr4Build}
                   fsr4Sdk={config.fsr4Sdk}
                   onApply={config.setOptions}
-                />
+                />)}
                 <PanelSection>
                   <PanelSectionRow>
                     <Field
@@ -512,13 +567,14 @@ function GameDetailView({
           content: (
             <TabBody>
               {tab.id === "image" ? profiles : null}
+              {tab.sections.includes("Upscalers") && liteProps ? <LiteSettings key={liteProps.targetDir} {...liteProps} /> : null}
               <ConfigTab
                 key={tab.id}
                 tabId={tab.id}
                 sections={tab.sections}
                 blurb={tab.blurb}
                 values={config.values}
-                disabled={config.loading || config.readFailed || config.retrying || applying || detail.install.ini_present === false}
+                disabled={config.loading || config.readFailed || config.retrying || applying || working || detail.install.ini_present === false}
                 saving={config.saving}
                 onChange={config.setOption}
                 onResetSection={config.resetSection}
@@ -560,7 +616,7 @@ function GameDetailView({
             {detail.install.fsr4?.ffx?.version ? (
               <Pill>FFX {detail.install.fsr4.ffx.version}</Pill>
             ) : null}
-            {config.pendingSave || applying ? <Pill color="#285376">저장 중…</Pill> : null}
+            {config.pendingSave || applying || (working && activeTab !== "install") ? <Pill color="#285376">저장 중…</Pill> : null}
             {isThisGameRunning ? <Pill color="#3a6ea5">실행 중</Pill> : null}
           </>
         }
@@ -590,7 +646,7 @@ function GameDetailView({
           <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
             {config.error || "설정 파일을 복원했다면 다시 읽어 주세요."}
           </span>
-          <DialogButton disabled={loading || config.loading || config.pendingSave || config.retrying || applying}
+          <DialogButton disabled={loading || config.loading || config.pendingSave || config.retrying || applying || working}
             onClick={async () => {
               if (retryPending.current) return;
               retryPending.current = true;

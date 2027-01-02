@@ -401,19 +401,15 @@ class EclipseManager:
 
     @staticmethod
     def steam_games(home):
-        from .steamdata import steam_root, text_vdf
-        steam = steam_root(home)
-        libraries = {steam}
-        vdf = steam / 'steamapps/libraryfolders.vdf'
-        if vdf.exists():
-            try:
-                for p in re.findall(r'"path"\s*"([^"\n]+)"', vdf.read_text(encoding='utf8')):
-                    path = Path(p.replace('\\\\', '\\'))
-                    if path.is_absolute():
-                        libraries.add(path)
-            except (OSError, ValueError):
-                pass  # An unreadable library index should not hide internal storage.
-        games = {}
+        """Find installed games, following Steam's choice between several copies.
+
+        If the choice is not clear, the game stays in the result with all its
+        ``copies``, so that its App ID is not taken for a shortcut. Only the
+        copy named in an installation record may then be restored.
+        """
+        from .steamdata import libraries as steam_libraries, text_vdf
+        libraries, assigned = steam_libraries(home)
+        copies = {}
         for lib in sorted(libraries):
             try:
                 manifests = list((lib / 'steamapps').glob('appmanifest_*.acf'))
@@ -433,10 +429,20 @@ class EclipseManager:
                         continue
                     root = inside(lib / 'steamapps/common', data['installdir'])
                     if root.is_dir() and not is_steam_tool(data['name'], root):
-                        games[appid] = dict(appid=appid, name=data['name'], build=data['buildid'],
-                                            path=str(root), source='steam')
+                        copies.setdefault(appid, {})[lib] = dict(
+                            appid=appid, name=data['name'], build=data['buildid'],
+                            path=str(root), source='steam')
                 except (OSError, ValueError, RuntimeError):
                     continue  # One broken manifest or unavailable external library.
+        games = {}
+        for appid, found in copies.items():
+            owners = assigned.get(appid, set())
+            usable = [lib for lib in found if not owners or lib in owners]
+            if len(usable) == 1 and len(owners) <= 1:
+                games[appid] = found[usable[0]]
+            else:
+                rows = list(found.values())
+                games[appid] = dict(rows[0], copies=rows)
         return games
 
     def _installed_games(self, owner=None, *, strict_shortcuts=False):
@@ -513,8 +519,15 @@ class EclipseManager:
         blocked = mod.get('blocked_reason') if mod else None
         if game['appid'] == BLOCKED_APPID or state.get('slug') in BLOCKED_SLUGS:
             blocked = BLOCKED_SLUGS['need-for-speed-heat']
+        unclear, exe_problem = game.pop('copies', None), game.pop('exe_problem', None)
         if broken:
             blocked = '설치 기록을 읽을 수 없습니다. 백업을 보존했습니다.'
+        elif unclear:
+            blocked = 'Steam이 사용하는 게임 폴더를 하나로 정할 수 없습니다. 저장 장치 연결과 중복 설치를 확인한 뒤 새로고침하세요.'
+        elif exe_problem == 'unclear':
+            blocked = '바로가기의 실행 파일 경로를 확인할 수 없습니다. Steam에서 실행 파일을 다시 지정한 뒤 새로고침하세요.'
+        elif exe_problem:
+            blocked = '바로가기의 실행 파일이 없습니다. Steam에서 바로가기 경로를 확인한 뒤 새로고침하세요.'
         can_install = bool(mod and mod['supported'] and recipe and not blocked)
         pending = None
         if blocked:
@@ -580,6 +593,9 @@ class EclipseManager:
                 moved = True
             if conflict or moved:
                 state, installed = {}, False
+            for copy in game.get('copies', []):
+                if copy['path'] == state.get('root'):
+                    game = dict(copy, copies=game['copies'])
             matches = match_variants(game, items)
             if state.get('slug'):
                 matches.sort(key=lambda item: item['slug'] != state['slug'])

@@ -4,7 +4,7 @@ import { selectLanguage, selectedLanguage } from "../src/locale/language";
 import { t } from "../src/locale";
 import { configOptions, fp8Conflict, isNightlyConfig } from "../src/opti/config/tabs";
 import { labelFor } from "../src/opti/config/values";
-import { activeFgPreset, activeUpscalerPreset, enableFrameGenChanges, fgPresets, isFastLite, isFfxBackend, liteLayout, requestsLite, upscalerPresets } from "../src/opti/config/basic";
+import { activeFgPreset, activeUpscalerPreset, enableFrameGenChanges, fgPresets, isFastLite, isFfxBackend, liteLayout, liteVariant, requestsLite, upscalerPresets } from "../src/opti/config/basic";
 import { optionFor } from "../src/opti/config/tabs";
 import type { ConfigValues } from "../src/opti/types";
 
@@ -106,6 +106,8 @@ test("Release selector, progress, game warnings and model controls follow all fi
 test("The faster Lite DLL uses its only INT8 model instead of the stock preset's", () => {
   assert.equal(isFastLite("cyboman-4.1.2l-exact-igpu-rdna2-20261122"), true);
   for (const id of ["bundled", "", null, undefined]) assert.equal(isFastLite(id), false);
+  assert.deepEqual(["cyboman-4.1.2l-exact-igpu-rdna2-20261122", "cyboman-4.1.2l-lossy-rx7000-20990101", "cyboman-4.1.2l-other-x",
+    "bundled", "4.1.1b", null, undefined].map(liteVariant), ["exact", "lossy", null, null, null, null, null]);
   const stock = lite(false);
   const presets = upscalerPresets({}, false, true);
   const values: ConfigValues = {};

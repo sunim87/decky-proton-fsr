@@ -176,7 +176,8 @@ void import("../src/opti/components/SetupChecklist").then(async ({SetupChecklist
     render();
   };
   w.showAntiCheat = (manual, running=false) => {
-    const guarded={...detail,anticheat:[{name:"BattlEye",path:"Bin/BEClient_x64.dll"}],install:{installed:false,path:detail.target},
+    const guarded={...detail,anticheat:[{name:"BattlEye",path:"Bin/BEClient_x64.dll"},
+      {name:"HoYoKProtect",path:"games/ZenlessZoneZero Game/HoYoKProtect.sys"}],install:{installed:false,path:detail.target},
       candidates:[{path:detail.path,relative:".",executables:[],writable:true}]};
     const props={key:"guard"+manual,detail:guarded,appid:"3489700",running,onChanged:()=>{}};
     view = manual ? <InstallPanel {...props} wiki={{plan,loading:false}}/> : <SetupChecklist {...props} plan={plan} onReloadPlan={()=>{}}/>;
@@ -247,7 +248,7 @@ const confirmations = async (page) => {
     const calls = () => page.evaluate(() => window.installCalls.length);
     const open = async () => {
       await page.evaluate(m => window.showAntiCheat(m), manual);
-      await page.getByText("안티치트 파일 발견: BattlEye").waitFor();
+      await page.getByText("안티치트 파일 발견: BattlEye, HoYoKProtect").waitFor();
       await page.waitForTimeout(400); // the version and launch options load first
       await install.click();
       await page.getByText("안티치트가 있는 게임입니다").waitFor();
@@ -277,7 +278,7 @@ const confirmations = async (page) => {
   await btn("다운로드 및 적용").click();
   assert.equal(await btn("현재 사용 중").isDisabled(), true);
   await btn("기본 업스케일러 복원").waitFor();
-  assert.deepEqual(await page.evaluate(() => window.fsr4.calls), [["/games/test", "cyboman-4.1.2l-exact-x", "sdk-bundled"]]);
+  assert.deepEqual(await page.evaluate(() => window.fsr4.calls), [["/games/test", "cyboman-4.1.2l-exact-x", "sdk-bundled", false]]);
   await page.close();
 };
 const browser = await chromium.launch({

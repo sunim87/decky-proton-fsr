@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import NamedTuple
 
-from . import anticheat, autoplan, backups, fsr4build, installer, live, monitor, nightly, profiles, recovery, reframework, sdk_runtime, steam
+from . import anticheat, autoplan, backups, fsr4build, fsr4updates, installer, live, monitor, nightly, profiles, recovery, reframework, sdk_runtime, steam
 from .constants import (
     DEFAULT_PROXY,
     INI_NAME,
@@ -24,7 +24,7 @@ from .constants import (
     PROXY_FILENAMES,
     REFRAMEWORK_DLL,
 )
-from .inifile import IniFile
+from .inifile import IniFile, option_name
 from .payload import Payload, sha256
 from .schema import SCHEMA, valid as _valid
 from .settings import Settings
@@ -84,6 +84,8 @@ class OptiScalerService:
         self._installing = {}
         self._reframework_lock = asyncio.Lock()
         self._fsr4_fetch_lock = asyncio.Lock()
+        self._fsr4_check_lock = asyncio.Lock()
+        self.fsr4_updates = fsr4updates.Updates(self.settings, self.fsr4_build_cache(), logger)
         self._mutation_lock = asyncio.Lock()
         # Background wiki refreshes in flight, by key. Answers come from cache
         # and the network never sits in front of one; this is what keeps the
@@ -549,7 +551,7 @@ class OptiScalerService:
                     "present": True,
                     # v0.9-final split FGType into FGInput/FGOutput; an ini that
                     # still has FGType was written by an older tool.
-                    "legacy": any("FGType" in section for section in values.values()),
+                    "legacy": any(key.casefold() == "fgtype" for section in values.values() for key in section),
                     "keys": sum(len(v) for v in values.values()),
                 }
             pending_launch = self._pending_launch(path,info,candidates,saved_target,records)
@@ -559,7 +561,7 @@ class OptiScalerService:
                 "wiki_entry": self.settings.get_wiki_entry(str(path)),
                 "fsr4_sources": installer.find_fsr4_sources(self.home, target),
                 "gpu": gpu_info(),
-                "anticheat": anticheat.scan(path),
+                "anticheat": anticheat.scan(path, [target, *(c["path"] for c in candidates)]),
                 "path": str(path),
                 "name": name or path.name,
                 "target": target,
@@ -771,8 +773,10 @@ class OptiScalerService:
                 revision = installer.sdk_revision(target_dir)
                 report = installer.verify_install(target_dir, payload_root)
                 installer.check_sdk_revision(target_dir, revision)
+                gpu = gpu_info() if report["can_restore_sdk"] else {}
                 return {"ok": True, "sdk_revision": revision, **report,
-                        "fsr4_choices": fsr4build.choices(gpu_info()) if report["can_restore_sdk"] else []}
+                        "fsr4_choices": [self._with_cached(c) for c in fsr4build.choices(gpu)],
+                        **self._fsr4_versions(target_dir, report["fsr4_build"], gpu)}
 
             return await self._run(inspect)
         except Exception as exc:
@@ -853,28 +857,140 @@ class OptiScalerService:
 
         return await self._run(work)
 
-    async def set_fsr4_build(self, target_dir, build_id, revision=None):
-        """Enable a pinned community upscaler and its INT8 settings together."""
+    def _with_cached(self, choice):
+        """A described build, and whether applying it needs a download."""
+        return choice and {**choice, "cached": fsr4build.cached(fsr4build.find(choice["id"]), self.fsr4_build_cache())}
+
+    def _fsr4_versions(self, target_dir, actual, gpu):
+        """The newer build for this game's Lite mode and the one it used before."""
+        current = fsr4build.find((actual or {}).get("id")) or {}
+        previous = (installer.read_manifest(target_dir) or {}).get("fsr4_previous")
+        return {
+            "fsr4_update": self._with_cached(fsr4build.newer(current, gpu) if current.get("family") else None),
+            "fsr4_previous": self._with_cached(next((
+                fsr4build.describe(b) for b in fsr4build.fast_builds(gpu)
+                if b["id"] == previous and b["id"] != current.get("id")), None)),
+        }
+
+    async def _fetch_fsr4(self, build):
+        """Share the download cache without blocking unrelated game writes."""
+        def work():
+            # One step: a cancelled request still finishes the file, and a
+            # verified file without its record would be forgotten.
+            dll = fsr4build.fetch(build, self.fsr4_build_cache(), self.log)
+            if build.get("family"):
+                self.fsr4_updates.record(build)
+            return dll
+        async with self._fsr4_fetch_lock:
+            return await self._commit_io(work)
+
+    async def set_fsr4_build(self, target_dir, build_id, revision=None, keep_settings=False):
+        """Enable a pinned community upscaler and its INT8 settings together.
+
+        ``keep_settings`` is for moving from one faster Lite build to another:
+        both use the same options, so the chosen backend is left alone.
+        """
         try:
             build = fsr4build.find(build_id)
             if build is None:
                 raise ValueError("Unsupported Steam Deck FSR 4 build")
-            if build.get("family") and build_id not in [c["id"] for c in fsr4build.choices(await self._run(gpu_info))]:
+            if build.get("family") and build not in fsr4build.fast_builds(await self._run(gpu_info)):
                 raise ValueError("이 GPU에서는 선택한 FSR 4 빌드를 사용할 수 없습니다.")
             await self._run(installer.require_stopped_install, target_dir)
             revision = await self._run(installer.check_sdk_revision, target_dir, revision)
-            # Share the download cache without blocking unrelated game writes.
-            async with self._fsr4_fetch_lock:
-                dll = await self._commit_io(fsr4build.fetch, build, self.fsr4_build_cache(), self.log)
+            dll = await self._fetch_fsr4(build)
             async with self._mutation_lock:
                 await self._run(self._check_eclipse_sdk, target_dir, False)
+                keep = (keep_settings is True and bool(build.get("family"))
+                        and await self._run(installer.runs_fast_lite, target_dir))
                 result = await self._commit_io(
-                    installer.install_fsr4_build, target_dir, dll, build, self.log, True, revision
+                    installer.install_fsr4_build, target_dir, dll, build, self.log, not keep, revision
                 )
             return {"ok": True, **result}
         except Exception as exc:
             self.log.exception("FSR 4 setup failed for %s", target_dir)
             return {"ok": False, "error": str(exc)}
+
+    async def _fsr4_status(self, error=None):
+        def read():
+            gpu = gpu_info()
+            return {"ok": True, **self.fsr4_updates.status(gpu), **({"error": error} if error else {})}
+        return await self._run(read)
+
+    async def fsr4_update_status(self):
+        """What this device already knows. Never uses the network."""
+        try:
+            return await self._fsr4_status()
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    async def check_fsr4_updates(self, manual=False):
+        """Ask the project's releases page, by hand or once a day for people who use these builds."""
+        try:
+            async with self._fsr4_check_lock:
+                # An automatic check is decided again there: two panels can open together.
+                error = await self._commit_io(
+                    lambda: self.fsr4_updates.check(None if manual is True else gpu_info()))
+            return await self._fsr4_status(error)
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    async def set_fsr4_updates(self, action, release=None):
+        try:
+            await self._commit_io(self.fsr4_updates.choose, action, release)
+            return await self._fsr4_status()
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    async def download_fsr4_update(self, release):
+        """Put the newest pinned release in the cache. No game is changed."""
+        try:
+            builds = await self._run(lambda: self.fsr4_updates.to_download(gpu_info(), release))
+            await self._commit_io(self.fsr4_updates.begin, release, len(builds))
+            failed = []
+            for build in builds:
+                # A mode that fails must not keep the other one from finishing.
+                try:
+                    await self._fetch_fsr4(build)
+                except Exception as exc:
+                    self.log.exception("FSR 4 update download failed for %s", build["id"])
+                    failed.append(str(exc))
+            if failed:
+                return {"ok": False, "error": "; ".join(dict.fromkeys(failed))}
+            status = await self._fsr4_status()
+            return {**status, "error": fsr4updates.UNSAVED} if self.fsr4_updates.unsaved else status
+        except Exception as exc:
+            self.log.exception("FSR 4 update download failed")
+            return {"ok": False, "error": str(exc)}
+
+    async def fsr4_games(self):
+        """Installed games that use, or can go back to, a faster Lite build."""
+        try:
+            rows = await self.list_all_games()
+
+            def work():
+                gpu = gpu_info()
+                found = []
+                for row in rows:
+                    target = row.get("install_path")
+                    if not row.get("installed") or not row.get("managed") or not target:
+                        continue
+                    try:
+                        selected = (installer.read_manifest(target) or {}).get("fsr4_build")
+                        if not fsr4build.is_fast_lite(selected):
+                            continue
+                        build = fsr4build.find(selected["id"])
+                        actual = fsr4build.identify(installer.installed_upscaler(target)) or {}
+                    except (OSError, ValueError, TypeError):
+                        continue
+                    update = fsr4build.newer(build, gpu)
+                    found.append({"name": row["name"], "path": row["path"], "appid": row.get("appid"),
+                                  **fsr4build.describe(build), "changed": actual.get("id") != build["id"],
+                                  "update": update["release"] if update else None})
+                return {"ok": True, "games": found}
+            return await self._run(work)
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {"ok": False, "error": str(exc), "games": []}
 
     async def restore_fsr4_build(self, target_dir, revision=None):
         try:
@@ -1755,14 +1871,27 @@ class OptiScalerService:
         if "logging_revision" in expected and expected["logging_revision"] != monitor.logging_revision(
                 expected.get("revision"), current.get("Log", {})):
             raise ValueError("로그 설정이 변경되었습니다. 다시 확인하세요.")
-        before = expected["values"]
+        before = {".".join(option_name(*field.partition(".")[::2])): value
+                  for field, value in expected["values"].items()}
         for section, key in keys:
             field = f"{section}.{key}"
             if field not in before or before[field] != current.get(section, {}).get(key):
                 raise ValueError(f"{field} 값이 변경되어 저장하지 않았습니다. 최신 설정을 확인해 주세요.")
 
+    @staticmethod
+    def _named_changes(changes):
+        """Changes under the schema's names, and the caller's spelling of each for the reply."""
+        named, asked = [], {}
+        for change in changes:
+            name = option_name(change["section"], change["key"])
+            asked[name] = change["section"], change["key"]
+            named.append({**change, "section": name[0], "key": name[1]})
+        return named, asked
+
     async def write_config(self, target_dir, changes, push_live=True, *, wiki_selection=None, wiki_snapshot=None, expected=None):
         """changes: [{section, key, value}] — value None/'' means 'auto'.
+
+        Only a list keeps '': OptiScaler reads it as nothing selected there.
 
         ``push_live`` is off for writes that only record what the running game
         has already been told directly; pushing them again would re-send the
@@ -1781,10 +1910,11 @@ class OptiScalerService:
                     or not isinstance(item["value"], (str, int, float, type(None)))
                     for item in changes):
                 raise ValueError("저장할 설정의 이름과 값을 확인하세요.")
+            edits, asked = self._named_changes(changes)
             if wiki_selection:
                 self._verify_wiki_snapshot(target_dir, wiki_snapshot)
             if expected is not None:
-                self._check_option_values(ini, changes, expected)
+                self._check_option_values(ini, edits, expected)
                 self._check_install_revision(target_dir, expected.get("revision"))
             manifest = installer.read_manifest(target_dir)
             installer._check_sdk_layout(Path(target_dir), manifest)
@@ -1796,12 +1926,12 @@ class OptiScalerService:
             fast_lite = not v10 and fsr4build.is_fast_lite((manifest or {}).get("fsr4_build"))
             lite_preset = any(
                 change.get("section") == "FSR" and change.get("key") == model_key
-                and str(change.get("value")) in (("1", "3") if fast_lite else ("3",)) for change in changes or []
+                and str(change.get("value")) in (("1", "3") if fast_lite else ("3",)) for change in edits
             )
             applied = []
             rejected = []
             final_output = ini.get("FrameGen", "FGOutput", "auto").lower()
-            for change in changes or []:
+            for change in edits:
                 if (change.get("section"), change.get("key")) == ("FrameGen", "FGOutput"):
                     proposed = str(change.get("value") or "auto")
                     output_meta = SCHEMA[("FrameGen", "FGOutput")]
@@ -1809,13 +1939,15 @@ class OptiScalerService:
                         output_meta, proposed = nightly.setting("FrameGen", "FGOutput", proposed, output_meta)
                     if _valid(output_meta, proposed):
                         final_output = proposed
-            for change in changes or []:
-                section = change.get("section")
-                key = change.get("key")
-                if not section or not key:
-                    continue
-                value = change.get("value")
-                value = "auto" if value in (None, "") else str(value)
+            for change in edits:
+                section, key = change["section"], change["key"]
+                meta = SCHEMA.get((section, key))
+                if v10 and not nightly.offers(manifest, section, key):
+                    meta = None
+                elif v10:
+                    meta, _ = nightly.setting(section, key, "auto", meta)
+                empty = "" if change["value"] == "" and meta and meta["type"] == "list" else "auto"
+                value = empty if change["value"] in (None, "") else str(change["value"])
                 if lite_preset and ((v10 and (section, key, value) == ("Upscalers", "VulkanUpscaler", "ffx_12"))
                                     or (not v10 and value == sdk_runtime.DEFAULTS.get(section, {}).get(key))):
                     value = compatibility.get(section, {}).get(key, value)
@@ -1823,14 +1955,14 @@ class OptiScalerService:
                     value = value.lower()
                 if fast_lite and (section, key, value) == ("FSR", "Fsr4ForceEnableInt8", "3"):
                     value = "1"
-                meta = SCHEMA.get((section, key))
-                if v10:
+                if v10 and meta:
                     meta, value = nightly.setting(section, key, value, meta)
                 xe_only = (section, key, value) == ("FrameGen", "FTInput", "2")
                 if not meta or not _valid(meta, value) or (xe_only and final_output != "xefg"):
                     rejected.append({"section": section, "key": key, "value": value})
                     continue
-                ini.set(section, key, value)
+                name = nightly.spelling(manifest, section, key) if v10 else (section, key)
+                ini.set(*name, value)
                 applied.append({"section": section, "key": key, "value": value})
             if (v10 and any(c["section"] == "FSR" and c["key"] in ("Fsr4Model", "Fsr4GpuSupport")
                             for c in applied) and nightly.model_conflict(ini)):
@@ -1839,6 +1971,8 @@ class OptiScalerService:
                     and any(c["section"] == "FrameGen" and c["key"] == "FGOutput" for c in applied)):
                 ini.set("FrameGen", "FTInput", "auto")
                 applied.append({"section": "FrameGen", "key": "FTInput", "value": "auto"})
+            for item in (*applied, *rejected):
+                item["section"], item["key"] = asked.get((item["section"], item["key"]), (item["section"], item["key"]))
             if wiki_selection and rejected:
                 # A wiki plan is one operation. Keep the original INI when even
                 # one item fails validation. Manual controls can still save independently.
@@ -1930,15 +2064,26 @@ class OptiScalerService:
                             raise ValueError("선택한 FSR 4 파일을 확인할 수 없습니다. FSR 4 설정에서 빌드를 복원한 뒤 다시 시도하세요.")
                         ini.update({"FSR": fsr4build.ini_settings(build)})
                     patcher = installer.patcher_rel(manifest)
+                    options = manifest.get("patcher_ini")
                     if patcher in (manifest.get("files") or []) and (target / patcher).is_file():
-                        ini.set("Plugins", "LoadAsiPlugins", "true")
+                        # Removing the patcher later must lead back to these
+                        # defaults, not to the values that are reset here.
+                        options = installer._set_patcher_options(
+                            ini, {**manifest, "patcher_ini": {**options, "values": {}} if options else None},
+                            (target / patcher).parent)
                     ini.save()
                     def recheck():
                         if snapshot() != before:
                             raise ValueError("설치 정보나 설정 파일이 변경되어 초기화를 중단했습니다. 새로고침 후 다시 확인하세요.")
 
                     installer.atomic_copy(staged, destination, before_commit=recheck)
-                return {"ok": True, "path": str(destination)}
+                changed = options != manifest.get("patcher_ini")
+                if changed:
+                    try:
+                        installer._write_manifest(target, dict(manifest, patcher_ini=options))
+                    except OSError as exc:
+                        self.log.warning("could not update the OptiPatcher record of %s: %s", target, exc)
+                return {"ok": True, "path": str(destination), "install_changed": changed}
 
             async with self._mutation_lock:
                 return await self._commit_io(work)
@@ -2085,7 +2230,7 @@ class OptiScalerService:
                     return {"ok": False, "error": "내장 OptiPatcher가 없거나 SHA-256 검증에 실패했습니다."}
                 manifest = await self._run(installer.read_manifest, target_dir)
                 affected = [installer.patcher_rel(manifest), installer.MANIFEST_NAME]
-                if enabled:
+                if enabled or (manifest or {}).get("patcher_ini"):
                     affected.append(INI_NAME)
                 await self._run(self._check_eclipse_paths, target_dir, affected)
                 return await self._commit_io(installer.set_optipatcher, target_dir, source, self.log)

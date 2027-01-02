@@ -1,6 +1,6 @@
 {
   "name": "decky-proton-fsr",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "repository": "https://github.com/sunim87/decky-proton-fsr",
   "private": true,
   "description": "Configure FSR 4.1.2, MAKO or LSFG-VK frame generation, OptiScaler, Eclipse mods and a performance overlay for each game.",

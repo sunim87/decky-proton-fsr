@@ -4,7 +4,7 @@
 
 Configure **FSR 4.1.2, frame generation, OptiScaler, Eclipse mods, and the performance overlay** for each game from the SteamOS Quick Access menu. Decky Proton FSR shows how your selections fit into the game’s existing launch options before saving them to Steam. You can undo individual changes later.
 
-**[Download v0.1.12 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.12/Decky-Proton-FSR-v0.1.12.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.12/Decky-Proton-FSR-v0.1.12.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.12)
+**[Download v0.1.13 for Decky](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.13/Decky-Proton-FSR-v0.1.13.zip)** · [SHA-256 checksum](https://github.com/sunim87/decky-proton-fsr/releases/download/v0.1.13/Decky-Proton-FSR-v0.1.13.zip.sha256) · [Release notes](https://github.com/sunim87/decky-proton-fsr/releases/tag/v0.1.13)
 
 <!-- screenshots:start -->
 | Combo · FSR and MAKO | Opti · OptiScaler | Eclipse · Downloads | Overlay · CPU |
@@ -30,20 +30,18 @@ These screenshots show v0.1.10 running with sample game data in a simulated Stea
 
 **Manual ZIP installation**
 
-1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.12.zip** from the link above. Leave the ZIP intact. GitHub’s **Source code** archives are for developers.
+1. Install [Decky Loader](https://decky.xyz/) on your SteamOS device. Download **Decky-Proton-FSR-v0.1.13.zip** from the link above. Leave the ZIP intact. GitHub’s **Source code** archives are for developers.
 2. In Decky settings, turn on **General → Developer Mode**. Then go to **Developer → Install Plugin from ZIP File** and select the ZIP you downloaded.
 3. In Gaming Mode, open the Quick Access menu and select **Decky → Decky Proton FSR**. The four tabs are at the top. Select the gear icon in the upper right to open **Manage**.
 
 Before updating, pause any mod downloads or let them finish. Keep the plugin’s settings folder so you retain your game profiles and backups.
 
-## What changed in v0.1.12
+## What changed in v0.1.13
 
-- **[Combo](#combo)** shows the selected Proton version and the source of the FSR 4 DLL. Compare the original launch options, your last change and Steam’s current value before replacing a backup.
-- **[Opti](#opti)** can keep the previous v10 build for each game. Restoring it preserves your INI settings and Steam launch options.
-- **[Eclipse](#eclipse)** lists shortcuts for the active account, shows which files are waiting for verification and lets you clean up old downloads. Shared files and restore backups are protected.
-- **[Overlay](#overlay)** shows which games use a level before you reset it.
-- **[Manage](#manage)** lets you search by game name or App ID and filter for updates or items that need review. Steam games and shortcuts with the same ID keep separate launch option histories.
-- The bundled OptiScaler wiki now covers 809 games with 207 detailed guides. **Tormented Souls 2** keeps its default graphics API and leaves frame generation to you.
+- **Opti** lets you choose an unofficial faster FSR 4.1.2 Lite build for OptiScaler 0.9.5 or restore the default. Both modes share one download.
+- Automatic update checks for faster builds start only after you download one. Turn off notices or check manually in Full settings.
+- Edit ReShade loading and the custom tab’s card list on supported v10 builds.
+- Interrupted installs now have better recovery and original file protection. Eclipse blocks installation for ambiguous non-Steam shortcut paths.
 
 [Browse all releases](https://github.com/sunim87/decky-proton-fsr/releases)
 
@@ -275,8 +273,9 @@ If the game and the temporary files are on different drives, check the free spac
 - In the manual installer, turn on **Keep OptiScaler.ini** to carry over compatible settings, comments, and sections used by other mods. The plugin remembers the folder you chose even if you close the panel before installation finishes.
 - In v10, you can set **FSR 4 GPU support** and **FSR 4 model** separately. Choosing INT8-only support disables FP8. The plugin hides the INT8 Lite preset if it can’t confirm that the installed SDK supports FSR 4.1.2.
 - Games running v10 also show the settings v10 added in **Full settings**. Switching between 0.9.5 and v10 carries over Nukem’s frame generation settings, which v10 renamed. Overlay fonts and colors, the magnifier, and developer options are not listed.
-- If the game folder contains Easy Anti-Cheat, BattlEye, EA AntiCheat, nProtect GameGuard, or Anti-Cheat Expert files, the plugin asks once more before installing. No warning doesn’t mean the game has no anti-cheat.
-- With 0.9.5, **Manual install → Installed files & FSR 4** offers unofficial, faster FSR 4.1.2 Lite builds made for your GPU. Choose identical quality or speed first, and use **Restore default upscaler** to go back. Don’t use them in online games.
+- If the game folder contains Easy Anti-Cheat, BattlEye, EA AntiCheat, nProtect GameGuard, Anti-Cheat Expert, or HoYoKProtect (Zenless Zone Zero) files, the plugin asks once more before installing. No warning doesn’t mean the game has no anti-cheat.
+- With 0.9.5, a game’s **Settings → upscaler override** and **Manual install → Installed files & FSR 4** offer unofficial, faster FSR 4.1.2 Lite builds made for your GPU. Choose identical quality or speed first, and use **Restore default upscaler** to go back. Both modes share one download across your games. Don’t use them in online games.
+- If you have downloaded a faster build, the plugin checks GitHub for a new version once a day when you open it. Otherwise it never checks or notifies you on its own. Turn notices off or check by hand in **Full settings → Settings**. A new version can be downloaded only after this plugin has verified it, and goes into a game only when you apply it there. Your download history stays on this device.
 - If the game executable, installation record, configuration, target folder, or wiki settings change during setup, the plugin stops replacing files. Let any game update finish, then select **Reload game** to review the folder and settings. If only the DLL is missing, the plugin can still show its name and version from a valid installation record.
 
 ### Install and set launch options
@@ -298,7 +297,7 @@ Under **Full settings → Settings**, you’ll see separate version numbers for 
 
 [Installation and backup guide](eclipse_mod/README.md)
 
-The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) in v0.1.12 covers 62 mod releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Choose the one that matches your version of the game.
+The [automatic installation list](eclipse_mod/docs/SUPPORTED_GAMES.md) in v0.1.13 covers 62 mod releases for 60 games, including Borderlands 4 v1.11. Cyberpunk 2077 and The Blood of Dawnwalker each have two releases. Choose the one that matches your version of the game.
 
 Eclipse lists non-Steam shortcuts from the current Steam account. If two accounts use the same App ID, switching accounts reloads the list and closes the previous game’s details. Completed downloads can still be shared on the device.
 

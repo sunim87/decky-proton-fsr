@@ -22,6 +22,8 @@ import {
   needsForcedInt8,
   requestsLite,
   isFastLite,
+  liteVariant,
+  LITE_LABELS,
   runningBackend,
   supportsInt8Override,
   supportsMultiplier,
@@ -31,7 +33,7 @@ import {
 import { curatedLabel } from "../config/labels";
 import { isNightlyConfig, optionFor } from "../config/tabs";
 import { AUTO, effectiveValue, labelFor } from "../config/values";
-import type { Preset } from "../config/basic";
+import type { LiteMode, Preset } from "../config/basic";
 import type {
   AutoPlan,
   ConfigValues,
@@ -76,6 +78,12 @@ interface Props {
   fsr4Build?: string | null;
   fsr4Sdk?: Fsr4Sdk | null;
   onApply: (changes: OptionChange[]) => void;
+  /**
+   * The Lite DLLs this game can switch to. Choosing another one replaces a file,
+   * so it goes through `pick`, which asks first. Without this only the DLL that
+   * is installed is listed.
+   */
+  lite?: { modes: LiteMode[]; pick: (mode: LiteMode) => void } | null;
 }
 
 const MULTIPLIER_ID = `${MULTIPLIER_SECTION}.${MULTIPLIER_KEY}`;
@@ -178,6 +186,7 @@ function ValueDropdown({
   describe,
   onPick,
   fullWidth,
+  revision = 0,
   ...rest
 }: Readonly<{
   options: Choice[];
@@ -186,6 +195,8 @@ function ValueDropdown({
   describe: (value: string) => string;
   onPick: (value: string) => void;
   fullWidth?: boolean;
+  /** Raised to show `selected` again after a choice that was not taken. */
+  revision?: number;
   label: string;
   description?: string;
   disabled?: boolean;
@@ -193,7 +204,7 @@ function ValueDropdown({
 }>) {
   const known = options.some((choice) => choice.data === selected);
   const rgOptions = known ? options : [...options, { data: selected, label: describe(selected) }];
-  const shown = `${selected}\u0000${rgOptions.map((choice) => choice.label).join("\u0000")}`;
+  const shown = `${revision}\u0000${selected}\u0000${rgOptions.map((choice) => choice.label).join("\u0000")}`;
   return (
     <DropdownItem
       key={shown}
@@ -238,6 +249,7 @@ export function BasicPanel({
   onApply,
   fsr4Build,
   fsr4Sdk,
+  lite,
 }: Readonly<Props>) {
   // Which upscaler the user just picked, if it is not the one the game is
   // running. Cleared once the game has taken it, so the switch is offered only
@@ -250,6 +262,7 @@ export function BasicPanel({
   const [showRules, setShowRules] = useState(false);
   const [ffxFgChanged, setFfxFgChanged] = useState(false);
   const [ffxUpscalerChanged, setFfxUpscalerChanged] = useState(false);
+  const [unpicked, setUnpicked] = useState(0);
   const [switching, setSwitching] = useState(false);
   const [switchError, setSwitchError] = useState<string | null>(null);
 
@@ -304,6 +317,18 @@ export function BasicPanel({
         gpu.vendor === "nvidia") &&
       (preset.id !== "fsr4-int8" || offerLite || int8Selected)
   );
+
+  // One preset selects whichever Lite DLL is installed. The others need a
+  // different file, so they are listed beside it under names of their own.
+  const liteMode: LiteMode = nightly ? "stock" : liteVariant(fsr4Build) ?? "stock";
+  const upscalerOptions = upscalerChoices.flatMap((preset) => {
+    const installedLite = { data: preset.id, label: LITE_LABELS[liteMode] };
+    if (preset.id !== "fsr4-int8" || (!lite && liteMode === "stock")) return [{ data: preset.id, label: preset.label }];
+    if (!lite) return [installedLite];
+    return (["stock", "exact", "lossy"] as const).flatMap((mode) =>
+      mode === liteMode ? [installedLite]
+        : lite.modes.includes(mode) ? [{ data: `lite:${mode}`, label: LITE_LABELS[mode] }] : []);
+  });
 
   // The FFX frame generator, which only the FSR FG output runs. When the game
   // is attached its own reported list wins; otherwise the shipped INI's.
@@ -478,16 +503,21 @@ export function BasicPanel({
             )}
             disabled={busy}
             bottomSeparator="standard"
-            options={upscalerChoices.map((preset) => ({
-              data: preset.id,
-              label: preset.label,
-            }))}
+            options={upscalerOptions}
+            revision={unpicked}
             // The Advanced page can set a backend no preset covers — fsr21, or
             // one of the dx11on12 variants. Showing "Auto" for those said the
             // opposite of what the file holds.
             selected={upscalerPreset?.id ?? (isFfxBackend(rawUpscaler) ? "manual-fsr31" : rawUpscaler)}
             describe={(code) => code === "manual-fsr31" ? "FSR 3.X/4 · 직접 설정" : curatedLabel("Upscalers.Dx12Upscaler", code) ?? code}
             onPick={(id) => {
+              if (id.startsWith("lite:")) {
+                // Nothing has changed until the question is answered and the
+                // file is in place, so go on showing what is installed.
+                setUnpicked((count) => count + 1);
+                lite?.pick(id.slice(5) as LiteMode);
+                return;
+              }
               const preset = upscalerChoices.find((p) => p.id === id);
               if (!preset) return;
               setPicked(preset.id);

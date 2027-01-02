@@ -22,7 +22,7 @@ import {checkLegacyFrames, plainGameArguments, rendererFlag as renderer} from ".
  *   the grounds that it is not ours to guess about.
  */
 import { recordLaunchOptions } from "./api";
-import { account, canSet, optionGame, liveOptions, sendOptions, verifyLaunchWrite } from "../steam";
+import { account, canSet, checkWrite, optionGame, liveOptions, sendOptions, verifyLaunchWrite } from "../steam";
 import type { AutoPlan, LaunchRecord } from "./types";
 
 /** What to do with the launch options when OptiScaler is removed. */
@@ -585,6 +585,7 @@ export async function writeLaunchOptions(
   const game = optionGame(appid);
   if (before!==value && !canSet(game))
     throw Error("Steam 시작 옵션 저장 API를 사용할 수 없습니다.");
+  if (before!==value) checkWrite(game.id);
   const rejected=beforeWrite?.();
   if (before!==value && await sendOptions(appid,value)===false) {
     rejected?.();

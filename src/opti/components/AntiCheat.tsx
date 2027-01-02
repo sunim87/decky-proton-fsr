@@ -7,6 +7,14 @@ const names = (detail: GameDetail) => (detail.anticheat ?? []).map(item => item.
 
 const RISK = "OptiScaler는 게임에 DLL을 추가합니다. 온라인에서 사용하면 게임이 실행되지 않거나 계정이 제재될 수 있습니다.";
 
+/** The same warning inside a question about replacing a DLL. */
+export function AntiCheatWarning({ found }: Readonly<{ found?: GameDetail["anticheat"] }>) {
+  if (!found?.length) return null;
+  return (
+    <Notice tone="error" title={t(`안티치트 파일 발견: ${found.map(item => item.name).join(", ")}`)}>{RISK}</Notice>
+  );
+}
+
 /** Stays visible after the install, when going online becomes the risk. */
 export function AntiCheatNotice({ detail }: Readonly<{ detail: GameDetail }>) {
   if (!detail.anticheat?.length) return null;

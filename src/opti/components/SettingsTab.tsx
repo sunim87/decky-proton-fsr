@@ -19,6 +19,7 @@ import {
   setRemembering,
 } from "../prefs";
 import type { PayloadStatus, WikiStatus } from "../types";
+import { Fsr4UpdateSettings } from "./Fsr4UpdateCard";
 import { Centered, KeyValue, Mono, Notice, Pill } from "./Common";
 
 const MAX_STATUS_POLLS = 10;
@@ -326,6 +327,8 @@ export function SettingsTab({ status }: Readonly<{ status: PayloadStatus | null 
           </PanelSectionRow>
         ) : null}
       </PanelSection>
+
+      <Fsr4UpdateSettings />
 
       <PanelSection title="정보">
         <PanelSectionRow>

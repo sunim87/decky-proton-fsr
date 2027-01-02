@@ -2,10 +2,11 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   confirmPending,verificationClock,backedGames,optionGame,sendOptions,liveOptions,account, appPage, running, lastGame, selectGame, read, library, backup, linked, commit,
-  copy, prefs, savePrefs, forget, verifySource, canSet,
+  copy, prefs, savePrefs, forget, verifySource, canSet, shortcutsUnanswered,
 } from "../src/steam";
 import { defaults, parts, type Status } from "../src/commands";
 import { resolveGame } from "../src/opti/shortcuts";
+import { writeLaunchOptions } from "../src/opti/launchOptions";
 import { Router } from "@decky/ui";
 
 const game = { id: 2358720, name: "오공", shortcut: false, last: 0 };
@@ -38,7 +39,11 @@ test("compatibility info belongs to the live game and cannot interfere with laun
 let value = "",
   called = 0,
   released = 0;
-beforeEach(() => {
+beforeEach(async () => {
+  // The last shortcut list outlives one test. Another account discards it.
+  glob.SteamClient = glob.App = glob.libraryUIStore = undefined;
+  glob.g_AccountID = 99;
+  await library();
   map.clear();
   value = "";
   called = released = 0;
@@ -1189,4 +1194,87 @@ test("FrameFix4 incomplete collection metadata is enriched by installed shortcut
   glob.collectionStore={localGamesCollection:{allApps:[entry]}};
   glob.appStore={allApps:[{...entry,BIsShortcut:()=>true,BIsInstalled:()=>true}]};
   assert.equal((await library())[0].shortcut,true);
+});
+
+const id64 = (n: number) => String(76561197960265728n + BigInt(n));
+test("no launch options are written while Steam's stores name different accounts", async ctx => {
+  ctx.mock.method(verificationClock, "wait", async () => {});
+  const refused = /계정 정보가 서로 달라/;
+  glob.App = { m_CurrentUser: { strSteamID: id64(15), accountid: 15 } };
+  glob.g_AccountID = 16;
+  glob.libraryUIStore = { currentUserSteamID: { GetAccountID: () => 16 } };
+  assert.equal(account(), 15);
+  await assert.rejects(commit(game, "", "-new", false, 15), refused);
+  await assert.rejects(verifySource(game, "", 15), refused);
+  await assert.rejects(sendOptions(String(game.id), "-new"), refused);
+  let staged = 0;
+  await assert.rejects(writeLaunchOptions(String(game.id), "", "-new", () => true, () => { staged++; return () => {}; }), refused);
+  assert.deepEqual([called, staged, map.size], [0, 0, 0]);
+  // A store that is not available yet is no conflict.
+  glob.g_AccountID = undefined;
+  glob.libraryUIStore = { get currentUserSteamID() { throw Error("loading"); } };
+  await commit(game, "", "-new", false, 15);
+  assert.equal(value, "-new");
+});
+
+test("an account switch that starts during the last reading prevents the write", async () => {
+  glob.App = { m_CurrentUser: { strSteamID: id64(15) } };
+  glob.SteamClient.Apps.RegisterForAppDetails = (_: number, cb: any) => {
+    glob.g_AccountID = 16;
+    cb({ strLaunchOptions: value });
+  };
+  await assert.rejects(commit(game, "", "-new", false, 15), /계정 정보가 서로 달라/);
+  assert.equal(called, 0);
+  assert.equal(backup(game), null);
+});
+
+test("a switch right after the write leaves the undo record unconfirmed", async ctx => {
+  ctx.mock.method(verificationClock, "wait", async () => {});
+  glob.App = { m_CurrentUser: { strSteamID: id64(15) } };
+  glob.SteamClient.Apps.SetAppLaunchOptions = (_: number, v: string) => { value = v; glob.g_AccountID = 16; };
+  await assert.rejects(commit(game, "", "-new", false, 15), /원래 계정에서/);
+  assert.equal(backup(game)?.pending, true);
+});
+
+test("a silent shortcut query keeps the last list, agrees with optionGame and recovers", async () => {
+  const apps = glob.SteamClient.Apps;
+  apps.GetAllShortcuts = async () => [{ appid: 1234, data: { strAppName: "Mine" } }, { appid: sc.id, data: { strAppName: sc.name } }];
+  glob.collectionStore = { localGamesCollection: { allApps: [] } };
+  await library();
+  assert.equal(shortcutsUnanswered(), false);
+  const late: ((rows: unknown[]) => void)[] = [];
+  apps.GetAllShortcuts = () => new Promise(resolve => late.push(resolve));
+  await library();
+  assert.equal(shortcutsUnanswered(), true);
+  // Steam installs a game which reuses the number of the shortcut.
+  glob.collectionStore.localGamesCollection.allApps = [{ appid: 1234, app_type: 1, display_name: "Steam Game" }];
+  const start = performance.now();
+  const games = await library();
+  assert.ok(performance.now() - start < 700, "later readings do not wait as long");
+  assert.deepEqual(games.map(g => [g.id, g.shortcut, g.name]).sort(), [[1234, true, "Mine"], [sc.id, true, sc.name]]);
+  assert.equal(optionGame("1234").shortcut, true);
+  apps.RegisterForAppDetails = (_: number, cb: any) => cb({ strLaunchOptions: "-steam", strShortcutLaunchOptions: "-mine" });
+  apps.SetShortcutLaunchOptions = apps.SetAppLaunchOptions = () => assert.fail("uncertain target");
+  const shown = games.find(g => g.id === 1234)!;
+  await assert.rejects(commit(shown, "-mine", "-new"), /비 Steam 게임 목록/);
+  await assert.rejects(sendOptions("1234", "-new"), /비 Steam 게임 목록/);
+  // The reply comes after the deadline. The next reading uses it at once.
+  late[late.length - 1]([]);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(shortcutsUnanswered(), false);
+  assert.equal(optionGame("1234").shortcut, false);
+  apps.GetAllShortcuts = async () => [];
+  assert.deepEqual((await library()).map(g => [g.id, g.shortcut]), [[1234, false]]);
+});
+
+test("a failed shortcut query is not passed on to another account", async () => {
+  const apps = glob.SteamClient.Apps;
+  apps.GetAllShortcuts = async () => [{ appid: 1234 }];
+  await library();
+  apps.GetAllShortcuts = async () => { throw Error("offline"); };
+  assert.deepEqual((await library()).map(g => g.id), [1234]);
+  assert.equal(shortcutsUnanswered(), true);
+  glob.g_AccountID = 16;
+  assert.equal(shortcutsUnanswered(), false);
+  assert.deepEqual(await library(), []);
 });

@@ -55,7 +55,7 @@ const ui = {
     </button>
   ),
   GamepadButton:{BUMPER_LEFT:5,BUMPER_RIGHT:6,DIR_UP:9,DIR_DOWN:10},
-  Tabs: ({tabs,activeTab}:any)=><>
+  Tabs: ({tabs,activeTab,onShowTab}:any)=><>{void (w.showTab=onShowTab)}
     <button role="tab" aria-selected="true" aria-controls="test-content">{activeTab}</button>
     <div id="test-content">{tabs.find((t:any)=>t.id===activeTab)?.content}</div>
   </>,
@@ -176,6 +176,7 @@ const api = {
   _version: 2,
   toaster: { toast: (msg:any) => w.testToasts?.push(msg.body) },
   callable: (method: string) => async (appid = 0, action?:string, revision?:string, ...extra:unknown[]) => {
+    if (w.rpc?.[method]) return structuredClone(await w.rpc[method](appid,action,revision,...extra));
     if (method.startsWith("eclipse_") && w.eclipseCalls)
       w.eclipseCalls.push([method,appid,action,revision,...extra]);
     if (method === "game_builds" && w.failBuilds) throw Error("offline");

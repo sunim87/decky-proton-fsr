@@ -80,21 +80,77 @@ def gpu_family(gpu):
     return "igpu-rdna2" if generation == "RDNA2" else "igpu-rdna3"
 
 
-def choices(gpu):
-    """The faster Lite builds to offer on this GPU, the identical picture first."""
+def describe(build):
+    """What the panels need to know about one of the faster Lite builds."""
+    return {"id": build["id"], "variant": build["variant"], "release": build["release"]}
+
+
+def fast_builds(gpu):
+    """Every pinned faster Lite build for this GPU, the newest release first."""
     family = gpu_family(gpu)
-    return [{"id": b["id"], "variant": b["variant"]} for b in FSR4_BUILDS if family and b.get("family") == family]
+    return [b for b in FSR4_BUILDS if family and b.get("family") == family]
+
+
+def choices(gpu):
+    """The newest faster Lite builds to offer on this GPU, the identical picture first."""
+    found = {}
+    for build in fast_builds(gpu):
+        found.setdefault(build["variant"], describe(build))
+    return list(found.values())
+
+
+def newer(build, gpu):
+    """The pinned build that replaces this one on this GPU, or None."""
+    latest = next((c for c in choices(gpu) if c["variant"] == build.get("variant")), None)
+    return latest if latest and latest["release"] > build["release"] else None
 
 
 def cached_path(cache_dir, build):
     return Path(cache_dir) / build["id"] / "unpacked" / build["file"]
 
 
+def _archives(cache_dir, source):
+    """Where a verified copy of this archive can be.
+
+    One archive holds both Lite modes, so it is stored once under its own hash.
+    Earlier plugin versions kept a copy in the folder of each build.
+    """
+    cache = Path(cache_dir)
+    yield cache / "archives" / f"{source['archive_sha256'][:16]}-{source['asset']}"
+    for build in FSR4_BUILDS:
+        for other in build["sources"]:
+            if other["archive_sha256"] == source["archive_sha256"]:
+                yield cache / build["id"] / other["asset"]
+
+
+def _verified(archive, source):
+    try:
+        return archive.is_file() and payload.sha256(archive) == source["archive_sha256"]
+    except OSError:
+        return False
+
+
+def cached_archive(cache_dir, source):
+    return next((p for p in _archives(cache_dir, source) if _verified(p, source)), None)
+
+
+def unpacked(build, cache_dir):
+    """Whether the verified DLL of this build is in the download cache."""
+    path = cached_path(cache_dir, build)
+    return path.is_file() and digest(path) == build["file_sha256"]
+
+
+def cached(build, cache_dir):
+    """Whether this build can be installed without the network. For display only."""
+    return unpacked(build, cache_dir) or any(
+        cached_archive(cache_dir, source) for source in build["sources"])
+
+
 def url_for(source):
     return f"https://github.com/{source['repo']}/releases/download/{source['tag']}/{source['asset']}"
 
 
-@lru_cache(maxsize=8)
+@lru_cache(maxsize=16)
 def _cached_digest(path, identity):
     return payload.sha256(path)
 
@@ -155,9 +211,10 @@ def _matches(path, build):
 def fetch(build, cache_dir, logger=None):
     """Download one build and return the path of its verified DLL.
 
-    The archive stays in the cache, so setting up a second game is a copy rather
-    than a second download, and the unpacked file is re-checked on the way out
-    because a cache that has been edited is not a cache this can trust.
+    The archive stays in the cache, so a second game or the other Lite mode is a
+    copy rather than a second download, and the unpacked file is re-checked on
+    the way out because a cache that has been edited is not a cache this can
+    trust.
 
     Unpacking happens in the cache, never in a game folder: the archiver runs
     over a file that arrived from the network, and only the one name this table
@@ -172,12 +229,12 @@ def fetch(build, cache_dir, logger=None):
     if _matches(unpacked, build):
         return unpacked
 
-    cache = Path(cache_dir) / build["id"]
     errors = []
     for source in build["sources"]:
-        archive = cache / source["asset"]
         try:
-            if not (archive.is_file() and payload.sha256(archive) == source["archive_sha256"]):
+            archive = cached_archive(cache_dir, source)
+            if archive is None:
+                archive = next(_archives(cache_dir, source))
                 archive.unlink(missing_ok=True)
                 url = url_for(source)
                 if logger:

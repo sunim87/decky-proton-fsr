@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 from .constants import BACKUP_DIR
+from .inifile import IniFile, option_name
 
 ASI_NAME = "decky_optiscaler_live.asi"
 PLUGIN_SUBDIR = "plugins"
@@ -186,7 +187,7 @@ LIVE_FIELDS = {
 
 
 def is_live_key(section, key):
-    return f"{section}.{key}" in LIVE_FIELDS
+    return ".".join(option_name(section, key)) in LIVE_FIELDS
 
 
 def asi_path(target_dir):
@@ -303,25 +304,17 @@ def load_enabled(target_dir):
     It defaults to *false*, so an install that predates this plugin - or one
     whose ini was replaced - loads nothing at all, silently.
     """
-    ini = Path(target_dir) / "OptiScaler.ini"
-    if not ini.is_file():
+    path = Path(target_dir) / "OptiScaler.ini"
+    if not path.is_file():
         return None
     try:
-        text = ini.read_text(encoding="utf-8", errors="replace")
+        ini = IniFile(path)
     except OSError:
         return None
-    section = None
-    for line in text.splitlines():
-        line = line.strip()
-        if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1]
-            continue
-        if section != "Plugins" or "=" not in line or line.startswith((";", "#")):
-            continue
-        key, _, value = line.partition("=")
-        if key.strip().lower() == "loadasiplugins":
-            return value.strip().lower() == "true"
-    return False
+    if ini.read_error:
+        return None
+    # OptiScaler ignores case and uses the last assignment.
+    return ini.get("Plugins", "LoadAsiPlugins", "").lower() == "true"
 
 
 def loaded_by_optiscaler(target_dir):
@@ -600,7 +593,7 @@ def apply_changes(target_dir, changes):
     backend_codes = {}
     ffx_upscaler = None
     for change in changes:
-        ini_key = f"{change['section']}.{change['key']}"
+        ini_key = ".".join(option_name(change["section"], change["key"]))
         field = LIVE_FIELDS.get(ini_key)
         if field is None:
             deferred.append(ini_key)

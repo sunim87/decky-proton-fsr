@@ -65,8 +65,24 @@ class Plugin:
     async def import_fsr4_files(self, target_dir: str, source_dir: str, expected: dict = None) -> dict:
         return await self.service.import_fsr4_files(target_dir, source_dir, expected)
 
-    async def set_fsr4_build(self, target_dir: str, build_id: str, revision: str = None) -> dict:
-        return await self.service.set_fsr4_build(target_dir, build_id, revision)
+    async def set_fsr4_build(self, target_dir: str, build_id: str, revision: str = None,
+                             keep_settings: bool = False) -> dict:
+        return await self.service.set_fsr4_build(target_dir, build_id, revision, keep_settings)
+
+    async def fsr4_update_status(self) -> dict:
+        return await self.service.fsr4_update_status()
+
+    async def check_fsr4_updates(self, manual: bool = False) -> dict:
+        return await self.service.check_fsr4_updates(manual)
+
+    async def set_fsr4_updates(self, action: str, release: str = None) -> dict:
+        return await self.service.set_fsr4_updates(action, release)
+
+    async def download_fsr4_update(self, release: str) -> dict:
+        return await self.service.download_fsr4_update(release)
+
+    async def fsr4_games(self) -> dict:
+        return await self.service.fsr4_games()
 
     async def restore_fsr4_build(self, target_dir: str, revision: str = None) -> dict:
         return await self.service.restore_fsr4_build(target_dir, revision)

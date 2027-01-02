@@ -215,6 +215,7 @@ export type GamePicker = {
 export function Games({
   picker,
   names,
+  shortcutsMissing,
   buildNotice,
   updates,
   historyPath,
@@ -225,6 +226,7 @@ export function Games({
 }: {
   picker?: GamePicker;
   names: Record<string,string>;
+  shortcutsMissing: boolean;
   buildNotice: string;
   updates: (id: string) => boolean;
   historyPath: string;
@@ -284,6 +286,7 @@ export function Games({
           {refreshing ? "확인 중…" : "새로고침"}
         </Btn>
       </Row>
+      {shortcutsMissing && <div className="warn" role="status">비 Steam 게임 목록에 Steam이 응답하지 않았습니다. 마지막으로 읽은 목록을 표시합니다. 새로고침하세요.</div>}
       {buildNotice && <div className="warn">{buildNotice}</div>}
       {filter === 3 && <div className="hint">현재 계정에서 이 공용 DLL을 사용한 설치 게임만 표시합니다. 다른 계정과 삭제한 게임은 제외됩니다.</div>}
       <TextField

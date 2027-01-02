@@ -241,7 +241,7 @@ FSR4_BUILDS = [
 # These DLLs hold one INT8 model, so OptiScaler selects Lite with 1 and not 3.
 FSR4_FAST_REPO = "zgauthier2000/fsr4-shader-performance-overrides"
 FSR4_FAST_TAG = "dll-2026-11-22"
-_FAST_BUILDS = (
+_FAST_20261122 = (
     # family, name, asset, archive sha256, (variant, DLL sha256, bytes)...
     ("igpu-rdna2", "Steam Deck / RDNA 2 APU", "fsr4.1.2-igpu-cyboman-rdna2-2026-11-22.7z",
      "8dd65d22b20f968f0d6529716cbcd05b12ca93d8e543f1e878fc5e08bbb1099c",
@@ -260,14 +260,19 @@ _FAST_BUILDS = (
      ("exact", "07e549564506b74026ca5230b0af70fc33e49e6e2caed2d812a4eb8d1210affc", 39603200),
      ("lossy", "33c0c1c8bfc18d6c8cfcd9e2701edb72e661fbea096f93538d845616f305f6a4", 75287040)),
 )
+# Newest first. To add a release, put its tag and verified hashes on top and
+# keep the older ones: a game that uses one can only be reinstalled, and go back
+# to it, while its hashes are still listed here.
+FSR4_FAST_RELEASES = ((FSR4_FAST_TAG, _FAST_20261122),)
 FSR4_BUILDS += [
     {
-        "id": f"cyboman-4.1.2l-{variant}-{family}-20261122",
+        "id": f"cyboman-4.1.2l-{variant}-{family}-{tag[4:].replace('-', '')}",
+        "release": tag,
         "label": f"cyboman 4.1.2 Lite {variant} ({name})",
         "note": "Third-party FSR 4.1.2 Lite build with faster shaders.",
         "family": family,
         "variant": variant,
-        "sources": [{"repo": FSR4_FAST_REPO, "tag": FSR4_FAST_TAG, "asset": asset, "archive_sha256": archive}],
+        "sources": [{"repo": FSR4_FAST_REPO, "tag": tag, "asset": asset, "archive_sha256": archive}],
         "file": "amd_fidelityfx_upscaler_dx12.dll",
         "member": f"4.1.2l-{variant}/amd_fidelityfx_upscaler_dx12.dll",
         "file_sha256": digest,
@@ -276,7 +281,8 @@ FSR4_BUILDS += [
         # The driver upgrade path would load another DLL instead of this one.
         "ini": {"Fsr4Update": "false", "Fsr4ForceEnableInt8": "1"},
     }
-    for family, name, asset, archive, *variants in _FAST_BUILDS
+    for tag, families in FSR4_FAST_RELEASES
+    for family, name, asset, archive, *variants in families
     for variant, digest, size in variants
 ]
 

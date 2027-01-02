@@ -34,7 +34,10 @@ export function QuickPanel({
   selected,
   runningGame,
   onOpenManager,
+  notice,
 }: Readonly<{
+  /** Shown under the links of the Games tab, out of the way of a running game. */
+  notice?: React.ReactNode;
   selected?: SelectedGame | null;
   runningGame: RunningGame | null;
   onOpenManager: (gamePath?: string, gameName?: string, appid?: string) => void;
@@ -83,6 +86,7 @@ export function QuickPanel({
       ) : (
         <>
           <QuickLinks onManage={() => onOpenManager()} />
+          {notice}
           <div className="card optiLibrary">
           <div className="h heading"><Icon name="pad" />게임 목록</div>
           <GamesList

@@ -1,4 +1,4 @@
-export type OptionType = "bool" | "enum" | "int" | "float" | "string" | "keycode";
+export type OptionType = "bool" | "enum" | "int" | "float" | "string" | "keycode" | "list";
 
 export interface OptionMeta {
   section: string;
@@ -100,6 +100,8 @@ export interface Fsr4Build {
   known: boolean;
   id: string | null;
   label: string;
+  /** Which release of the faster builds it came from. */
+  release?: string;
   note: string;
   /** "int8" (the override) or "upgrade" (the FSR 3 → FSR 4 path). */
   reaches_fsr4_by: string | null;
@@ -186,11 +188,51 @@ export interface GameDetail {
   writable: boolean;
 }
 
+/** One of the faster FSR 4.1.2 Lite DLLs. */
+export interface FastBuild {
+  id: string;
+  variant: "exact" | "lossy";
+  release?: string;
+  /** Already downloaded and verified on this device. */
+  cached?: boolean;
+}
+
+/** What this device knows about the faster builds and their updates. */
+export interface Fsr4Updates {
+  ok: boolean;
+  error?: string;
+  /** Someone who downloaded one of these builds here, on a GPU that can use them. */
+  eligible: boolean;
+  supported: boolean;
+  notify: boolean;
+  checked: number | null;
+  current: string | null;
+  latest: { release: string; title: string; notes: string; url: string; installable: boolean };
+  new: boolean;
+  skipped: boolean;
+  later: boolean;
+  announce: boolean;
+  due: boolean;
+}
+
+export interface Fsr4Game extends FastBuild {
+  name: string;
+  path: string;
+  appid: string | null;
+  /** The DLL in the game is no longer the one that was installed. */
+  changed: boolean;
+  update: string | null;
+}
+
 export interface VerifyResult {
   fsr4_build?: Fsr4Build | null;
   can_restore_sdk?: boolean;
   /** Faster FSR 4.1.2 Lite DLLs made for this GPU; empty when none can be used. */
-  fsr4_choices?: { id: string; variant: "exact" | "lossy" }[];
+  fsr4_choices?: FastBuild[];
+  /** A newer verified build for the Lite mode in this game. */
+  fsr4_update?: FastBuild | null;
+  /** The faster build this game used before the current DLL. */
+  fsr4_previous?: FastBuild | null;
   sdk_revision?: string;
   ok: boolean;
   error?: string;

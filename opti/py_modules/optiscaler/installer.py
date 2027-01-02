@@ -16,11 +16,11 @@ import shutil
 import time
 import tempfile
 import stat
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 from . import fsr4build, live, recovery, schema, sdk_runtime, ref_menu
-from .inifile import SECTION_RE, IniConflict, IniFile
+from .inifile import SECTION_RE, IniConflict, IniFile, record_write
 from .payload import sha256
 from .constants import (
     OPTIPATCHER_NAME,
@@ -242,6 +242,40 @@ def _check_install_record(target, manifest):
             raise ValueError(f"설치 기록과 원본 백업의 파일 형식이 다릅니다. {name}")
     if is_v10(manifest) or "v10_ini" in manifest:
         _check_v10_record(manifest)
+
+
+def _fingerprint(path):
+    """Size and hash of one original, to recognise it again before it goes back."""
+    return {"size": path.stat().st_size, "sha256": sha256(path)}
+
+
+def _check_backup(saved, name, known):
+    """Refuse to put back an original that is no longer what was set aside.
+
+    Backups made by earlier versions have no fingerprint. Those are only
+    refused when they cannot be a library at all, since an empty settings file
+    may well have been empty from the start.
+    """
+    if saved.is_symlink() or not saved.is_file():
+        return  # Folders and missing files have checks of their own.
+    record = known.get(name) if isinstance(known, dict) else None
+    if isinstance(record, dict):
+        good = _fingerprint(saved) == {key: record.get(key) for key in ("size", "sha256")}
+    elif name.lower().endswith((".dll", ".asi")):
+        with saved.open("rb") as stream:
+            good = stream.read(2) == b"MZ"
+    else:
+        good = True
+    if not good:
+        raise ValueError("원본 백업이 손상되어 변경을 중단했습니다. 게임 파일과 백업은 그대로입니다. "
+                         f"백업을 같은 게임 버전의 원본으로 바꾼 뒤 다시 시도하세요. {saved}")
+
+
+def _check_backups(target, manifest, names):
+    for name in names:
+        saved = (manifest.get("backups") or {}).get(name)
+        if saved:
+            _check_backup(backup_dir(target) / saved, name, manifest.get("backup_files"))
 
 
 def _check_v10_record(manifest):
@@ -672,7 +706,7 @@ def require_game_stopped(target_dir, message="REFramework를 변경하기 전에
 def atomic_copy(source, destination, *, before_commit=None):
     """Stage beside the destination so replacement is atomic on its filesystem."""
     destination = Path(destination)
-    fd, name = tempfile.mkstemp(prefix=".decky-fsr4-", dir=destination.parent)
+    fd, name = tempfile.mkstemp(prefix=recovery.temporary("fsr4"), dir=destination.parent)
     os.close(fd)
     try:
         shutil.copyfile(source, name)
@@ -680,6 +714,8 @@ def atomic_copy(source, destination, *, before_commit=None):
         with open(name, "r+b") as stream:
             os.fsync(stream.fileno())
         shutil.copystat(source, name)
+        if destination.name in recovery.CONFIGS:
+            record_write(Path(name).read_bytes())
         if before_commit is not None:
             before_commit()
         if os.name == 'nt' and destination.exists():
@@ -753,8 +789,9 @@ def _replace_fsr4(target, source, recorded, enable_int8=False, companions=None, 
         hashes[upscaler] = sdk_runtime.digest(source)
         hashes.update((name, sdk_runtime.digest(file)) for name, file in companions.items())
         manifest["payload_sha256"] = hashes
+        _remember_fast_build(manifest, recorded)
         manifest["fsr4_build"] = recorded
-        staged_manifest = staging / "new.json"
+        staged_manifest = recovery.work(staging, "new.json")
         staged_manifest.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         atomic_copy(staged_manifest, target / MANIFEST_NAME)
         # Check the bytes that actually landed while all originals are still
@@ -765,6 +802,25 @@ def _replace_fsr4(target, source, recorded, enable_int8=False, companions=None, 
         else:
             sdk_runtime.validate_source((target / upscaler).parent)
     return preserved
+
+
+def _remember_fast_build(manifest, recorded):
+    """Keep the faster Lite build that is being replaced as the one to go back to."""
+    before = manifest.get("fsr4_build")
+    if fsr4build.is_fast_lite(before) and before["id"] == recorded.get("id"):
+        return  # applied again: nothing was replaced, so the way back stays
+    previous = before["id"] if fsr4build.is_fast_lite(before) else manifest.get("fsr4_previous")
+    if previous and previous != recorded.get("id"):
+        manifest["fsr4_previous"] = previous
+    else:
+        manifest.pop("fsr4_previous", None)
+
+
+def runs_fast_lite(target_dir):
+    """Whether the recorded faster Lite build is really the DLL in the game."""
+    selected = (read_manifest(target_dir) or {}).get("fsr4_build")
+    return bool(fsr4build.is_fast_lite(selected) and
+                (fsr4build.identify(installed_upscaler(target_dir)) or {}).get("id") == selected["id"])
 
 
 def install_fsr4_build(target_dir, dll_path, build, logger=None, enable_int8=False, revision=None):
@@ -834,6 +890,8 @@ def _change_extra_files(target, changes, logger, revision=None):
         elif name not in files and (stash / name).exists():
             raise ValueError(f"이전 백업이 이미 있습니다. {stash / name}")
 
+    _check_backups(target, manifest, [name for name, source in changes.items() if source is None])
+    known = dict(manifest.get("backup_files") or {})
     removed, restored = [], []
     changed = {MANIFEST_NAME, *changes}
     configure_menu = changes.get(REFRAMEWORK_DLL) is not None
@@ -863,7 +921,9 @@ def _change_extra_files(target, changes, logger, revision=None):
             path = target / name
             if source is None:
                 if name in backups:
+                    _check_backup(stash / backups[name], name, known)
                     atomic_copy(stash / backups.pop(name), path)
+                    known.pop(name, None)
                     restored.append(name)
                 else:
                     path.unlink(missing_ok=True)
@@ -876,6 +936,7 @@ def _change_extra_files(target, changes, logger, revision=None):
                         stash.mkdir(exist_ok=True)
                         atomic_copy(path, stash / name)
                         backups[name] = name
+                        known[name] = _fingerprint(path)
                     files.append(name)
                 atomic_copy(source, path)
                 hashes[name] = sdk_runtime.digest(path)
@@ -884,7 +945,7 @@ def _change_extra_files(target, changes, logger, revision=None):
                 ini.require_unchanged()
                 ref_menu.configure(target)
             manifest.update(reframework=configure_menu, reframework_revision=revision)
-        manifest.update(files=files, backups=backups, payload_sha256=hashes)
+        manifest.update(files=files, backups=backups, payload_sha256=hashes, backup_files=known)
         _write_manifest(target, manifest)
         for name in restored:
             (stash / name).unlink()
@@ -894,7 +955,7 @@ def _change_extra_files(target, changes, logger, revision=None):
 
 
 def _write_manifest(target, manifest):
-    with tempfile.TemporaryDirectory(prefix=".decky-manifest-", dir=target) as staging:
+    with tempfile.TemporaryDirectory(prefix=recovery.temporary("manifest"), dir=target) as staging:
         path = Path(staging) / MANIFEST_NAME
         path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         atomic_copy(path, target / MANIFEST_NAME)
@@ -912,6 +973,49 @@ def _remove_empty_plugin_folder(target, manifest):
         (target / patcher_rel(manifest)).parent.rmdir()
     except OSError:
         pass  # It may be shared with another mod, or already gone.
+
+
+def _other_plugins(folder):
+    """Plugins beside ours which OptiScaler loads through the same switch."""
+    ours = {OPTIPATCHER_NAME.casefold(), live.ASI_NAME.casefold()}
+    try:
+        return sorted(p.name for p in folder.iterdir()
+                      if p.suffix.lower() == ".asi" and p.name.casefold() not in ours)
+    except OSError:
+        return []
+
+
+def _set_patcher_options(ini, manifest, folder):
+    """Turn plugin loading on, and note what the user had for the way back."""
+    record = manifest.get("patcher_ini")
+    record = dict(record) if isinstance(record, dict) else {"others": _other_plugins(folder)}
+    values = dict(record.get("values") or {})
+    for key, wanted in (("LoadAsiPlugins", "true"), *((("Path", "auto"),) if is_v10(manifest) else ())):
+        before = ini.get("Plugins", key)
+        if before != wanted:
+            # The latest choice counts, also when it was made after our change.
+            values[key] = {"before": before, "set": wanted}
+            ini.set("Plugins", key, wanted)
+    return {**record, "values": values}
+
+
+def _return_patcher_options(ini, manifest, folder):
+    """Undo our part of [Plugins]. False when something else now depends on it."""
+    record = manifest.get("patcher_ini")
+    values = record.get("values") if isinstance(record, dict) else None
+    if not isinstance(values, dict) or not values:
+        return True
+    added = set(_other_plugins(folder)) - set(record.get("others") or [])
+    if manifest.get("live_asi") or added:
+        return False
+    for key, value in values.items():
+        # Anything else in there now is a later choice of the user.
+        if key in ("LoadAsiPlugins", "Path") and isinstance(value, dict) and ini.get("Plugins", key) == value.get("set"):
+            if isinstance(value.get("before"), str):
+                ini.set("Plugins", key, value["before"])
+            else:
+                ini.remove("Plugins", key)
+    return True
 
 
 def _change_patcher(target, manifest, source, logger, *, standalone=True):
@@ -942,6 +1046,15 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
     restore = not enabling and rel in backups
     if restore and not saved.is_file():
         raise FileNotFoundError(f"Missing OptiPatcher backup: {saved}")
+    if restore:
+        _check_backup(saved, rel, manifest.get("backup_files"))
+    options = manifest.get("patcher_ini")
+    settings_kept = False
+    if not enabling and options:
+        # Settings that cannot be read or written must not keep the file in the game.
+        ini = IniFile(ini_path) if ini_path.is_file() and not ini_path.is_symlink() else None
+        if ini is None or ini.read_error or not os.access(ini_path, os.W_OK):
+            ini, settings_kept = None, True
     new_folder = (enabling or restore) and not destination.parent.exists()
     owns_folder = new_folder or bool(manifest.get("plugins_created"))
     displacing = enabling and not managed and destination.is_file()
@@ -949,11 +1062,12 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
         raise ValueError("기존 OptiPatcher 백업을 먼저 확인하세요.")
 
     changed = {rel, MANIFEST_NAME}
-    if enabling:
+    if enabling or (options and ini):
         changed.add(INI_NAME)
     if displacing or restore:
         changed.add(Path(BACKUP_DIR) / OPTIPATCHER_NAME)
     hashes = _tracked_hashes(manifest)
+    known = dict(manifest.get("backup_files") or {})
     replacing = {rel} if standalone else set()
     with _protect_replacements(target, manifest, changed, logger, replacing=replacing,
                                written=[OPTIPATCHER_SHA256]) as (_, preserved):
@@ -961,16 +1075,14 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
             saved.parent.mkdir(exist_ok=True)
             atomic_copy(destination, saved)
             backups[rel] = saved.name
+            known[rel] = _fingerprint(destination)
         if enabling or restore:
             destination.parent.mkdir(parents=True, exist_ok=True)
             atomic_copy(source if enabling else saved, destination)
         else:
             destination.unlink(missing_ok=True)
         if enabling:
-            if ini.get("Plugins", "LoadAsiPlugins") != "true":
-                ini.set("Plugins", "LoadAsiPlugins", "true")
-            if is_v10(manifest):
-                ini.set("Plugins", "Path", "auto")
+            options = _set_patcher_options(ini, manifest, destination.parent)
             ini.save()  # Also checks a no-op against the file seen before the copy.
             if not managed:
                 files.append(rel)
@@ -979,8 +1091,13 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
             hashes.pop(rel, None)
             files.remove(rel)
             backups.pop(rel, None)
+            known.pop(rel, None)
+            if options and ini:
+                settings_kept = not _return_patcher_options(ini, manifest, destination.parent)
+                ini.save()
+            options = None
         updated = dict(manifest, files=files, backups=backups, payload_sha256=hashes, optipatcher=enabling,
-                       plugins_created=enabling and owns_folder)
+                       plugins_created=enabling and owns_folder, backup_files=known, patcher_ini=options)
         _write_manifest(target, updated)
         if restore:
             saved.unlink()
@@ -989,7 +1106,8 @@ def _change_patcher(target, manifest, source, logger, *, standalone=True):
     manifest.update(updated)
     if logger:
         logger.info("OptiPatcher managed=%s, restored=%s at %s", enabling, restore, target)
-    return {"ok": True, "installed": enabling, "restored": restore, **_preservation_info(preserved)}
+    return {"ok": True, "installed": enabling, "restored": restore,
+            **({"settings_kept": True} if settings_kept else {}), **_preservation_info(preserved)}
 
 
 def _stash(target, path, logger=None):
@@ -1292,7 +1410,7 @@ def _remove_payload_dir(target, name, backups):
 
 
 def _drop_stale(old_files, old_dirs, keep_files, keep_dirs, target, backups,
-                logger=None):
+                logger=None, known=None):
     """Remove what an older release put down and this layout no longer uses.
 
     Only names the previous manifest recorded as ours are touched, so nothing
@@ -1307,6 +1425,7 @@ def _drop_stale(old_files, old_dirs, keep_files, keep_dirs, target, backups,
             stashed = backup_dir(target) / saved
             if stashed.is_symlink() or not stashed.is_file():
                 raise FileNotFoundError(f"원본 백업을 찾을 수 없어 변경을 중단했습니다. {stashed}")
+            _check_backup(stashed, name, known)
             path.parent.mkdir(parents=True, exist_ok=True)
             # Both entries are on the game filesystem. shutil.move may
             # fall back to overwriting the existing inode, corrupting the
@@ -1331,17 +1450,24 @@ def _drop_stale(old_files, old_dirs, keep_files, keep_dirs, target, backups,
             del backups[name]
 
 
-def _snapshot_file(source, destination):
+def _snapshot_file(stage, source, destination):
     # The installer writes through atomic replacement or rename, so a hard
-    # link retains the old inode without copying the SDK. The optional live
-    # module still writes in-place, and Windows can change read-only flags.
-    if os.name != "nt" and Path(source).name != live.ASI_NAME:
+    # link retains the old inode without copying the SDK. Editors and games
+    # write into settings though, which would change a linked original too.
+    # The optional live module also writes in-place, and Windows can change
+    # read-only flags.
+    source = Path(source)
+    if os.name != "nt" and source.suffix.lower() in _LINKED and source.name != live.ASI_NAME:
         try:
             os.link(source, destination)
             return
         except OSError:
             pass  # e.g. exFAT, or a game owned by another user
-    shutil.copy2(source, destination)
+    recovery.copy_original(stage, source, Path(destination))
+
+
+# Large files nobody edits by hand. Logs only grow and need no older copy.
+_LINKED = {".dll", ".asi", ".exe", ".zip", ".log"}
 
 
 def _copy_bytes(path):
@@ -1427,20 +1553,22 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
             for name in paths:
                 current, saved = root / name, before / name
                 if current.is_dir():
-                    shutil.copytree(current, saved, symlinks=True, copy_function=_snapshot_file)
+                    shutil.copytree(current, saved, symlinks=True,
+                                    copy_function=partial(_snapshot_file, stage))
                 elif current.is_file():
                     saved.parent.mkdir(parents=True, exist_ok=True)
                     previous[name] = current.stat()
-                    _snapshot_file(current, saved)
+                    _snapshot_file(stage, current, saved)
                 elif current.exists():
                     raise ValueError(f"설치 파일 형식을 확인하세요. {name}")
+            ready(paths, missing_parents, written)  # Nothing to roll back if this fails.
             try:
-                ready(paths, missing_parents, written)
                 yield stage
                 recovery.finished(stage)
             except Exception as exc:
                 failed = []
                 parked = {}
+                proven = recovery.proven(stage)
                 for index, name in enumerate(paths):
                     current, saved = root / name, before / name
                     # Reverting a separately saved configuration would undo the very
@@ -1456,9 +1584,9 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
                                         and now.st_size == old.st_size and now.st_mode == old.st_mode):
                                     continue
                             # Never recursively delete a game directory to make room.
-                            _rollback_move(current, stage / str(index))
+                            _rollback_move(current, recovery.work(stage, str(index)))
                             if name.as_posix() in (*PAYLOAD_DIRS, sdk_runtime.ONIMUSHA_SDK_DIR):
-                                parked[name] = stage / str(index)
+                                parked[name] = recovery.work(stage, str(index))
                         if saved.exists():
                             current.parent.mkdir(parents=True, exist_ok=True)
                             _rollback_move(saved, current)
@@ -1484,6 +1612,7 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
                     with suppress(OSError):
                         recovery.release(stage)
                     raise RuntimeError(f"일부 파일을 복구하지 못했습니다. {', '.join(failed)} · 복구 폴더 {stage}") from last_error
+                recovery.clear_parked(stage, paths, proven)
                 raise
     except Exception:
         raise
@@ -1492,9 +1621,10 @@ def _recoverable_changes(target, names, *, install_bytes=None, written=()):
         raise
     finally:
         if cleanup:
-            with suppress(OSError):
+            # If this is cut off or a file is busy, the next look at the game retries.
+            with suppress(OSError, ValueError):
                 recovery.finished(stage)
-            shutil.rmtree(stage, ignore_errors=True)
+                recovery.discard(stage)
 
 
 def _tracked_hashes(manifest):
@@ -1742,7 +1872,8 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
         if migrate or retain_build:
             import zipfile
             label = "v10" if v10 or is_v10(old_manifest) else "v15"
-            archive = stage / (backups.PREVIOUS if retain_build else f"decky-before-{label}-{time.time_ns()}.zip")
+            archive_name = backups.PREVIOUS if retain_build else f"decky-before-{label}-{time.time_ns()}.zip"
+            archive = recovery.work(stage, archive_name)
             with zipfile.ZipFile(archive, "x", zipfile.ZIP_DEFLATED, compresslevel=1,
                                  strict_timestamps=False) as saved_zip:
                 for name in archive_names:
@@ -1755,7 +1886,7 @@ def install(target_dir, payload_root, filename=DEFAULT_PROXY, preserve_ini=True,
                           reframework_files, reframework_revision, old_manifest, previous, disabled_live,
                           legacy, initial_ini, build, payload_files, payload_dirs)
         if archive:
-            destination = target / archive.name
+            destination = target / archive_name
             if retain_build:
                 # Publish the slot as the last operation so failed installs keep the earlier ZIP.
                 backups.check_slot(target, old_manifest, keep_previous)
@@ -1795,6 +1926,16 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     old_files = set(_recorded_files(old_manifest))
     old_dirs = set(old_manifest.get("dirs") or [])
     backups = dict(old_manifest.get("backups") or {})
+    known = dict(old_manifest.get("backup_files") or {})
+
+    def set_aside(name, path):
+        backups[name] = _stash(target, path, logger)
+        saved = backup_dir(target) / backups[name]
+        if saved.is_file():
+            known[name] = _fingerprint(saved)
+        else:
+            known.pop(name, None)
+
     created = []
     created_dirs = []
     # What the game folder held before this install started. place() creates
@@ -1823,6 +1964,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
         saved.parent.mkdir(exist_ok=True)
         atomic_copy(ini_path, saved)
         backups[INI_NAME] = saved.name
+        known[INI_NAME] = _fingerprint(ini_path)
 
     # Remove a previous install under a different filename so the game does not
     # end up loading OptiScaler twice.
@@ -1842,6 +1984,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
         if backups.pop(stale, None):
             stashed = backup_dir(target) / stale
             if stashed.is_file():
+                _check_backup(stashed, stale, known)
                 shutil.move(str(stashed), str(stale_path))
                 if logger:
                     logger.info("restored original %s while moving proxy", stale)
@@ -1868,7 +2011,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
             manual_proxy = (dest_name in PROXY_FILENAMES and dest_name not in restored_proxies
                             and _looks_like_optiscaler(dest))
             if dest_name not in old_files and not manual_proxy:
-                backups[dest_name] = _stash(target, dest, logger)
+                set_aside(dest_name, dest)
         atomic_copy(src, dest)
         payload_hashes[dest_name] = sdk_runtime.digest(src)
         if v10 and (not _nonempty_file(dest) or sdk_runtime.digest(dest) != payload_hashes[dest_name]):
@@ -1918,6 +2061,8 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
                     # Match the basic panel and A/B profiles when upgrading
                     # an older INI containing numeric switches.
                     ini.set(section, key, "true" if value == "1" else "false")
+                elif meta is None and (section, key) in schema.V10_OVERRIDES:
+                    continue  # Ignored by 0.9.5, and still the user's choice for v10.
                 elif meta is None or not schema.valid(meta, value):
                     ini.set(section, key, 'auto')
                 elif section == 'Libraries' and value.lower().startswith('.\\optiscaler\\'):
@@ -1933,7 +2078,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     elif sdk_runtime.onimusha(target):
         sdk_dir = sdk_runtime.ONIMUSHA_SDK_DIR
         if sdk_dir in pre_existing and sdk_dir not in old_dirs and sdk_dir not in backups:
-            backups[sdk_dir] = _stash(target, target / sdk_dir, logger)
+            set_aside(sdk_dir, target / sdk_dir)
         created_dirs.append(sdk_dir)
 
     for name in payload_files:
@@ -1957,7 +2102,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
             raise ValueError(f"설치할 폴더와 이름이 같은 파일을 확인하세요. {name}")
         if (dest.exists() and name in pre_existing
                 and name not in backups and name not in old_dirs):
-            backups[name] = _stash(target, dest, logger)
+            set_aside(name, dest)
         members = [item.relative_to(payload).as_posix()
                    for item in sorted(src.rglob("*")) if item.is_file()]
         if dest.exists():
@@ -1988,7 +2133,7 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
     if switching and old_manifest.get("plugins_created"):
         old_dirs.add(Path(patcher_rel(old_manifest)).parent.as_posix())
     _drop_stale(old_files - {patcher}, old_dirs, set(created) | restored_proxies | keep_ref,
-                set(created_dirs), target, backups, logger)
+                set(created_dirs), target, backups, logger, known)
 
     # REFramework, for the games whose wiki entry says OptiScaler does nothing
     # without it. One file (plus the revision stamp REF itself writes), placed
@@ -2070,11 +2215,17 @@ def _install(target, payload, filename, preserve_ini, logger, live_asi, optipatc
         "dirs": created_dirs,
         "backups": backups,
         "backup_dir": BACKUP_DIR,
+        "backup_files": {name: value for name, value in known.items() if name in backups},
         "preserved_artifacts": preserved,
     }
+    if had_patcher and ini_preserved and isinstance(old_manifest.get("patcher_ini"), dict):
+        # A replaced INI has the defaults to go back to, not the earlier values.
+        manifest["patcher_ini"] = old_manifest["patcher_ini"]
     if v10:
         manifest["v10_ini"] = (payload / INI_NAME).read_bytes().decode("utf-8-sig")
         manifest["payload_sizes"] = {name: (target / name).stat().st_size for name in (filename, *payload_files)}
+    if not v10 and old_manifest.get("fsr4_previous"):
+        manifest["fsr4_previous"] = old_manifest["fsr4_previous"]
     if previous_build := build_info.get("previous_v10") or old_manifest.get("previous_v10"):
         manifest["previous_v10"] = previous_build
     _write_manifest(target, manifest)
@@ -2125,6 +2276,7 @@ def uninstall(target_dir, remove_ini=True, logger=None, *, keep_launch=False, ch
     preserved = None
     initial_ini = IniFile(target / INI_NAME) if remove_ini else None
     if manifest:
+        _check_backups(target, manifest, manifest.get("backups") or {})
         paths = {*manifest.get("files", []), *manifest.get("dirs", []), *manifest.get("backups", {}),
                  MANIFEST_NAME, LAUNCH_RECORD_NAME, *_cleanup_artifacts(manifest)}
         if manifest.get("live_asi"):
@@ -2147,8 +2299,12 @@ def uninstall(target_dir, remove_ini=True, logger=None, *, keep_launch=False, ch
                 initial_ini.require_unchanged()
             elif (target / INI_NAME).is_file():
                 kept = IniFile(target / INI_NAME)
-                if not kept.read_error and _stock_lite_model(kept, manifest):
+                lite = not kept.read_error and _stock_lite_model(kept, manifest)
+                if not kept.read_error and (lite or manifest.get("patcher_ini")):
                     try:
+                        # The plugin itself goes as well, so only other ones can need the switch.
+                        _return_patcher_options(kept, {**manifest, "live_asi": False},
+                                                (target / patcher_rel(manifest)).parent)
                         if check_paths:
                             check_paths(target, {INI_NAME})
                         kept.save()
@@ -2273,6 +2429,7 @@ def restore_backups(target_dir, logger=None, *, keep_ini=False, keep_original=No
             destination = target / name
             if keep_ini and destination == target / INI_NAME and destination.is_file():
                 destination = target / (keep_original or _original_ini_name(target))
+            _check_backup(item, name, manifest.get("backup_files"))
             _return_original(item, destination)
             restored.append(destination.relative_to(target).as_posix())
             if logger:

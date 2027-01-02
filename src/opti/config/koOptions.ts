@@ -803,7 +803,7 @@ export const KO_OPTIONS: Record<string, Pick<OptionMeta, "label" | "description"
   },
   "Plugins.LoadReshade": {
     "label": "ReShade 로드",
-    "description": "실행 파일 폴더의 ReShade64.dll을 불러옵니다. DLL 이름을 바꿔 OptiScaler 옆에 넣고 true로 설정하세요. d3d12-ReShade64.dll도 허용합니다."
+    "description": "실행 파일 폴더의 ReShade64.dll을 불러옵니다. DLL 이름을 바꿔 OptiScaler 옆에 넣고 true로 설정하세요. d3d12-ReShade64.dll도 허용합니다. INI에서는 LoadReshade 또는 LoadReShade로 표기됩니다."
   },
   "NvApi.OverrideNvapiDll": {
     "label": "NvAPI 로딩 재정의",
