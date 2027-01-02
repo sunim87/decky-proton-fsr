@@ -30,6 +30,7 @@ import { useAutoPlan } from "../hooks/useAutoPlan";
 import type { GameDetail, LiveStatus, PayloadStatus } from "../types";
 import { blockedPlanTitle, notifyPreservedFiles, KeyValue, Mono, Notice, Pill } from "./Common";
 import { Fsr4Panel } from "./Fsr4Panel";
+import { AntiCheatNotice, askAntiCheat } from "./AntiCheat";
 import { ReleaseActivity, isNightly, ReleasePicker, useReleasePanel, type ReleaseChoice } from "./ReleasePicker";
 import { WikiNotes } from "./SetupChecklist";
 import { LivePanel } from "./LivePanel";
@@ -303,6 +304,17 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
       installing.current = false;
       setBusy(false);
     }
+  };
+
+  const requestInstall = async () => {
+    if (locked || loadingWiki || !writable || installing.current) return;
+    const id = ++operation.current;
+    const current = () => {
+      if (operation.current === id && (!appid || account() === steamOwner)) return true;
+      toaster.toast({ title: "작업을 중단했습니다", body: "게임 또는 설정 상태가 바뀌었습니다. 다시 확인하세요." });
+      return false;
+    };
+    if (!askAntiCheat(detail, current, () => void doInstall())) await doInstall();
   };
 
   /**
@@ -676,8 +688,9 @@ export function InstallPanel({ detail, status, appid, live, onChanged, running =
         {running && <PanelSectionRow><Notice tone="warn">게임을 종료한 뒤 설치 파일을 변경하세요.</Notice></PanelSectionRow>}
         {installError && <PanelSectionRow><Notice tone="error">{installError}</Notice></PanelSectionRow>}
         <ReleaseActivity panel={versionPanel} />
+        <AntiCheatNotice detail={detail} />
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={versionPanel.disabled || loadingWiki || !writable} onClick={() => versionPanel.submit(doInstall)}>
+          <ButtonItem layout="below" disabled={versionPanel.disabled || loadingWiki || !writable} onClick={() => versionPanel.submit(requestInstall)}>
             {busy && !versionPanel.stale
               ? installing.current && releaseChoice.release === "nightly" ? "v10 다운로드 및 설치 중…" : "작업 중…"
               : versionPanel.recheck ? displayText("다시 확인")

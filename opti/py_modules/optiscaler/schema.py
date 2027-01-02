@@ -8,14 +8,25 @@ picked in the UI, and the wiki plan builder for keys mined out of prose, where
 the need is greater still.
 """
 
+import json
 import math
 import re
+from pathlib import Path
 
 from .live import FFX_FG_MAX, FFX_UPSCALER_MAX
 from .schema_generated import OPTIONS
 
 #: (section, key) -> option metadata.
 SCHEMA = {(o["section"], o["key"]): o for o in OPTIONS}
+
+#: Options that are new in OptiScaler v10, or whose choices, limits or default
+#: changed there. The frontend imports the same file, so both sides agree on
+#: what a v10 install accepts. Only what differs is listed; every other key
+#: keeps its 0.9.5 definition.
+V10_OVERRIDES = {
+    (o["section"], o["key"]): o
+    for o in json.loads((Path(__file__).parent / "v10_options.json").read_text(encoding="utf-8"))
+}
 
 #: lowercased key name -> every option with that name. Most are unique, but a
 #: dozen (Enabled, DebugView, MakeDepthCopy...) appear in several sections, and

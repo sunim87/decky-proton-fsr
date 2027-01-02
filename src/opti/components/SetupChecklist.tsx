@@ -65,6 +65,7 @@ import { watchMonitor } from "../hooks/monitorEvents";
 import {account} from "../../steam";
 import {previewOpti,readLayerOptions,saveOpti,withoutOpti,keepOptiChecked,optiRemoval,checkOptiAccount} from "../../layers";
 import { RemovePrompt } from "./RemovePrompt";
+import { AntiCheatNotice, askAntiCheat } from "./AntiCheat";
 
 /**
  * Setting a game up, as a checklist rather than a page of panels.
@@ -722,6 +723,12 @@ export function SetupChecklist({
     } finally {
       endWork();
     }
+  };
+
+  const requestRun = async () => {
+    if (!planned || frameBlocked || running || !detail.writable || settling) return;
+    const id = ++confirmation.current;
+    if (!askAntiCheat(detail, () => stillCurrent(id), () => void run())) await run();
   };
 
   /**
@@ -1498,6 +1505,7 @@ export function SetupChecklist({
 
             {planned && withSettings ? <HotkeyNote plan={planned} /> : null}
 
+            <AntiCheatNotice detail={detail} />
             {running ? (
               <PanelSectionRow><Notice tone="warn">게임을 종료한 뒤 설치하세요.</Notice></PanelSectionRow>
             ) : null}
@@ -1515,7 +1523,7 @@ export function SetupChecklist({
                 <DialogButton
                   className="b primary optiSubmit"
                   disabled={versionPanel.disabled || frameBlocked || settling || !detail.writable}
-                  onClick={() => versionPanel.submit(run)}
+                  onClick={() => versionPanel.submit(requestRun)}
                   onOKActionDescription={versionPanel.recheck ? "다시 확인" : "선택한 단계로 설치"}
                   style={{ flexGrow: 1, fontSize: 15, fontWeight: 600, padding: "12px 8px", boxShadow: "inset 0 -3px #66c0f4" }}
                 >
@@ -1556,6 +1564,7 @@ export function SetupChecklist({
       </PanelSection>}
       <PanelSection title="설치 상태">
         <ReleaseActivity panel={versionPanel} onManual={onManual} />
+        <AntiCheatNotice detail={detail} />
         {attention ? (
           <PanelSectionRow>
             <Notice tone="warn" title="설치 파일 점검 필요">

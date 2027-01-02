@@ -1,7 +1,7 @@
 import type { ConfigValues, OptionMeta } from "../types";
 import { valueLabel } from "./koValues";
 import { curatedLabel } from "./labels";
-import { optionById } from "./tabs";
+import { optionFor } from "./tabs";
 import { t } from "../../locale";
 
 export const AUTO = "auto";
@@ -33,7 +33,7 @@ export function effectiveValue(values: ConfigValues, option: OptionMeta): string
   if (isAuto(raw)) {
     // The FPS overlay inherits the current menu scale, including its default.
     if (option.section === "Menu" && option.key === "FpsScale") {
-      const scale = optionById("Menu.Scale");
+      const scale = optionFor("Menu.Scale", values);
       if (scale) return effectiveValue(values, scale);
     }
     return option.default;

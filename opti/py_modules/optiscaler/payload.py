@@ -85,7 +85,7 @@ def available_extractor():
     return next((command[0] for command, _ in _extractors()), None)
 
 
-def extract_archive(archive, dest, logger=None):
+def extract_archive(archive, dest, logger=None, member=None):
     """Unpack an archive with whichever archiver the system has.
 
     The payload is unpacked through this too, because the reason it cannot be
@@ -96,8 +96,12 @@ def extract_archive(archive, dest, logger=None):
 
     Unpacking is not the same as trusting: callers here check the bytes that
     came out against a pinned hash before any of it goes near a game folder.
+
+    With ``member``, only that file is unpacked.
     """
-    return _extract(Path(archive), Path(dest), _run, logger)
+    def run(argv, log):
+        return _run([*argv, member] if member else argv, log)
+    return _extract(Path(archive), Path(dest), run, logger)
 
 
 def _extract(archive, dest, run, logger, *, prepare=None, publish=None):

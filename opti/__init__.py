@@ -65,8 +65,8 @@ class Plugin:
     async def import_fsr4_files(self, target_dir: str, source_dir: str, expected: dict = None) -> dict:
         return await self.service.import_fsr4_files(target_dir, source_dir, expected)
 
-    async def set_fsr4_build(self, target_dir: str, build_id: str) -> dict:
-        return await self.service.set_fsr4_build(target_dir, build_id)
+    async def set_fsr4_build(self, target_dir: str, build_id: str, revision: str = None) -> dict:
+        return await self.service.set_fsr4_build(target_dir, build_id, revision)
 
     async def restore_fsr4_build(self, target_dir: str, revision: str = None) -> dict:
         return await self.service.restore_fsr4_build(target_dir, revision)

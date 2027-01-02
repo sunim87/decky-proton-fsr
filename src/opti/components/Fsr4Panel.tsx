@@ -2,8 +2,8 @@ import { useRef } from "react";
 import { ButtonItem, PanelSection, PanelSectionRow, showModal, ConfirmModal } from "@decky/ui";
 import { toaster } from "../../locale/toast";
 import { useInstallCheck, type InstallCheckProps } from "../hooks/useInstallCheck";
-import { restoreFsr4Build, importFsr4Files, verifyInstall } from "../api";
-import type { Fsr4Source, GpuInfo } from "../types";
+import { restoreFsr4Build, setFsr4Build, importFsr4Files, verifyInstall } from "../api";
+import type { Fsr4Source, GpuInfo, VerifyResult } from "../types";
 import { KeyValue, Mono, Notice, Pill, notifyPreservedFiles } from "./Common";
 
 interface Props extends InstallCheckProps {
@@ -21,6 +21,19 @@ const GPU_NOTE: Record<string, string> = {
   unknown: "sysfs에서 GPU를 식별하지 못했습니다.",
 };
 
+type FastBuild = NonNullable<VerifyResult["fsr4_choices"]>[number];
+
+const FAST_BUILDS: Record<FastBuild["variant"], { label: string; about: string }> = {
+  exact: {
+    label: "화질 동일 빌드 적용",
+    about: "기본 FSR 4.1.2 Lite와 화질이 같고 연산 시간이 줄어듭니다.",
+  },
+  lossy: {
+    label: "속도 우선 빌드 적용",
+    about: "가장 빠르지만 AI 연산을 두 프레임마다 한 번만 실행해 화질이 달라집니다.",
+  },
+};
+
 async function inspect(targetDir: string) {
   const report = await verifyInstall(targetDir);
   if (!report?.ok) throw new Error(report?.error || "설치 파일을 검사하지 못했습니다.");
@@ -36,6 +49,7 @@ export function Fsr4Panel(props: Props) {
   const isSdkFile = (name: string) => /^amd_fidelityfx_(?:(?:upscaler|framegeneration)_)?(?:dx12|vk)\.dll$/i.test(name);
   const sdkProblem = problems.some(isSdkFile);
   const canRestore = report?.can_restore_sdk && (sdkProblem || (build && build.id !== "bundled"));
+  const choices = (report?.fsr4_choices ?? []).filter((choice) => FAST_BUILDS[choice.variant]);
   const checked = ffx?.fsr4_capable && !sdkProblem && build?.known;
 
   const pending = useRef<object | null>(null);
@@ -50,6 +64,45 @@ export function Fsr4Panel(props: Props) {
     } catch (exc) {
       toaster.toast({ title: "업스케일러 복원 상태를 확인하세요", body: String(exc) });
     }
+  };
+
+  const applyBuild = async (choice: FastBuild) => {
+    try {
+      await change(async () => {
+        const result = await setFsr4Build(targetDir, choice.id, report?.sdk_revision);
+        notifyPreservedFiles(props.gameName ?? "OptiScaler", result.preserved_folder);
+        if (!result.ok) throw new Error(result.error || "FSR 4 빌드를 적용하지 못했습니다.");
+        toaster.toast({ title: "FSR 4 고속 빌드 적용 완료", body: "다음 게임 실행부터 적용됩니다." });
+      });
+    } catch (exc) {
+      toaster.toast({ title: "FSR 4 빌드 적용 상태를 확인하세요", body: String(exc) });
+    }
+  };
+
+  const confirmBuild = (choice: FastBuild) => {
+    if (busy || locked) return;
+    const request = {};
+    pending.current = request;
+    showModal(
+      <ConfirmModal strTitle="FSR 4 고속 빌드를 적용할까요?"
+        strOKButtonText="다운로드 및 적용" strCancelButtonText="취소"
+        onCancel={() => {
+          if (pending.current === request) pending.current = null;
+        }}
+        onOK={() => {
+          if (pending.current !== request) return;
+          pending.current = null;
+          void applyBuild(choice);
+        }}>
+        <div>{FAST_BUILDS[choice.variant].about}</div>
+        <div style={{ marginTop: 8 }}>
+          AMD의 공식 파일이 아니라 cyboman이 수정한 DLL입니다. GitHub에서 약 10~13 MB를 내려받아 설치합니다.
+        </div>
+        <div style={{ marginTop: 8 }}>
+          온라인 게임이나 안티치트가 있는 게임에는 사용하지 마세요. 기본 업스케일러는 언제든 복원할 수 있습니다.
+        </div>
+      </ConfirmModal>
+    );
   };
 
   const confirmRestore = () => {
@@ -124,6 +177,23 @@ export function Fsr4Panel(props: Props) {
           </Notice>
         </PanelSectionRow>
       ) : null}
+
+      {choices.length > 0 ? (
+        <PanelSectionRow>
+          <Notice tone="info" title="선택 사항: FSR 4.1.2 Lite 고속 빌드">
+            이 GPU에 맞춰 연산을 줄인 비공식 DLL입니다. 체감 차이는 게임과 해상도에 따라 다릅니다.
+          </Notice>
+        </PanelSectionRow>
+      ) : null}
+      {choices.map((choice) => (
+        <PanelSectionRow key={choice.id}>
+          <ButtonItem layout="below" disabled={locked || busy || choice.id === build?.id}
+            description={FAST_BUILDS[choice.variant].about}
+            onClick={() => confirmBuild(choice)}>
+            {choice.id === build?.id ? "현재 사용 중" : FAST_BUILDS[choice.variant].label}
+          </ButtonItem>
+        </PanelSectionRow>
+      ))}
 
       {canRestore ? (
         <PanelSectionRow>

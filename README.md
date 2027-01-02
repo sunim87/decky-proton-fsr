@@ -274,6 +274,9 @@ If the game and the temporary files are on different drives, check the free spac
 - If the plugin receives no reply for 15 seconds after you restore a build, delete a backup, or clear a saved download, it checks the current status without repeating the operation. Select **Recheck status** if the result is still unclear.
 - In the manual installer, turn on **Keep OptiScaler.ini** to carry over compatible settings, comments, and sections used by other mods. The plugin remembers the folder you chose even if you close the panel before installation finishes.
 - In v10, you can set **FSR 4 GPU support** and **FSR 4 model** separately. Choosing INT8-only support disables FP8. The plugin hides the INT8 Lite preset if it can’t confirm that the installed SDK supports FSR 4.1.2.
+- Games running v10 also show the settings v10 added in **Full settings**. Switching between 0.9.5 and v10 carries over Nukem’s frame generation settings, which v10 renamed. Overlay fonts and colors, the magnifier, and developer options are not listed.
+- If the game folder contains Easy Anti-Cheat, BattlEye, EA AntiCheat, nProtect GameGuard, or Anti-Cheat Expert files, the plugin asks once more before installing. No warning doesn’t mean the game has no anti-cheat.
+- With 0.9.5, **Manual install → Installed files & FSR 4** offers unofficial, faster FSR 4.1.2 Lite builds made for your GPU. Choose identical quality or speed first, and use **Restore default upscaler** to go back. Don’t use them in online games.
 - If the game executable, installation record, configuration, target folder, or wiki settings change during setup, the plugin stops replacing files. Let any game update finish, then select **Reload game** to review the folder and settings. If only the DLL is missing, the plugin can still show its name and version from a valid installation record.
 
 ### Install and set launch options

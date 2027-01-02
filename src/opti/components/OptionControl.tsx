@@ -28,6 +28,7 @@ function labelWithState(option: OptionMeta, values: ConfigValues) {
 
 // Some defaults describe a runtime decision, not a literal value.
 const DEFAULT_HINTS = new Map([
+  ["true when the game sends no reactive mask, false otherwise", "리액티브 마스크가 없으면 켜짐"],
   ["whole screen", "전체 화면"],
   ["when OptiScaler is nvngx.dll false otherwise true", "nvngx.dll로 로드하면 꺼짐, 그 외에는 켜짐"],
   ["Hack-Regular bundled with OptiScaler", "OptiScaler에 포함된 Hack-Regular"],

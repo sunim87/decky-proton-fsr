@@ -1,11 +1,12 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { t } from "../src/locale";
 import { jsx } from "../src/locale/jsx-runtime";
 import { selectLanguage, selectedLanguage } from "../src/locale/language";
 import { curatedLabel } from "../src/opti/config/labels";
 import { wikiErrorText, wikiSource } from "../src/opti/wikiDisplay";
-import { optionById } from "../src/opti/config/tabs";
+import { optionById, optionFor } from "../src/opti/config/tabs";
 import { GENERATED_OPTIONS } from "../src/opti/config/generatedSchema";
 import { labelFor, rawValue } from "../src/opti/config/values";
 
@@ -101,5 +102,32 @@ test("Unknown profile values remain printable when their names match object prop
     for (const value of ["constructor", "toString", "__proto__"]) {
       assert.equal(labelFor(option, value), value);
     }
+  }
+});
+
+test("Every v10 option, anti-cheat and FSR 4 build message is translated", () => {
+  const saved = selectedLanguage();
+  const rows = JSON.parse(readFileSync("opti/py_modules/optiscaler/v10_options.json", "utf8")) as { section: string; key: string }[];
+  const values = { FSR: { Fsr4Model: "auto", Fsr4GpuSupport: "auto" }, Upscalers: { Dx12Upscaler: "ffx" } };
+  for (const { section, key } of rows) (values as any)[section] = { ...(values as any)[section], [key]: "auto" };
+  const texts = [
+    "안티치트가 있는 게임입니다", "그래도 설치", "안티치트 파일 발견: Easy Anti-Cheat, BattlEye",
+    "FSR 4 고속 빌드를 적용할까요?", "화질 동일 빌드 적용", "속도 우선 빌드 적용", "현재 사용 중",
+    "이 GPU에서는 선택한 FSR 4 빌드를 사용할 수 없습니다.",
+  ];
+  try {
+    for (const code of locales) {
+      selectLanguage(code);
+      if (code === "ko") continue;
+      for (const text of texts) assert.doesNotMatch(t(text), /[가-힣]/, code + " " + text);
+      for (const { section, key } of rows) {
+        const option = optionFor(section + "." + key, values);
+        assert.ok(option, section + "." + key);
+        const shown = [option.label, option.description ?? "", ...(option.options ?? []).map(value => labelFor(option, value))];
+        for (const text of shown) assert.doesNotMatch(t(text), /[가-힣]/, code + " " + section + "." + key + " " + text);
+      }
+    }
+  } finally {
+    selectLanguage(saved);
   }
 });
