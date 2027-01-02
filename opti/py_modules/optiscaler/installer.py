@@ -675,10 +675,11 @@ def atomic_copy(source, destination, *, before_commit=None):
     fd, name = tempfile.mkstemp(prefix=".decky-fsr4-", dir=destination.parent)
     os.close(fd)
     try:
-        shutil.copy2(source, name)
-        with open(name, "rb") as stream:
-            # The rename can outlive a power loss that the content did not.
+        shutil.copyfile(source, name)
+        # Windows needs a writable handle to flush, before copying read-only attributes.
+        with open(name, "r+b") as stream:
             os.fsync(stream.fileno())
+        shutil.copystat(source, name)
         if before_commit is not None:
             before_commit()
         if os.name == 'nt' and destination.exists():

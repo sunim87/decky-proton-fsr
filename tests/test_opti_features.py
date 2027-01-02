@@ -78,9 +78,17 @@ class AntiCheat(unittest.TestCase):
                  "decky_optiscaler_backup_files/EasyAntiCheat/EasyAntiCheat.exe")
         self.assertEqual(anticheat.scan(self.game), [])
 
-    def test_links_depth_entries_and_missing_folders_are_bounded(self):
+    def test_directory_loop_is_ignored(self):
+        try:
+            os.symlink(self.game, self.game / "loop", target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Windows requires symlink privileges")
+            raise
+        self.assertEqual(anticheat.scan(self.game), [])
+
+    def test_depth_entries_and_missing_folders_are_bounded(self):
         self.assertEqual(anticheat.scan(self.game / "missing"), [])
-        os.symlink(self.game, self.game / "loop", target_is_directory=True)
         self.add("1/2/3/4/5/6/7/BEClient.dll")
         self.assertEqual(anticheat.scan(self.game), [])
         self.add(*[f"many/{i}.bin" for i in range(30)], "many/z/BEClient.dll")
